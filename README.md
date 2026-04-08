@@ -1,71 +1,67 @@
 # CMLauncher.NET
 
-CMLauncher.NET is a custom game launcher for the *CastleMiner* series (*CastleMiner Z* and *CastleMiner Warfare*), built with WPF for Windows. It allows users to download, manage, and play multiple different versions of the games, which is particularly useful for the modding community and for experiencing historical builds.
+## Overview
 
-The launcher integrates with Steam for authentication and content delivery, using a bundled version of `DepotDownloader` to fetch specific game versions directly from Steam's CDN.
+CMLauncher.NET is a Windows desktop application that lets users download, manage, and launch multiple versions of the *CastleMiner Z* and *CastleMiner Warfare* games. It solves the problem of Steam's single-version constraint by integrating directly with Steam's content delivery infrastructure to fetch and cache any historical game build.
 
-## Features
+## Why This Exists
 
-*   **Multi-Version Management**: Download and switch between various historical and beta versions of *CastleMiner Z* and *CastleMiner Warfare*.
-*   **Isolated Installations**: Create multiple, independent installations for each game. Each installation has its own game files and a separate data directory for saves and settings, preventing conflicts.
-*   **Steam Integration**: Authenticates with your Steam account to verify game ownership and download files legally. It can also manage and launch your official Steam installation.
-*   **Game Version Cache**: Caches downloaded game versions locally in `%APPDATA%/.castleminer` to avoid re-downloading.
-*   **Modern UI**: An intuitive graphical interface to browse, create, and launch your game installations.
-*   **Automatic Updates**: The launcher can check for and apply its own updates.
+The official Steam client only maintains a single, current installation of each game. CMLauncher.NET fills the gap for the CastleMiner modding and preservation community, who need access to specific historical builds, beta releases, and parallel installations — each with isolated save data — without disrupting their main Steam installation.
 
-## Getting Started
+## Tech Stack
 
-### Installation
+- **Language:** C# (.NET 8, WPF)
+- **UI Framework:** Windows Presentation Foundation (WPF), built entirely in code-behind (no DataBinding/MVVM)
+- **Steam Integration:** Bundled [DepotDownloader](https://github.com/SteamRE/DepotDownloader) (via SteamKit2) for authenticated Steam CDN access
+- **Auto-Updates:** AutoUpdaterDotNET, GitHub Releases API
+- **Serialization:** System.Text.Json
+- **Folder Dialogs:** Ookii.Dialogs.Wpf
+- **Manifest Data:** Remote JSON files hosted on GitHub, fetched over HTTP at runtime
 
-1.  Download the latest `CMLauncher-*.zip` file from the [Releases](https://github.com/Zennara/CMLauncher.NET/releases) page.
-2.  Extract the contents of the zip file to a folder on your computer.
-3.  Run `CMLauncher.exe`.
+## Key Features
 
-### First-Time Setup
+- **Multi-version management:** Browse and install any historical or beta build of CastleMiner Z or CastleMiner Warfare from a curated version manifest.
+- **Isolated installations:** Each installation maintains a separate `Game/` directory and `Data/` directory (for saves and settings), preventing version conflicts.
+- **Steam authentication:** Authenticates against Steam to verify game ownership before allowing downloads, with full Steam Guard and 2FA support.
+- **Version cache:** Downloaded builds are cached in `%APPDATA%\.castleminer` so switching between versions does not require re-downloading.
+- **Steam installation awareness:** Detects and can launch the user's existing official Steam installation alongside custom-managed ones.
+- **Self-updating:** Checks the GitHub Releases API on startup and prompts the user to apply updates when a newer launcher version is available.
+- **In-app terminal:** Exposes a console window for direct DepotDownloader interaction when Steam Guard or manual intervention is required.
 
-On the first launch, the application will prompt you for your Steam credentials. This is necessary to authenticate with Steam's servers to verify that you own the games and to download the game files. Your credentials are used to communicate with the Steam API via the integrated DepotDownloader tool.
+## Architecture
 
-## How to Use
+The project is organized as a single WPF application (`CMLauncher.csproj`) with a bundled copy of DepotDownloader as a sibling project. The UI is structured around a `MainWindow` shell with a sidebar that navigates between pages (`HomePage`, `InstallationsPage`, `ModContentPage`, `SettingsPage`, `ChangelogPage`), all constructed programmatically in code-behind rather than declarative XAML.
 
-### Selecting a Game
+`InstallationService` is a large static partial class divided across several files, each handling a distinct concern: credential management, DepotDownloader process invocation, ownership probing, Steam Guard prompt detection, download progress, and auth flow recovery. `ManifestService` fetches version lists from JSON files hosted in the repository itself. `LauncherSettings` persists user preferences and cached credentials to a JSON file in the root data directory. `SteamLocator` reads the Windows registry and Steam VDF files to detect existing local Steam installations.
 
-Select *CastleMiner Z* or *CastleMiner Warfare* from the main navigation sidebar on the left to manage that game's installations.
+---
 
-### Creating a New Installation
-
-1.  Navigate to the **Installations** tab.
-2.  Click the **New Installation** button.
-3.  In the dialog, give your installation a name and choose an icon.
-4.  Select the desired game version from the dropdown menu. The list is populated with known public and beta builds.
-5.  Click **Install**. The launcher will download the selected version (if not already cached) and set up a new isolated installation.
-
-### Launching a Game
-
-1.  Go to the **Play** tab.
-2.  From the installation selector at the bottom-left of the window, choose the installation you wish to play.
-3.  Click the large **PLAY** button on the bottom-right.
-
-You can also launch, edit, or delete installations directly from the **Installations** tab.
-
-## Building from Source
+## Installation / Getting Started
 
 ### Prerequisites
 
-*   .NET 9 SDK
-*   Visual Studio 2022 (or another compatible editor)
+- Windows 10 or later
+- .NET 8 Runtime (or SDK if building from source)
+- A Steam account that owns *CastleMiner Z* and/or *CastleMiner Warfare*
 
-### Build Steps
+### Running a Release Build
 
-1.  Clone the repository:
-    ```sh
-    git clone https://github.com/Zennara/CMLauncher.NET.git
-    ```
-2.  Open the solution file `CMLauncher.NET.sln` in Visual Studio.
-3.  Build the `CMLauncher` project. The compiled application will be located in `src/CMLauncher/bin/`.
+1. Download the latest `CMLauncher-*.zip` from the [Releases](https://github.com/Zennara/CMLauncher.NET/releases) page.
+2. Extract the archive to any folder. The `depot-downloader/` subdirectory must remain alongside `CMLauncher.exe`.
+3. Run `CMLauncher.exe`. On first launch, the application will prompt for Steam credentials.
 
-## Project Structure
+### Building from Source
 
-*   `src/CMLauncher/`: The main WPF application project, containing all UI and core launcher logic.
-*   `src/DepotDownloader/`: An embedded library project based on `DepotDownloader` used for communicating with Steam and downloading depot files.
-*   `data/`: Contains JSON manifest files (`cmz-manifests.json`, `cmw-manifests.json`) that map version names to Steam depot manifest IDs, populating the version selection dropdowns.
-*   `scripts/`: A collection of PowerShell and batch scripts for development and release tasks, such as generating manifests for the auto-updater and packaging release builds.
+```bash
+git clone https://github.com/Zennara/CMLauncher.NET.git
+cd CMLauncher.NET
+dotnet build CMLauncher.NET.sln
+```
+
+To publish a self-contained release zip, use the included PowerShell script:
+
+```powershell
+./scripts/zip-publish.ps1
+```
+
+The launcher expects `depot-downloader/DepotDownloader.exe` to exist relative to its own executable. Ensure the DepotDownloader project is built and placed in that location before running.
