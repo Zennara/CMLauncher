@@ -111,7 +111,12 @@ class Helper:
                 # Log only known static diagnostics or a constrained exception
                 # type, never arbitrary error payloads or authentication values.
                 message = event.get("message", "")
-                if re.fullmatch(r"Steam CDN (manifest|chunk) request failed \(HTTP [0-9]{3}\)\.", message):
+                http = re.fullmatch(r"Steam CDN (manifest|chunk) request failed \(HTTP ([0-9]{3})\)\.", message)
+                if http:
+                    if command == "download" and int(http[2]) in {429, 500, 502, 503, 504} and _transient_retries < 3:
+                        print(f"Steam HTTP {http[2]}; retrying transfer ({_transient_retries + 1}/3).", flush=True)
+                        time.sleep(5 * 2 ** _transient_retries)
+                        return self.request(command, _transient_retries=_transient_retries + 1, **fields)
                     raise RuntimeError(message)
                 match = re.fullmatch(r"Steam operation failed \(([A-Za-z0-9_.]+)\)\. Check your connection and try again\.", message)
                 if match:

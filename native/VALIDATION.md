@@ -35,6 +35,11 @@ hash mismatch, missing input, junction refusal, retry decisions and diagnostics.
 Live session restoration, local reuse and multiple snapshot downloads succeeded.
 The complete 74-build acquisition/comparison is a separate ongoing research task.
 
+The research driver retries temporary HTTP 429/500/502/503/504 failures at most
+three times, preserving completed files. Three protocol tests passed for bounded
+retries, the helper completion race, and authentication-log redaction. Source
+review passed; live HTTP 503 recovery also succeeded during acquisition.
+
 ## Operation progress restoration, 2026-11-09
 
 File operations use the original red progress-bar/dark-log treatment. Copy,
