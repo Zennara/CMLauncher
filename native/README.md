@@ -18,17 +18,25 @@ back to `~/.local/share/.castleminer`. Use `--data-dir PATH` for another library
 No saved WPF passwords are imported. Native settings use a separate
 `native-launcher-settings.json` file.
 
-1. Choose CastleMiner Z or Warfare.
-2. Open **Install a version**, name the installation, and select a historical build.
-3. Sign in under **Steam account** if that build is not already cached. Steam
+1. Choose CastleMiner Z or Warfare from the original game sidebar.
+2. Open **Installations > New Installation**, choose an icon, name the installation, and select a historical build.
+3. Sign in through the account header if that build is not already cached. Steam
    Guard prompts stay in the launcher. Steam checks access to the requested depot.
 4. After download verification, the version is cached and copied into its own
-   installation. **Play** starts that installation with its separate save location.
+   installation. Choose it in the bottom selector and press **PLAY**.
 
 You can also copy an existing game folder without modifying its source, duplicate
 an installation including saves, rename it, or switch to a cached version while
-retaining the previous Game directory as a backup. **Game files / mods** opens the
-installation's game folder. There is no online mod catalog in this version.
+retaining the previous Game directory as a backup. The installation's **... > Edit**
+menu contains these management controls; **Folder** opens its game files.
+Archive preserves files instead of deleting them. There is no online mod catalog.
+
+The native UI uses the WPF launcher's charcoal/red palette, 200-pixel game sidebar,
+Play/Installations/Patch Notes tabs, original artwork, and bottom play bar. The
+Resurrection entry remains the original artwork/wishlist page, not another managed
+client. News cards remain placeholders, and Patch Notes retains the old empty
+handler's behavior. Native compatibility settings remain in Launcher Settings;
+the old self-updater is not connected to this preview.
 
 Steam credentials travel through private stdin/stdout pipes, never process
 arguments. Authentication lasts only for the launcher session. Closing the app
@@ -92,7 +100,7 @@ packages only; they do not push, publish, update the old launcher, or touch save
 Ship the helper's `third-party/` folder with it.
 
 Use `cmlauncher --data-dir <isolated-fixture> --smoke-output <new-folder>` for
-five native screenshots and a JSON report. This mode never authenticates or
+nine native screenshots and a JSON report. This mode never authenticates or
 launches a game automatically. It is render validation, not end-to-end download
 or game compatibility proof.
 

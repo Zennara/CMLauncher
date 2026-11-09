@@ -2,6 +2,38 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Original interface restoration, 2026-11-09
+
+The UI now follows `src/CMLauncher/MainWindow.xaml` and the original installation
+pages: 1000x600 default window, 200-pixel game sidebar, charcoal/red styling,
+edition tabs, original backdrop/wordart assets, installation cards and block icons,
+and the bottom installation selector/PLAY bar. Native-specific settings remain
+within Launcher Settings. Archive remains a reversible replacement for deletion;
+the native updater is still unconfigured. This is source-based visual restoration,
+not a claim of pixel-for-pixel WPF rendering or complete legacy feature parity.
+
+Windows tests: 21 passed (8 app, 13 core). Linux tests: 23 passed (8 app, 15 core).
+Both include real helper IPC. Added regression checks cover returning from Steam
+sign-in without losing installation inputs and abandoning that return on game
+changes. Review found no remaining findings after those fixes and Steam-only
+library selection were corrected. Release builds pass on both platforms.
+
+Nine native render captures cover Play, Installations, New Installation, Steam,
+Settings, What's New, Resurrection, Warfare, and the keyboard. Inspected images
+against source-defined geometry and assets; corrected clipped tabs and crowded
+sidebar links with the keyboard open. Existing fixture files remain intact.
+Linux desktop used bare Xvfb; its fullscreen invocation still rendered at 1000x600
+without a window manager, so actual fullscreen behavior is not established there.
+
+Initial asset tests failed with `Texture "backdrop-2" has size 2408x1354, but the maximum texture side is 2048`.
+Embedded artwork now respects the renderer's maximum texture dimension and those
+tests pass. The original image files are unchanged.
+
+Evidence: `E:/Odin/scratch/cmlauncher/ui-fidelity-20261109/verified-tests.log`,
+`release-final.log`, `capture-delivery/`, and `linux/final/VALIDATION.txt`.
+The earlier implementation checks below remain historical evidence. Real Steam,
+game, and physical Deck/controller limitations still apply.
+
 ## Passed
 
 - Windows Rust 1.99.0: `cargo test --locked --manifest-path native/Cargo.toml --workspace -- --include-ignored`, with `CM_LAUNCHER_TEST_HELPER` pointing to the built helper: 19 tests (6 app, 13 core).

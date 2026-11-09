@@ -56,7 +56,7 @@ fn run() -> anyhow::Result<()> {
     }
     let native = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([1120., 760.])
+            .with_inner_size([1000., 600.])
             .with_min_inner_size([800., 600.])
             .with_fullscreen(options.fullscreen),
         renderer: eframe::Renderer::Glow,

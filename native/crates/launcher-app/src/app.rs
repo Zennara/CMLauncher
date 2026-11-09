@@ -1,3 +1,5 @@
+mod assets;
+mod shell;
 use crate::{
     controller::{navigation_event, Action, Controller},
     helper::{self, Helper},
@@ -22,6 +24,10 @@ pub struct Options {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
+    Play,
+    PatchNotes,
+    Changelog,
+    Resurrection,
     Library,
     Install,
     Steam,
@@ -119,6 +125,14 @@ pub struct Launcher {
     frames: usize,
     close_confirmation: bool,
     logos: Vec<egui::TextureHandle>,
+    backdrops: Vec<egui::TextureHandle>,
+    wordarts: Vec<egui::TextureHandle>,
+    block_icons: Vec<(String, egui::TextureHandle)>,
+    selected_icon: String,
+    steam_selected: bool,
+    resume_install: bool,
+    patch_notes_base: Page,
+    editing: Option<Installation>,
     archived: Vec<ArchivedInstallation>,
     archive_confirmation: Option<Installation>,
 }
@@ -130,19 +144,28 @@ impl Launcher {
     fn from_context(ctx: &egui::Context, options: Options) -> Self {
         let mut style = (*ctx.style()).clone();
         style.visuals = egui::Visuals::dark();
-        style.visuals.panel_fill = Color32::from_rgb(20, 24, 31);
-        style.visuals.window_fill = Color32::from_rgb(25, 31, 40);
-        style.visuals.selection.bg_fill = Color32::from_rgb(39, 106, 100);
-        style.visuals.widgets.active.bg_fill = Color32::from_rgb(39, 106, 100);
-        style.spacing.item_spacing = egui::vec2(12., 12.);
-        style.spacing.button_padding = egui::vec2(14., 10.);
-        style.spacing.interact_size.y = 38.;
+        style.visuals.panel_fill = Color32::from_gray(26);
+        style.visuals.window_fill = Color32::from_gray(27);
+        style.visuals.selection.bg_fill = Color32::from_rgb(183, 28, 28);
+        style.visuals.widgets.active.bg_fill = Color32::from_rgb(183, 28, 28);
+        style.spacing.item_spacing = egui::vec2(8., 8.);
+        style.spacing.button_padding = egui::vec2(12., 8.);
+        style.spacing.interact_size.y = 30.;
+        style.visuals.override_text_color = Some(Color32::from_gray(204));
+        style.visuals.widgets.inactive.bg_fill = Color32::from_gray(45);
+        style.visuals.widgets.hovered.bg_fill = Color32::from_gray(55);
         style
             .text_styles
-            .insert(egui::TextStyle::Body, egui::FontId::proportional(17.));
+            .insert(egui::TextStyle::Heading, egui::FontId::proportional(24.));
         style
             .text_styles
-            .insert(egui::TextStyle::Button, egui::FontId::proportional(17.));
+            .insert(egui::TextStyle::Body, egui::FontId::proportional(14.));
+        style
+            .text_styles
+            .insert(egui::TextStyle::Button, egui::FontId::proportional(14.));
+        if options.smoke_output.is_some() {
+            style.animation_time = 0.;
+        }
         ctx.set_style(style);
         let store = LauncherStore::new(options.data_dir.unwrap_or_else(default_data_root));
         let settings_result = store.load_settings();
@@ -156,28 +179,17 @@ impl Launcher {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
         }
         let (tx, rx) = mpsc::channel();
-        let logos = [
-            include_bytes!("../../../../src/CMLauncher/assets/logos/cmz.png").as_slice(),
-            include_bytes!("../../../../src/CMLauncher/assets/logos/cmw.png").as_slice(),
-        ]
-        .iter()
-        .enumerate()
-        .filter_map(|(index, bytes)| {
-            image::load_from_memory(bytes).ok().map(|image| {
-                let image = image.into_rgba8();
-                let size = [image.width() as usize, image.height() as usize];
-                ctx.load_texture(
-                    format!("game-logo-{index}"),
-                    egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
-                    egui::TextureOptions::LINEAR,
-                )
-            })
-        })
-        .collect();
+        let logos = assets::textures(ctx, "logo", assets::LOGOS);
+        let backdrops = assets::textures(ctx, "backdrop", assets::BACKDROPS);
+        let wordarts = assets::textures(ctx, "wordart", assets::WORDARTS);
+        let block_icons = assets::BLOCKS
+            .iter()
+            .map(|(name, bytes)| ((*name).to_owned(), assets::texture(ctx, name, bytes)))
+            .collect();
         let mut app = Self {
             store,
             game: Game::Cmz,
-            page: Page::Library,
+            page: Page::Play,
             installations: vec![],
             cached: vec![],
             steam_installs: vec![],
@@ -227,6 +239,14 @@ impl Launcher {
             frames: 0,
             close_confirmation: false,
             logos,
+            backdrops,
+            wordarts,
+            block_icons,
+            selected_icon: "Grass.png".into(),
+            steam_selected: false,
+            resume_install: false,
+            patch_notes_base: Page::Play,
+            editing: None,
             archived: vec![],
             archive_confirmation: None,
         };
@@ -268,6 +288,10 @@ impl Launcher {
     }
     fn select_game(&mut self, game: Game) {
         self.game = game;
+        self.steam_selected = false;
+        self.resume_install = false;
+        self.page = Page::Play;
+        self.editing = None;
         self.selected_install = 0;
         self.selected_version = 0;
         self.catalog = bundled_catalog(game).unwrap_or_default();
@@ -456,6 +480,7 @@ impl Launcher {
                     self.challenge = None;
                     self.guard.clear();
                     self.message = "Signed in. Choose a version to install.".into();
+                    self.resume_installation();
                 }
                 "complete" if event.operation == "download" => {
                     self.operation.clear();
@@ -486,6 +511,12 @@ impl Launcher {
             self.error = Some("Steam helper did not respond. Check its path in Settings.".into());
         }
     }
+    fn resume_installation(&mut self) {
+        if self.resume_install && self.page == Page::Steam {
+            self.page = Page::Install;
+        }
+        self.resume_install = false;
+    }
     fn install_selected(&mut self) {
         let Some(version) = self.catalog.get(self.selected_version).cloned() else {
             return;
@@ -496,6 +527,7 @@ impl Launcher {
         }
         let metadata = Metadata {
             version: version.version.clone(),
+            icon: Some(self.selected_icon.clone()),
             manifest: version.manifest_id.clone(),
             ..Default::default()
         };
@@ -510,6 +542,7 @@ impl Launcher {
             return;
         }
         if !self.signed_in {
+            self.resume_install = true;
             self.page = Page::Steam;
             self.message = "Sign in to download this version. Your selection is kept.".into();
             return;
@@ -590,42 +623,254 @@ impl Launcher {
     }
 
     fn library(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Your installations");
-        ui.label("Keep different versions and modded games side by side, each with its own saves.");
-        ui.add_space(10.);
-        if self.installations.is_empty() {
-            egui::Frame::group(ui.style())
-                .inner_margin(22.)
-                .show(ui, |ui| {
-                    ui.heading("Make room for another world");
-                    ui.label(
-                        "Install a Steam build or copy an existing game folder to get started.",
-                    );
-                    if ui.button("Add an installation").clicked() {
-                        self.page = Page::Install;
-                    }
-                });
-        } else {
-            for (index, installation) in self.installations.iter().enumerate() {
-                let label = format!(
-                    "{}   ·   {}",
-                    installation.name, installation.metadata.version
-                );
+        ui.horizontal(|ui| {
+            ui.heading("Installations");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .add_sized(
-                        [ui.available_width(), 44.],
-                        egui::Button::new(label).selected(index == self.selected_install),
+                    .add(
+                        egui::Button::new(RichText::new("New Installation").color(Color32::WHITE))
+                            .fill(Color32::from_rgb(183, 28, 28)),
                     )
                     .clicked()
                 {
-                    self.selected_install = index;
+                    self.name = "Unnamed installation".into();
+                    self.page = Page::Install;
                 }
-            }
+                if ui.button("Refresh").clicked() {
+                    self.refresh();
+                }
+            });
+        });
+        ui.add_space(12.);
+        if let Some(steam) = self
+            .steam_installs
+            .iter()
+            .find(|s| s.game == self.game)
+            .cloned()
+        {
+            egui::Frame::new()
+                .fill(Color32::from_gray(if self.steam_selected {
+                    60
+                } else {
+                    45
+                }))
+                .corner_radius(3)
+                .inner_margin(15.)
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        if let Some((_, image)) = self
+                            .block_icons
+                            .iter()
+                            .find(|(name, _)| name == "Lantern.png")
+                        {
+                            ui.add(egui::Image::new(image).fit_to_exact_size(egui::vec2(48., 48.)));
+                        }
+                        ui.vertical(|ui| {
+                            if ui
+                                .selectable_label(
+                                    false,
+                                    RichText::new("Steam Installation")
+                                        .size(16.)
+                                        .color(Color32::WHITE),
+                                )
+                                .clicked()
+                            {
+                                self.steam_selected = true;
+                            }
+                            ui.label(RichText::new("Version: Steam Version").size(12.));
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .button("Copy")
+                                .on_hover_text(
+                                    "Create a separate installation from this game folder",
+                                )
+                                .clicked()
+                            {
+                                self.source = steam.game_path.display().to_string();
+                                self.name = "Unnamed installation".into();
+                                self.page = Page::Install;
+                            }
+                            if ui.button("Folder").clicked() {
+                                self.open_folder(steam.game_path);
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.available(),
+                                    egui::Button::new(RichText::new("Play").color(Color32::WHITE))
+                                        .fill(Color32::from_rgb(183, 28, 28)),
+                                )
+                                .clicked()
+                            {
+                                if let Err(e) =
+                                    open::that(format!("steam://rungameid/{}", self.game.app_id()))
+                                {
+                                    self.error = Some(format!("Open Steam: {e}"));
+                                }
+                            }
+                        });
+                    });
+                });
+            ui.add_space(2.);
+        }
+        for (index, installation) in self.installations.clone().into_iter().enumerate() {
+            let selected = index == self.selected_install && !self.steam_selected;
+            egui::Frame::new()
+                .fill(Color32::from_gray(if selected { 60 } else { 45 }))
+                .corner_radius(3)
+                .inner_margin(15.)
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let icon = installation.metadata.icon.as_deref().unwrap_or("Grass.png");
+                        if let Some((_, image)) =
+                            self.block_icons.iter().find(|(name, _)| name == icon)
+                        {
+                            ui.add(egui::Image::new(image).fit_to_exact_size(egui::vec2(48., 48.)));
+                        } else {
+                            ui.add_space(48.);
+                        }
+                        ui.add_space(4.);
+                        ui.vertical(|ui| {
+                            if ui
+                                .selectable_label(
+                                    false,
+                                    RichText::new(&installation.name)
+                                        .size(16.)
+                                        .color(Color32::WHITE),
+                                )
+                                .clicked()
+                            {
+                                self.selected_install = index;
+                                self.steam_selected = false;
+                            }
+                            ui.label(
+                                RichText::new(format!(
+                                    "Version: {}",
+                                    installation.metadata.version
+                                ))
+                                .size(12.),
+                            );
+                            ui.label(
+                                RichText::new(format!(
+                                    "Last played: {}",
+                                    installation
+                                        .metadata
+                                        .timestamp
+                                        .as_deref()
+                                        .unwrap_or("never")
+                                ))
+                                .size(11.)
+                                .color(Color32::GRAY),
+                            );
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_enabled_ui(self.available(), |ui| {
+                                ui.menu_button("...", |ui| {
+                                    if ui.button("Edit").clicked() {
+                                        self.name = installation.name.clone();
+                                        self.editing = Some(installation.clone());
+                                        ui.close();
+                                    }
+                                    if ui.button("Duplicate").clicked() {
+                                        self.name = format!("{} copy", installation.name);
+                                        self.editing = Some(installation.clone());
+                                        ui.close();
+                                    }
+                                    if ui.button("Archive").clicked() {
+                                        self.editing = None;
+                                        self.archive_confirmation = Some(installation.clone());
+                                        ui.close();
+                                    }
+                                });
+                                if ui
+                                    .button("Folder")
+                                    .on_hover_text("Open game files / mods")
+                                    .clicked()
+                                {
+                                    self.open_folder(installation.game_path());
+                                }
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Play").color(Color32::WHITE),
+                                        )
+                                        .fill(Color32::from_rgb(183, 28, 28)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.launch(installation.clone());
+                                }
+                            });
+                        });
+                    });
+                });
+            ui.add_space(2.);
+        }
+        if self.installations.is_empty() && !self.steam_installs.iter().any(|s| s.game == self.game)
+        {
+            ui.label("No Installations");
+        }
+        if !self.archived.is_empty() {
             ui.add_space(12.);
-            if let Some(installation) = self.installations.get(self.selected_install).cloned() {
-                egui::Frame::group(ui.style()).inner_margin(16.).show(ui, |ui| {
-                    ui.heading(&installation.name);
-                    ui.small(installation.root.display().to_string());
+            ui.collapsing("Archived installations", |ui| {
+                ui.small("Archives keep game files and saves. Restore uses the installation name above when supplied.");
+                for archived in self.archived.clone() {
+                    ui.horizontal(|ui| {
+                        ui.label(&archived.name);
+                        if ui.add_enabled(self.available(), egui::Button::new("Restore")).clicked() {
+                            let store = self.store.clone(); let name = if self.name.trim().is_empty() { archived.name.clone() } else { self.name.clone() };
+                            self.job("Restoring installation…", move || { store.restore_archived(archived.game, &archived.root, &name)?; Ok(format!("Restored {name}.")) });
+                        }
+                    });
+                }
+            });
+        }
+    }
+    fn icon_picker(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if let Some((_, image)) = self
+                .block_icons
+                .iter()
+                .find(|(name, _)| name == &self.selected_icon)
+            {
+                ui.add(egui::Image::new(image).fit_to_exact_size(egui::vec2(56., 56.)));
+            }
+            ui.menu_button("Choose icon", |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(260.)
+                    .show(ui, |ui| {
+                        egui::Grid::new("block-icons")
+                            .num_columns(7)
+                            .show(ui, |ui| {
+                                for (index, (name, image)) in self.block_icons.iter().enumerate() {
+                                    if ui
+                                        .add(egui::Button::image(
+                                            egui::Image::new(image)
+                                                .fit_to_exact_size(egui::vec2(40., 40.)),
+                                        ))
+                                        .on_hover_text(name)
+                                        .clicked()
+                                    {
+                                        self.selected_icon = name.clone();
+                                        ui.close();
+                                    }
+                                    if index % 7 == 6 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                    });
+            });
+        });
+    }
+    fn edit_dialog(&mut self, ctx: &egui::Context) {
+        if let Some(installation) = self.editing.clone() {
+            let mut open = true;
+            egui::Window::new("Edit installation").open(&mut open)
+                .anchor(egui::Align2::CENTER_CENTER, [0., 0.]).default_width(420.)
+                .collapsible(false).resizable(false).show(ctx, |ui| {
                     ui.add_enabled_ui(self.available(), |ui| {
                         ui.horizontal_wrapped(|ui| {
                             if ui.button(RichText::new("▶  Play").strong()).clicked() { self.launch(installation.clone()); }
@@ -653,136 +898,107 @@ impl Launcher {
                         self.text_field(ui, Field::Name, false);
                         ui.horizontal_wrapped(|ui| {
                             if ui.button("Duplicate with saves").clicked() {
+                                self.editing = None;
                                 let store = self.store.clone(); let source = installation.clone(); let name = self.name.clone();
                                 self.job("Copying installation…", move || { store.clone_installation(&source, &name)?; Ok(format!("Created {name}.")) });
                             }
                             if ui.button("Rename").clicked() {
+                                self.editing = None;
                                 let store = self.store.clone(); let source = installation.clone(); let name = self.name.clone();
                                 self.job("Renaming installation…", move || { store.rename_installation(&source, &name)?; Ok(format!("Renamed to {name}.")) });
                             }
-                            if ui.button("Archive").clicked() { self.archive_confirmation = Some(installation.clone()); }
+                            if ui.button("Archive").clicked() { self.editing = None; self.archive_confirmation = Some(installation.clone()); }
                         });
                     });
                 });
-            }
-        }
-        if !self.archived.is_empty() {
-            ui.add_space(12.);
-            ui.collapsing("Archived installations", |ui| {
-                ui.small("Archives keep game files and saves. Restore uses the installation name above when supplied.");
-                for archived in self.archived.clone() {
-                    ui.horizontal(|ui| {
-                        ui.label(&archived.name);
-                        if ui.add_enabled(self.available(), egui::Button::new("Restore")).clicked() {
-                            let store = self.store.clone(); let name = if self.name.trim().is_empty() { archived.name.clone() } else { self.name.clone() };
-                            self.job("Restoring installation…", move || { store.restore_archived(archived.game, &archived.root, &name)?; Ok(format!("Restored {name}.")) });
-                        }
-                    });
-                }
-            });
-        }
-        let steam = self
-            .steam_installs
-            .iter()
-            .find(|s| s.game == self.game)
-            .cloned();
-        if let Some(steam) = steam {
-            ui.add_space(16.);
-            ui.separator();
-            ui.label("Installed through Steam");
-            ui.small(steam.game_path.display().to_string());
-            if ui
-                .button("Use this folder for a new installation")
-                .clicked()
-            {
-                self.source = steam.game_path.display().to_string();
-                self.page = Page::Install;
-            }
-            if ui.button("Open in Steam").clicked() {
-                if let Err(e) = open::that(format!("steam://rungameid/{}", self.game.app_id())) {
-                    self.error = Some(format!("Open Steam: {e}"));
-                }
+            if !open {
+                self.editing = None;
             }
         }
     }
     fn install_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Add an installation");
-        ui.label("Downloaded versions are cached. Each installation gets a separate copy for mods and saves.");
+        ui.set_width(360.);
+        self.icon_picker(ui);
+        ui.add_space(8.);
         ui.add_enabled_ui(self.available(), |ui| {
             self.text_field(ui, Field::Name, false);
-            ui.horizontal(|ui| {
-                ui.label("Steam build");
-                let selected = self
-                    .catalog
-                    .get(self.selected_version)
-                    .map(|v| v.version.as_str())
-                    .unwrap_or("No versions");
-                egui::ComboBox::from_id_salt("version")
-                    .selected_text(selected)
-                    .width(240.)
-                    .show_ui(ui, |ui| {
-                        for (index, version) in self.catalog.iter().enumerate() {
-                            ui.selectable_value(
-                                &mut self.selected_version,
-                                index,
-                                &version.version,
-                            );
-                        }
+            ui.label(RichText::new("Version").strong());
+            let selected = self
+                .catalog
+                .get(self.selected_version)
+                .map(|v| v.version.as_str())
+                .unwrap_or("No versions");
+            egui::ComboBox::from_id_salt("version")
+                .selected_text(selected)
+                .width(360.)
+                .show_ui(ui, |ui| {
+                    for (index, version) in self.catalog.iter().enumerate() {
+                        ui.selectable_value(&mut self.selected_version, index, &version.version);
+                    }
+                });
+            ui.collapsing("Copy an existing game folder", |ui| {
+                self.text_field(ui, Field::Source, false);
+                if ui.button("Create from folder").clicked() {
+                    let store = self.store.clone();
+                    let game = self.game;
+                    let name = self.name.clone();
+                    let source = PathBuf::from(&self.source);
+                    let icon = Some(self.selected_icon.clone());
+                    self.job("Copying game files...", move || {
+                        store.import_installation(
+                            game,
+                            &name,
+                            &source,
+                            Metadata {
+                                version: "Imported".into(),
+                                icon,
+                                ..Default::default()
+                            },
+                        )?;
+                        Ok(format!("{name} is ready to play."))
                     });
-                if ui.button("Refresh catalog").clicked() {
+                    self.page = Page::Library;
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.small_button("Refresh versions").clicked() {
                     self.busy = true;
-                    self.message = "Refreshing catalog…".into();
                     let store = self.store.clone();
                     let game = self.game;
                     let tx = self.tx.clone();
                     std::thread::spawn(move || {
-                        let result = fetch_catalog(&store, game);
-                        let (entries, warning) = match result {
+                        let (entries, warning) = match fetch_catalog(&store, game) {
                             Ok(c) => (Ok(c.entries), c.warning),
                             Err(e) => (Err(format!("{e:#}")), None),
                         };
                         let _ = tx.send(Job::Catalog(game, entries, warning));
                     });
                 }
-            });
-            if let Some(version) = self.catalog.get(self.selected_version) {
-                ui.small(format!(
-                    "Branch: {}  ·  Manifest: {}",
-                    version.branch, version.manifest_id
-                ));
-            }
-            if ui.button("Install selected build").clicked() {
-                self.install_selected();
-            }
-            ui.add_space(16.);
-            ui.separator();
-            ui.heading("Copy an existing game");
-            ui.label(
-                "Choose the folder containing the game executable. The source is left untouched.",
-            );
-            self.text_field(ui, Field::Source, false);
-            if ui.button("Create from folder").clicked() {
-                let store = self.store.clone();
-                let game = self.game;
-                let name = self.name.clone();
-                let source = PathBuf::from(&self.source);
-                self.job("Copying game files…", move || {
-                    store.import_installation(
-                        game,
-                        &name,
-                        &source,
-                        Metadata {
-                            version: "Imported".into(),
-                            ..Default::default()
-                        },
-                    )?;
-                    Ok(format!("{name} is ready to play."))
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Install").color(Color32::WHITE))
+                                .fill(Color32::from_rgb(183, 28, 28)),
+                        )
+                        .clicked()
+                    {
+                        self.install_selected();
+                        if self.page == Page::Install && (self.busy || !self.operation.is_empty()) {
+                            self.page = Page::Library;
+                        }
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.page = Page::Library;
+                    }
                 });
-            }
+            });
         });
     }
     fn steam_page(&mut self, ui: &mut egui::Ui) {
         ui.heading("Steam account");
+        if self.resume_install && ui.button("Back to installation").clicked() {
+            self.resume_installation();
+        }
         ui.label("Steam checks your game ownership before downloading historical builds.");
         if self.signed_in {
             ui.colored_label(
@@ -832,7 +1048,18 @@ impl Launcher {
         }
     }
     fn settings_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Settings");
+        ui.heading("Launcher Settings");
+        ui.add_space(8.);
+        if ui
+            .checkbox(
+                &mut self.settings.close_on_launch,
+                "Close launcher after launching the game",
+            )
+            .changed()
+        {
+            self.save_settings();
+        }
+        ui.add_space(8.);
         ui.label("Library location");
         ui.monospace(self.store.root().display().to_string());
         ui.small("Use --data-dir to select another library. Existing WPF installations are discovered without migrating passwords.");
@@ -848,7 +1075,7 @@ impl Launcher {
                 self.text_field(ui, Field::Proton, false); self.text_field(ui, Field::Wine, false); self.text_field(ui, Field::SteamRoot, false);
                 ui.small("Each installation uses its own compatibility prefix under Data. Leave runner paths empty for automatic discovery.");
             });
-            ui.checkbox(&mut self.settings.close_on_launch, "Close launcher after starting a game");
+
             if ui.checkbox(&mut self.settings.fullscreen, "Full-screen launcher").changed() { ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.settings.fullscreen)); }
             if ui.add(egui::Slider::new(&mut self.settings.ui_scale, 0.85..=1.5).text("Interface scale")).changed() { ui.ctx().set_zoom_factor(self.settings.ui_scale); }
             if ui.button("Save settings").clicked() { self.save_settings(); }
@@ -932,20 +1159,28 @@ impl Launcher {
             self.smoke_waiting = false;
             self.frames = 0;
             self.page = match self.smoke_index {
-                1 => Page::Install,
-                2 => Page::Steam,
+                1 => Page::Library,
+                2 => Page::Install,
+                3 => Page::Steam,
+                4 => Page::Settings,
+                5 => Page::Changelog,
+                6 => Page::Resurrection,
+                7 => {
+                    self.select_game(Game::Cmw);
+                    Page::Play
+                }
                 _ => Page::Settings,
             };
-            if self.smoke_index == 4 {
+            if self.smoke_index == 8 {
                 self.keyboard.open = true;
             }
-            if self.smoke_index >= 5 {
+            if self.smoke_index >= 9 {
                 let _ = std::fs::write(output.join("report.json"), json!({"screenshots":self.smoke_index,"installations":self.installations.len(),"error":self.error,"scope":"render-only; no login, game launch or library mutation"}).to_string());
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         self.frames += 1;
-        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 5 {
+        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 9 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
             self.smoke_waiting = true;
         }
@@ -972,7 +1207,9 @@ impl Launcher {
                         })
                     }
                     Action::Back => {
-                        self.page = Page::Library;
+                        self.page = Page::Play;
+                        self.resume_install = false;
+                        self.editing = None;
                         self.archive_confirmation = None;
                         self.close_confirmation = false;
                     }
@@ -1033,6 +1270,31 @@ mod tests {
         assert_eq!(app.name, "1");
     }
     #[test]
+    fn sign_in_detour_keeps_installation_selection() {
+        let mut app = app();
+        app.name = "My modded game".into();
+        app.selected_icon = "Lantern.png".into();
+        app.selected_version = 1.min(app.catalog.len().saturating_sub(1));
+        let version = app.selected_version;
+        app.install_selected();
+        assert!(app.page == Page::Steam && app.resume_install);
+        app.resume_installation();
+        assert!(app.page == Page::Install && !app.resume_install);
+        assert_eq!(app.name, "My modded game");
+        assert_eq!(app.selected_version, version);
+        assert_eq!(app.selected_icon, "Lantern.png");
+    }
+    #[test]
+    fn changing_game_abandons_sign_in_return() {
+        let mut app = app();
+        app.name = "CMZ installation".into();
+        app.install_selected();
+        app.select_game(Game::Cmw);
+        app.resume_installation();
+        assert!(app.page == Page::Play && !app.resume_install);
+        assert_eq!(app.game, Game::Cmw);
+    }
+    #[test]
     fn cancel_before_handshake_discards_pending_credentials_and_request() {
         let mut app = app();
         app.login_pending = Some(("test-account".into(), "not-a-real-password".into()));
@@ -1058,7 +1320,9 @@ impl eframe::App for Launcher {
         self.poll_helper();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.keyboard.open = false;
-            self.page = Page::Library;
+            self.page = Page::Play;
+            self.resume_install = false;
+            self.editing = None;
         }
         if self.request_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1068,59 +1332,39 @@ impl eframe::App for Launcher {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_confirmation = true;
         }
-        egui::TopBottomPanel::top("header").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if let Some(logo) = self.logos.get(if self.game == Game::Cmz { 0 } else { 1 }) {
-                    ui.add(egui::Image::new(logo).fit_to_exact_size(egui::vec2(44., 44.)));
+        if self.error.is_some() || self.busy || !self.operation.is_empty() {
+            egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+                if let Some(error) = &self.error {
+                    ui.colored_label(Color32::from_rgb(255, 158, 137), error);
+                } else {
+                    ui.label(&self.message);
                 }
-                ui.label(
-                    RichText::new("CASTLEMINER")
-                        .size(24.)
-                        .strong()
-                        .color(Color32::from_rgb(134, 221, 181)),
-                );
-                ui.label("LAUNCHER");
-                ui.separator();
-                for game in Game::ALL {
-                    if ui
-                        .selectable_label(self.game == game, game.title())
-                        .clicked()
-                    {
-                        self.select_game(game);
+                if self.busy {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Working…");
+                    });
+                }
+                if !self.operation.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(&self.operation);
+                        if ui.button("Cancel").clicked() {
+                            self.cancel();
+                        }
+                    });
+                    if self.progress.1 > 0 {
+                        ui.add(
+                            egui::ProgressBar::new(
+                                (self.progress.0 as f64 / self.progress.1 as f64).clamp(0., 1.)
+                                    as f32,
+                            )
+                            .show_percentage(),
+                        );
                     }
                 }
             });
-        });
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            if let Some(error) = &self.error {
-                ui.colored_label(Color32::from_rgb(255, 158, 137), error);
-            } else {
-                ui.label(&self.message);
-            }
-            if self.busy {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Working…");
-                });
-            }
-            if !self.operation.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(&self.operation);
-                    if ui.button("Cancel").clicked() {
-                        self.cancel();
-                    }
-                });
-                if self.progress.1 > 0 {
-                    ui.add(
-                        egui::ProgressBar::new(
-                            (self.progress.0 as f64 / self.progress.1 as f64).clamp(0., 1.) as f32,
-                        )
-                        .show_percentage(),
-                    );
-                }
-            }
-        });
+        }
         let preview = if self.field == Field::Password {
             "•".repeat(self.password.chars().count())
         } else {
@@ -1130,44 +1374,8 @@ impl eframe::App for Launcher {
         if let Some(edit) = self.keyboard.show(ctx, self.field.label(), &preview) {
             self.edit(edit);
         }
-        egui::SidePanel::left("navigation")
-            .exact_width(174.)
-            .show(ctx, |ui| {
-                ui.add_space(20.);
-                for (page, label) in [
-                    (Page::Library, "Library"),
-                    (Page::Install, "Install a version"),
-                    (Page::Steam, "Steam account"),
-                    (Page::Settings, "Settings"),
-                ] {
-                    if ui
-                        .add_sized(
-                            [150., 44.],
-                            egui::Button::new(label).selected(self.page == page),
-                        )
-                        .clicked()
-                    {
-                        self.page = page;
-                    }
-                }
-                ui.separator();
-                if ui.button("Keyboard  [X]").clicked() {
-                    self.keyboard.open = !self.keyboard.open;
-                }
-                if ui.button("Refresh library").clicked() {
-                    self.refresh();
-                }
-                ui.add_space(16.);
-                ui.small("Windows · Linux · Steam Deck");
-            });
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| match self.page {
-                Page::Library => self.library(ui),
-                Page::Install => self.install_page(ui),
-                Page::Steam => self.steam_page(ui),
-                Page::Settings => self.settings_page(ui),
-            });
-        });
+        self.shell(ctx);
+        self.edit_dialog(ctx);
         if self.close_confirmation {
             egui::Window::new("An operation is running").collapsible(false).resizable(false).show(ctx, |ui| {
                 ui.label("Wait for file operations to finish. Steam downloads can be canceled using the Cancel button.");
