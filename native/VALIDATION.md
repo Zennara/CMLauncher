@@ -2,6 +2,22 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Operation progress restoration, 2026-11-09
+
+File operations use the original red progress-bar/dark-log treatment. Copy,
+create, duplicate, replace and delete report measured entry counts; enumeration,
+rename and other unmeasured phases remain indeterminate. Steam uses byte counts.
+No operation dialog remains while a game runs or blocks a Steam Guard challenge.
+Deletion validates the tree then removes entries post-order with ancestor checks.
+
+Windows workspace: 34 passed, two opt-in account/helper integration tests ignored.
+Linux core: 17 passed, including Proton links, deletion safety and progress counts.
+Source review, formatting and final Windows release build passed. Twelve isolated
+render captures passed; progress and patch-note captures were visually inspected.
+Live Steam download progress and physical Steam Deck behavior remain unverified.
+Small linked safety fixtures under `E:/Odin/scratch/cmlauncher/progress-20261109/`
+are retained as test evidence; the maintained build caches were reused.
+
 ## Original patch-note port, 2026-11-09
 
 The Patch Notes tab now renders game notes. All 29 original release sections and

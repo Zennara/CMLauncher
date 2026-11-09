@@ -6,7 +6,11 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Component, Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::{Duration, Instant},
 };
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -81,9 +85,80 @@ impl Installation {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct LauncherStore {
     root: PathBuf,
+    progress: Option<Arc<dyn Fn(StoreProgress) + Send + Sync>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoreProgress {
+    pub phase: &'static str,
+    pub completed: u64,
+    pub total: u64,
+    pub item: String,
+}
+
+impl std::fmt::Debug for LauncherStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LauncherStore")
+            .field("root", &self.root)
+            .finish_non_exhaustive()
+    }
+}
+
+struct FileProgress<'a> {
+    callback: &'a Option<Arc<dyn Fn(StoreProgress) + Send + Sync>>,
+    phase: &'static str,
+    total: u64,
+    completed: u64,
+    last_emit: Instant,
+}
+impl<'a> FileProgress<'a> {
+    fn new(store: &'a LauncherStore, root: &Path, phase: &'static str) -> Result<Self> {
+        let mut entries = Vec::new();
+        enumerate_entries(root, &mut entries)?;
+        let result = Self {
+            callback: &store.progress,
+            phase,
+            total: entries.len() as u64,
+            completed: 0,
+            last_emit: Instant::now(),
+        };
+        result.emit("");
+        Ok(result)
+    }
+    fn emit(&self, item: &str) {
+        if let Some(callback) = self.callback {
+            callback(StoreProgress {
+                phase: self.phase,
+                completed: self.completed,
+                total: self.total,
+                item: item.to_owned(),
+            });
+        }
+    }
+    fn advance(&mut self, path: &Path) {
+        self.completed += 1;
+        if self.completed == self.total || self.last_emit.elapsed() >= Duration::from_millis(50) {
+            self.emit(&path.file_name().unwrap_or_default().to_string_lossy());
+            self.last_emit = Instant::now();
+        }
+    }
+}
+
+// Enumerate children in post-order without following symlinks. Callers validate
+// their permitted link policy before using this list for any mutation.
+fn enumerate_entries(root: &Path, entries: &mut Vec<PathBuf>) -> Result<()> {
+    ensure_no_links(root)?;
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            enumerate_entries(&entry.path(), entries)?;
+        }
+        entries.push(entry.path());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -145,7 +220,18 @@ impl LauncherStore {
     /// Construction leaves storage untouched. Discovery recovers only recorded,
     /// interrupted replacement transactions; healthy libraries remain read-only.
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            progress: None,
+        }
+    }
+
+    pub fn with_progress(
+        mut self,
+        callback: impl Fn(StoreProgress) + Send + Sync + 'static,
+    ) -> Self {
+        self.progress = Some(Arc::new(callback));
+        self
     }
     pub fn root(&self) -> &Path {
         &self.root
@@ -271,7 +357,12 @@ impl LauncherStore {
         create_safe_dir(&parent)?;
         let destination = self.available_name(&parent, name)?;
         let stage = unique_directory(&parent, "new")?;
-        copy_tree(source_game_dir, &stage.join("Game")).with_context(|| {
+        copy_tree(
+            source_game_dir,
+            &stage.join("Game"),
+            &mut FileProgress::new(self, source_game_dir, "Copying game files")?,
+        )
+        .with_context(|| {
             format!(
                 "Import failed; partial files retained at {}",
                 stage.display()
@@ -324,7 +415,12 @@ impl LauncherStore {
         let parent = self.installations_path(installation.game);
         let destination = self.available_name(&parent, name)?;
         let stage = unique_directory(&parent, "clone")?;
-        copy_installation_contents(&installation.root, &stage)?;
+        validate_installation_move(&installation.root)?;
+        copy_installation_contents(
+            &installation.root,
+            &stage,
+            &mut FileProgress::new(self, &installation.root, "Copying installation")?,
+        )?;
         let info = installation.root.join("installation-info.json");
         ensure_no_links(&info)?;
         let mut metadata: Metadata = if info.exists() {
@@ -349,10 +445,27 @@ impl LauncherStore {
         self.check_installation(installation)?;
         self.recover_replacement_inner(installation)?;
         // Reject junctions and linked roots before deleting any files. Unix links
-        // inside Data are normal Proton prefix entries; remove_dir_all unlinks
-        // them without following their targets.
+        // inside Data are normal Proton prefix entries and are unlinked only.
         validate_installation_move(&installation.root)?;
-        fs::remove_dir_all(&installation.root).context("Could not delete installation")
+        let mut entries = Vec::new();
+        enumerate_entries(&installation.root, &mut entries)?;
+        let mut progress = FileProgress::new(self, &installation.root, "Deleting installation")?;
+        for path in entries {
+            // Recheck ancestors at the point of use; never recurse through a
+            // directory replaced by a link after validation.
+            ensure_no_links(path.parent().context("Missing parent")?)?;
+            let kind = fs::symlink_metadata(&path)?.file_type();
+            #[cfg(windows)]
+            ensure_no_links(&path)?;
+            if kind.is_dir() {
+                fs::remove_dir(&path)?;
+            } else {
+                fs::remove_file(&path)?;
+            }
+            progress.advance(&path);
+        }
+        ensure_no_links(&installation.root)?;
+        fs::remove_dir(&installation.root).context("Could not delete installation")
     }
 
     /// Moves the entire installation, including saves, mods and backups. Nothing is deleted.
@@ -516,7 +629,11 @@ impl LauncherStore {
         validate_game_tree(&source, installation.game)?;
         ensure_no_links(&installation.game_path())?;
         let staging = unique_directory(&installation.root, "replacement")?;
-        copy_tree(&source, &staging.join("Game"))?;
+        copy_tree(
+            &source,
+            &staging.join("Game"),
+            &mut FileProgress::new(self, &source, "Copying replacement files")?,
+        )?;
         metadata.manifest = manifest.to_owned();
         atomic_json(&staging.join("installation-info.json"), &metadata)?;
         let backup = unique_directory(&installation.root, "backup")?;
@@ -913,7 +1030,7 @@ fn check_tree(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
+fn copy_tree(source: &Path, destination: &Path, progress: &mut FileProgress<'_>) -> Result<()> {
     ensure_no_links(source)?;
     ensure_no_links(destination)?;
     let source_absolute = fs::canonicalize(source)?;
@@ -924,14 +1041,14 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
         "Cannot copy a directory into itself"
     );
     fs::create_dir(destination)?;
-    copy_contents(source, destination)
+    copy_contents_mode(source, destination, false, progress)
 }
 
-fn copy_contents(source: &Path, destination: &Path) -> Result<()> {
-    copy_contents_mode(source, destination, false)
-}
-
-fn copy_installation_contents(source: &Path, destination: &Path) -> Result<()> {
+fn copy_installation_contents(
+    source: &Path,
+    destination: &Path,
+    progress: &mut FileProgress<'_>,
+) -> Result<()> {
     ensure_no_links(source)?;
     ensure_no_links(destination)?;
     for entry in fs::read_dir(source)? {
@@ -940,33 +1057,54 @@ fn copy_installation_contents(source: &Path, destination: &Path) -> Result<()> {
         // directory itself must be a real child of the owned installation.
         ensure_no_links(&entry.path())?;
         let target = destination.join(entry.file_name());
-        copy_entry(&entry, &target, cfg!(unix) && entry.file_name() == "Data")?;
+        copy_entry(
+            &entry,
+            &target,
+            cfg!(unix) && entry.file_name() == "Data",
+            progress,
+        )?;
     }
     Ok(())
 }
 
-fn copy_contents_mode(source: &Path, destination: &Path, preserve_links: bool) -> Result<()> {
+fn copy_contents_mode(
+    source: &Path,
+    destination: &Path,
+    preserve_links: bool,
+    progress: &mut FileProgress<'_>,
+) -> Result<()> {
     ensure_no_links(source)?;
     ensure_no_links(destination)?;
     for entry in fs::read_dir(source)? {
         let entry = entry?;
-        copy_entry(&entry, &destination.join(entry.file_name()), preserve_links)?;
+        copy_entry(
+            &entry,
+            &destination.join(entry.file_name()),
+            preserve_links,
+            progress,
+        )?;
     }
     Ok(())
 }
 
-fn copy_entry(entry: &fs::DirEntry, target: &Path, preserve_links: bool) -> Result<()> {
+fn copy_entry(
+    entry: &fs::DirEntry,
+    target: &Path,
+    preserve_links: bool,
+    progress: &mut FileProgress<'_>,
+) -> Result<()> {
     let kind = entry.file_type()?;
     #[cfg(unix)]
     if preserve_links && kind.is_symlink() {
         // Copy the link text only. Never stat, open or enumerate its target.
         std::os::unix::fs::symlink(fs::read_link(entry.path())?, target)?;
+        progress.advance(&entry.path());
         return Ok(());
     }
     ensure_no_links(&entry.path())?;
     if kind.is_dir() {
         fs::create_dir(target)?;
-        copy_contents_mode(&entry.path(), target, preserve_links)?;
+        copy_contents_mode(&entry.path(), target, preserve_links, progress)?;
     } else {
         ensure!(
             kind.is_file(),
@@ -981,6 +1119,7 @@ fn copy_entry(entry: &fs::DirEntry, target: &Path, preserve_links: bool) -> Resu
         std::io::copy(&mut input, &mut output)?;
         output.sync_all()?;
     }
+    progress.advance(&entry.path());
     Ok(())
 }
 

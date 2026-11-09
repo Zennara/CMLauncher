@@ -1,6 +1,7 @@
 mod assets;
 mod auth;
 mod patch_notes;
+mod progress;
 mod shell;
 use crate::{
     controller::{navigation_event, Action, Controller},
@@ -83,6 +84,7 @@ enum Job {
     Catalog(Game, Result<Vec<CatalogEntry>, String>, Option<String>),
     Scan(Vec<SteamInstall>),
     GameStarted,
+    Progress(StoreProgress),
 }
 struct PendingDownload {
     stage: DownloadStage,
@@ -137,6 +139,8 @@ pub struct Launcher {
     challenge: Option<Challenge>,
     pending_download: Option<PendingDownload>,
     progress: (u64, u64),
+    file_progress: Option<StoreProgress>,
+    progress_log: std::collections::VecDeque<String>,
     message: String,
     error: Option<String>,
     busy: bool,
@@ -266,6 +270,8 @@ impl Launcher {
             challenge: None,
             pending_download: None,
             progress: (0, 0),
+            file_progress: None,
+            progress_log: Default::default(),
             message: "Your versions. Your installations.".into(),
             error,
             busy: false,
@@ -346,6 +352,9 @@ impl Launcher {
             return;
         }
         self.busy = true;
+        self.file_progress = None;
+        self.progress_log.clear();
+        self.progress_log.push_back(message.into());
         self.message = message.into();
         self.error = None;
         let tx = self.tx.clone();
@@ -359,6 +368,15 @@ impl Launcher {
     fn poll_jobs(&mut self, ctx: &egui::Context) {
         while let Ok(job) = self.rx.try_recv() {
             match job {
+                Job::Progress(progress) => {
+                    if self.busy {
+                        self.push_progress_log(format!(
+                            "{}: {} / {} entries {}",
+                            progress.phase, progress.completed, progress.total, progress.item
+                        ));
+                        self.file_progress = Some(progress);
+                    }
+                }
                 Job::Vault(epoch, result) => self.vault_result(epoch, result),
                 Job::Avatar(epoch, hash, result) => {
                     if epoch == self.account_epoch && self.signed_in && hash == self.avatar_hash {
@@ -524,6 +542,7 @@ impl Launcher {
                 }
                 "progress" => {
                     self.progress = (event.completed, event.total);
+                    self.push_progress_log(event.message.clone());
                     self.message = event.message;
                 }
                 "error" => {
@@ -542,7 +561,7 @@ impl Launcher {
                 "complete" if event.operation == "download" => {
                     self.operation.clear();
                     if let Some(pending) = self.pending_download.take() {
-                        let store = self.store.clone();
+                        let store = self.progress_store();
                         self.job("Finishing installation…", move || {
                             store.finish_download(&pending.stage)?;
                             store.create_from_version(
@@ -583,7 +602,7 @@ impl Launcher {
             ..Default::default()
         };
         if self.cached.contains(&version.manifest_id) {
-            let store = self.store.clone();
+            let store = self.progress_store();
             let name = self.name.clone();
             let game = self.game;
             self.job("Creating installation from cache…", move || {
@@ -606,6 +625,7 @@ impl Launcher {
                     name: self.name.clone(),
                     metadata,
                 });
+                self.progress_log.clear();
                 self.operation = "Downloading from Steam".into();
                 self.progress = (0, 0);
                 self.error = None;
@@ -869,7 +889,7 @@ impl Launcher {
                     ui.horizontal(|ui| {
                         ui.label(&archived.name);
                         if ui.add_enabled(self.available(), egui::Button::new("Restore")).clicked() {
-                            let store = self.store.clone(); let name = if self.name.trim().is_empty() { archived.name.clone() } else { self.name.clone() };
+                            let store = self.progress_store(); let name = if self.name.trim().is_empty() { archived.name.clone() } else { self.name.clone() };
                             self.job("Restoring installation…", move || { store.restore_archived(archived.game, &archived.root, &name)?; Ok(format!("Restored {name}.")) });
                         }
                     });
@@ -938,7 +958,7 @@ impl Launcher {
                             ui.small("Switching keeps saves and retains the previous Game folder, including mods, as a backup.");
                             if ui.button("Switch to cached version · keep backup").clicked() {
                                 if let Some(manifest) = self.cached.get(self.cached_selection).cloned() {
-                                    let store = self.store.clone(); let source = installation.clone(); let mut metadata = source.metadata.clone();
+                                    let store = self.progress_store(); let source = installation.clone(); let mut metadata = source.metadata.clone();
                                     metadata.manifest = manifest.clone(); metadata.version = self.catalog.iter().find(|v| v.manifest_id == manifest).map(|v| v.version.clone()).unwrap_or_else(|| manifest.clone());
                                     self.job("Switching version…", move || { let backup = store.replace_from_version(&source, &manifest, metadata)?; Ok(format!("Version changed. Previous game files retained at {}", backup.display())) });
                                 }
@@ -948,12 +968,12 @@ impl Launcher {
                         ui.horizontal_wrapped(|ui| {
                             if ui.button("Duplicate with saves").clicked() {
                                 self.editing = None;
-                                let store = self.store.clone(); let source = installation.clone(); let name = self.name.clone();
+                                let store = self.progress_store(); let source = installation.clone(); let name = self.name.clone();
                                 self.job("Copying installation…", move || { store.clone_installation(&source, &name)?; Ok(format!("Created {name}.")) });
                             }
                             if ui.button("Rename").clicked() {
                                 self.editing = None;
-                                let store = self.store.clone(); let source = installation.clone(); let name = self.name.clone();
+                                let store = self.progress_store(); let source = installation.clone(); let name = self.name.clone();
                                 self.job("Renaming installation…", move || { store.rename_installation(&source, &name)?; Ok(format!("Renamed to {name}.")) });
                             }
                             if ui.button("Delete installation").clicked() { self.editing = None; self.delete_confirmation = Some(installation.clone()); }
@@ -988,7 +1008,7 @@ impl Launcher {
             ui.collapsing("Copy an existing game folder", |ui| {
                 self.text_field(ui, Field::Source, false);
                 if ui.button("Create from folder").clicked() {
-                    let store = self.store.clone();
+                    let store = self.progress_store();
                     let game = self.game;
                     let name = self.name.clone();
                     let source = PathBuf::from(&self.source);
@@ -1017,7 +1037,10 @@ impl Launcher {
             ui.horizontal(|ui| {
                 if ui.small_button("Refresh versions").clicked() {
                     self.busy = true;
-                    let store = self.store.clone();
+                    self.file_progress = None;
+                    self.progress_log.clear();
+                    self.message = "Refreshing version catalog...".into();
+                    let store = self.progress_store();
                     let game = self.game;
                     let tx = self.tx.clone();
                     std::thread::spawn(move || {
@@ -1104,7 +1127,7 @@ impl Launcher {
         }
         let settings = self.settings.clone();
         let tx = self.tx.clone();
-        let store = self.store.clone();
+        let store = self.progress_store();
         self.job("Game is running. Close it before changing this installation.", move || {
             store.verify_installation(&installation)?;
             let plan = LaunchPlan::for_installation(&installation, &settings)?;
@@ -1186,13 +1209,32 @@ impl Launcher {
             if self.smoke_index == 9 {
                 self.keyboard.open = true;
             }
-            if self.smoke_index >= 10 {
+            if self.smoke_index == 10 {
+                self.keyboard.open = false;
+                self.busy = true;
+                self.message = "Copying installation (render preview)".into();
+                self.file_progress = Some(StoreProgress {
+                    phase: "Copying installation",
+                    completed: 42,
+                    total: 100,
+                    item: "Content".into(),
+                });
+                self.progress_log
+                    .push_back("Render preview only. No files are being changed.".into());
+            }
+            if self.smoke_index == 11 {
+                self.busy = false;
+                self.file_progress = None;
+                self.select_game(Game::Cmz);
+                self.page = Page::PatchNotes;
+            }
+            if self.smoke_index >= 12 {
                 let _ = std::fs::write(output.join("report.json"), json!({"screenshots":self.smoke_index,"installations":self.installations.len(),"error":self.error,"scope":"render-only; no login, game launch or library mutation"}).to_string());
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         self.frames += 1;
-        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 10 {
+        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 12 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
             self.smoke_waiting = true;
         }
@@ -1426,30 +1468,6 @@ impl eframe::App for Launcher {
                 } else {
                     ui.label(&self.message);
                 }
-                if self.busy {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label("Working…");
-                    });
-                }
-                if !self.operation.is_empty() {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(&self.operation);
-                        if ui.button("Cancel").clicked() {
-                            self.cancel();
-                        }
-                    });
-                    if self.progress.1 > 0 {
-                        ui.add(
-                            egui::ProgressBar::new(
-                                (self.progress.0 as f64 / self.progress.1 as f64).clamp(0., 1.)
-                                    as f32,
-                            )
-                            .show_percentage(),
-                        );
-                    }
-                }
             });
         }
         let preview = if self.field == Field::Password {
@@ -1480,12 +1498,13 @@ impl eframe::App for Launcher {
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() { self.delete_confirmation = None; }
                     if ui.add_enabled(self.available(), egui::Button::new("Delete installation")).clicked() {
-                        self.delete_confirmation = None; let store = self.store.clone();
+                        self.delete_confirmation = None; let store = self.progress_store();
                         self.job("Deleting installation...", move || { store.delete_installation(&installation)?; Ok(format!("Deleted {}.", installation.name)) });
                     }
                 });
             });
         }
+        self.operation_progress(ctx);
         self.smoke(ctx);
         ctx.request_repaint_after(Duration::from_millis(if self.available() {
             100

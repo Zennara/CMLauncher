@@ -55,6 +55,40 @@ fn delete_removes_only_the_selected_installation() {
     assert!(store.list_archived(Game::Cmz).unwrap().is_empty());
 }
 
+#[test]
+fn copy_and_delete_progress_report_completed_entries() {
+    use std::sync::{Arc, Mutex};
+    let root = fixture("operation-progress");
+    let source = game_source(&root, Game::Cmz, b"game");
+    fs::create_dir(source.join("Content")).unwrap();
+    fs::write(source.join("Content/asset"), b"asset").unwrap();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    let store = LauncherStore::new(root.join("library")).with_progress(move |event| {
+        sink.lock().unwrap().push(event);
+    });
+    let installation = store
+        .import_installation(Game::Cmz, "Test", &source, Metadata::default())
+        .unwrap();
+    {
+        let events = events.lock().unwrap();
+        assert_eq!(events.first().unwrap().completed, 0);
+        let last = events.last().unwrap();
+        assert_eq!(last.phase, "Copying game files");
+        assert_eq!((last.completed, last.total), (3, 3));
+    }
+    events.lock().unwrap().clear();
+    store.delete_installation(&installation).unwrap();
+    let events = events.lock().unwrap();
+    assert_eq!(events.first().unwrap().completed, 0);
+    let last = events.last().unwrap();
+    assert_eq!(last.phase, "Deleting installation");
+    assert_eq!(last.completed, last.total);
+    assert!(last.total >= 6);
+    assert!(!installation.root.exists());
+    assert!(source.join("Content/asset").exists());
+}
+
 #[cfg(windows)]
 #[test]
 fn delete_rejects_nested_junction_before_removing_files() {

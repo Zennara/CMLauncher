@@ -8,6 +8,9 @@ reserved for a future CMZ client, not included in this implementation.
 ## Run
 
 Windows: extract the complete package and run `cmlauncher.exe`.
+Windows uses Direct3D 12 with synchronized presentation. Use `--opengl` to
+compare the previous renderer if troubleshooting display behavior. Linux retains
+the OpenGL renderer. Physical display flicker still requires device validation.
 Linux: extract the complete package, keep `steam-helper/` beside `cmlauncher`, and
 run `./cmlauncher`. Linux packages target x86-64 glibc systems. The .NET helper is
 self-contained; users do not need to install the .NET runtime.
@@ -34,13 +37,18 @@ You can also copy an existing game folder without modifying its source, duplicat
 an installation including saves, rename it, or switch to a cached version while
 retaining the previous Game directory as a backup. The installation's **... > Edit**
 menu contains these management controls; **Folder** opens its game files.
-Archive preserves files instead of deleting them. There is no online mod catalog.
+Delete installation requires confirmation and removes its files, saves, mods,
+and backups. Existing archives remain restorable. There is no online mod catalog.
+File operations show a red progress bar and scrolling status log, with measured
+entry counts for copying/deletion and an animated indicator for unmeasured phases.
 
 The native UI uses the WPF launcher's charcoal/red palette, 200-pixel game sidebar,
 Play/Installations/Patch Notes tabs, original artwork, and bottom play bar. The
 Resurrection entry remains the original artwork/wishlist page, not another managed
-client. News cards remain placeholders, and Patch Notes retains the old empty
-handler's behavior. Native compatibility settings remain in Launcher Settings;
+client. News cards remain placeholders. Patch Notes includes the game's original
+29 CMZ release-note sections and a newest-first build history including betas.
+Missing build notes are labeled unavailable until adjacent sources are compared.
+Native compatibility settings remain in Launcher Settings;
 the old self-updater is not connected to this preview.
 
 Steam credentials travel through private stdin/stdout pipes, never process
@@ -123,7 +131,8 @@ packages only; they do not push, publish, update the old launcher, or touch save
 Ship the helper's `third-party/` folder with it.
 
 Use `cmlauncher --data-dir <isolated-fixture> --smoke-output <new-folder>` for
-ten native screenshots and a JSON report, starting with the sign-in gate and
+twelve native screenshots and a JSON report, including progress and patch notes,
+starting with the sign-in gate and
 then explicitly proceeding offline. This mode never accesses the credential vault, authenticates, or
 launches a game automatically. It is render validation, not end-to-end download
 or game compatibility proof.
