@@ -2,6 +2,18 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Saved helper-path upgrade fix, 2026-11-09
+
+A live settings file retained the previous preview's absolute helper path. Direct
+hello checks confirmed that helper was protocol 1 while the sign-in package's
+helper was protocol 2. Clearing the stale override fixes the installed preview.
+The launcher now retries its bundled helper once on a mismatched external helper,
+without sending pending credentials until protocol 2 is verified. Saving settings
+stores no override for the bundled helper, so future package moves follow the new
+helper. Custom helper paths remain supported. All 18 Windows app checks passed,
+including packaged-helper IPC and the default-path persistence regression; source
+review found no issues. Live Steam sign-in remains unverified.
+
 ## Sign-in gate, saved sessions, and profile pictures, 2026-11-09
 
 Startup now requires successful Steam sign-in or an explicit offline choice.

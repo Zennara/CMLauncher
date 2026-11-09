@@ -64,6 +64,15 @@ pub fn default_path() -> PathBuf {
     })
 }
 
+/// Bundled helpers follow the launcher when its package moves or upgrades.
+pub fn saved_override(selected: &Path, bundled: &Path) -> Option<PathBuf> {
+    if selected.as_os_str().is_empty() || selected == bundled {
+        None
+    } else {
+        Some(selected.to_path_buf())
+    }
+}
+
 impl Helper {
     pub fn start(path: &Path) -> Result<Self> {
         if !path.is_file() {
@@ -149,6 +158,14 @@ impl Drop for Helper {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bundled_helper_is_not_persisted_as_an_absolute_override() {
+        let bundled = Path::new("new-package/steam-helper/SteamHelper.exe");
+        assert!(saved_override(bundled, bundled).is_none());
+        assert!(saved_override(Path::new(""), bundled).is_none());
+        let custom = Path::new("custom-helper/SteamHelper.exe");
+        assert_eq!(saved_override(custom, bundled), Some(custom.to_path_buf()));
+    }
     #[test]
     fn progress_preserves_large_byte_counts_and_challenge_ids() {
         let event: Event = serde_json::from_str(r#"{"id":"download-1","type":"progress","completed":9007199254740993,"total":9007199254740994}"#).unwrap();

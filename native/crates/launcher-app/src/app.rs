@@ -489,7 +489,10 @@ impl Launcher {
             match event.kind.as_str() {
                 "hello" => {
                     if event.protocol != Some(2) {
-                        self.error = Some("Steam helper protocol is incompatible.".into());
+                        if self.retry_packaged_helper() {
+                            continue;
+                        }
+                        self.error = Some(format!("Steam helper protocol is incompatible (expected 2, received {:?}). Helper: {}", event.protocol, self.helper_path));
                         self.helper = None;
                         self.operation.clear();
                         self.login_pending = None;
@@ -1124,7 +1127,10 @@ impl Launcher {
         self.settings.proton_path = path(&self.proton_path);
         self.settings.wine_path = path(&self.wine_path);
         self.settings.steam_root = path(&self.steam_root);
-        self.settings.helper_path = path(&self.helper_path);
+        self.settings.helper_path = helper::saved_override(
+            std::path::Path::new(&self.helper_path),
+            &helper::default_path(),
+        );
         match self.store.save_settings(&self.settings) {
             Ok(()) => self.message = "Settings saved.".into(),
             Err(e) => self.error = Some(format!("Save settings: {e:#}")),

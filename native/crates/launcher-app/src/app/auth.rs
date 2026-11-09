@@ -25,6 +25,33 @@ pub(super) fn run_vault(rx: Receiver<VaultCommand>, tx: Sender<Job>) {
 }
 
 impl Launcher {
+    pub(super) fn retry_packaged_helper(&mut self) -> bool {
+        let bundled = helper::default_path();
+        if self.login_pending.is_none()
+            || bundled == PathBuf::from(&self.helper_path)
+            || !bundled.is_file()
+        {
+            return false;
+        }
+        // No credential payload is sent until the replacement's hello is verified.
+        self.helper = None;
+        let Ok(helper) = Helper::start(&bundled) else {
+            return false;
+        };
+        self.helper = Some(helper);
+        self.helper_path = bundled.display().to_string();
+        self.helper_ready = false;
+        self.last_operation = Instant::now();
+        self.settings.helper_path = None;
+        if let Err(error) = self.store.save_settings(&self.settings) {
+            self.error = Some(format!(
+                "Could not clear the outdated helper setting: {error}"
+            ));
+        }
+        let id = self.request_id("hello");
+        self.active_request = id.clone();
+        self.send(json!({"id":id,"command":"hello"}))
+    }
     pub(super) fn queue_vault_write(&mut self, command: VaultCommand) {
         if self.vault_tx.send(command).is_ok() {
             self.vault_pending += 1;
