@@ -2,6 +2,23 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Historical snapshot acquisition, 2026-11-09
+
+The research downloader restores the launcher's saved Windows session in memory
+and sends it only through the helper pipe. It logs no raw authentication events.
+Every snapshot is verified through Steam; completion markers and old caches alone
+are not accepted as evidence. Local reuse sources are read-only: size/SHA-1 must
+match the Steam manifest and the staged copy is checked again before promotion.
+The local archive contains 31 version folders in Downloads, in addition to the
+14 cached launcher builds. Originals are left untouched.
+
+The helper's persistent HTTP 401/403 handling rotates hosts after one token
+refresh per host; terminal CDN diagnostics contain only phase and numeric status.
+Release helper build and 82 self-checks passed, including source preservation,
+hash mismatch, missing input, junction refusal, retry decisions and diagnostics.
+Live session restoration, local reuse and multiple snapshot downloads succeeded.
+The complete 74-build acquisition/comparison is a separate ongoing research task.
+
 ## Operation progress restoration, 2026-11-09
 
 File operations use the original red progress-bar/dark-log treatment. Copy,

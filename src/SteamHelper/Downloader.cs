@@ -23,8 +23,9 @@ internal static class Downloader
         using var cdn = new Client(steam.Client);
         var tokens = new Dictionary<string, string>();
         var nextServer = 0;
-        async Task<T> Fetch<T>(Func<Server, string?, Task<T>> action)
+        async Task<T> Fetch<T>(string phase, Func<Server, string?, Task<T>> action)
         {
+            var refreshedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var attempt = 0; ; attempt++)
             {
                 token.ThrowIfCancellationRequested();
@@ -33,21 +34,35 @@ internal static class Downloader
                 try { return await action(server, auth).WaitAsync(token); }
                 catch (SteamKitWebRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized && attempt < 5)
                 {
-                    var result = await steam.Content.GetCDNAuthToken(spec.AppId, spec.DepotId, server.Host!).WaitAsync(TimeSpan.FromSeconds(30), token);
-                    if (result.Result != EResult.OK) throw new UserError($"Steam content authorization failed: {result.Result}.");
-                    tokens[server.Host!] = result.Token;
-                    nextServer--;
+                    if (ShouldRefreshCdnAuth(error.StatusCode, !refreshedHosts.Add(server.Host!)))
+                    {
+                        var result = await steam.Content.GetCDNAuthToken(spec.AppId, spec.DepotId, server.Host!).WaitAsync(TimeSpan.FromSeconds(30), token);
+                        if (result.Result != EResult.OK) throw new UserError($"Steam content authorization failed: {result.Result}.");
+                        tokens[server.Host!] = result.Token;
+                        nextServer--;
+                    }
+                    else
+                    {
+                        // This host rejected a freshly obtained token. Rotate
+                        // instead of exhausting every attempt on the same host.
+                        await Task.Delay(TimeSpan.FromMilliseconds(250 * (attempt + 1)), token);
+                    }
                 }
                 catch (Exception error) when (attempt < 5 && !token.IsCancellationRequested &&
                     error is HttpRequestException or SteamKitWebRequestException or IOException or TaskCanceledException)
                 {
                     await Task.Delay(TimeSpan.FromMilliseconds(250 * (attempt + 1)), token);
                 }
+                catch (SteamKitWebRequestException error)
+                {
+                    // Do not include exception text, URLs, headers or tokens.
+                    throw CdnFailure(phase, error.StatusCode);
+                }
             }
         }
 
         progress(0, 0, "Downloading the Steam manifest.");
-        var manifest = await Fetch((server, auth) => cdn.DownloadManifestAsync(spec.DepotId, spec.ManifestId, code, server, key.DepotKey, cdnAuthToken: auth));
+        var manifest = await Fetch("manifest", (server, auth) => cdn.DownloadManifestAsync(spec.DepotId, spec.ManifestId, code, server, key.DepotKey, cdnAuthToken: auth));
         if (manifest.DepotID != spec.DepotId || manifest.ManifestGID != spec.ManifestId || manifest.FilenamesEncrypted)
             throw new UserError("Steam returned an unexpected or unreadable manifest.");
         var files = ValidateManifest(manifest, spec.Destination);
@@ -71,6 +86,12 @@ internal static class Downloader
                 progress(completed, total, "Verified cached file.");
                 continue;
             }
+            if (await TryReuseFile(item.File, item.Path, parts, spec.ReuseSources, token))
+            {
+                completed += item.File.TotalSize;
+                progress(completed, total, "Verified and copied an existing local file.");
+                continue;
+            }
             var temporary = Path.Combine(parts, Guid.NewGuid().ToString("N"));
             try
             {
@@ -79,7 +100,7 @@ internal static class Downloader
                     foreach (var chunk in item.File.Chunks.OrderBy(c => c.Offset))
                     {
                         var bytes = new byte[checked((int)chunk.UncompressedLength)];
-                        var length = await Fetch(async (server, auth) =>
+                        var length = await Fetch("chunk", async (server, auth) =>
                         {
                             var received = await cdn.DownloadDepotChunkAsync(spec.DepotId, chunk, server, bytes, key.DepotKey, cdnAuthToken: auth);
                             // SteamKit also decrypts, decompresses and verifies the Adler32 checksum.
@@ -117,6 +138,12 @@ internal static class Downloader
         await WriteMarker(spec, true, token);
         progress(total, total, "Download verified.");
     }
+
+    internal static bool ShouldRefreshCdnAuth(HttpStatusCode status, bool alreadyRefreshed) =>
+        !alreadyRefreshed && status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
+
+    internal static UserError CdnFailure(string phase, HttpStatusCode status) =>
+        new($"Steam CDN {(phase == "manifest" ? "manifest" : "chunk")} request failed (HTTP {(int)status}).");
 
     private static void ValidateStageContents(string root, IEnumerable<DepotManifest.FileData> files)
     {
@@ -201,6 +228,53 @@ internal static class Downloader
         {
             protocol = 1, app_id = spec.AppId, depot_id = spec.DepotId, manifest_id = spec.ManifestId.ToString(), complete
         }), token);
+    }
+
+    internal static async Task<bool> TryReuseFile(DepotManifest.FileData file, string destination, string parts,
+        IEnumerable<string> sources, CancellationToken token)
+    {
+        foreach (var root in sources)
+        {
+            token.ThrowIfCancellationRequested();
+            var source = SafePaths.Resolve(root, file.FileName);
+            SafePaths.RejectLinks(source);
+            string? temporary = null;
+            try
+            {
+                if (!File.Exists(source) || (ulong)new FileInfo(source).Length != file.TotalSize) continue;
+                // Keep the same read-only handle through hashing and copying. On
+                // Windows this also excludes writers/deleters while it is open.
+                await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
+                if (!CryptographicOperations.FixedTimeEquals(await SHA1.HashDataAsync(input, token), file.FileHash)) continue;
+                input.Position = 0;
+                SafePaths.RejectLinks(parts);
+                temporary = Path.Combine(parts, Guid.NewGuid().ToString("N"));
+                await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
+                {
+                    await input.CopyToAsync(output, token);
+                    await output.FlushAsync(token);
+                }
+                if (!await IsVerified(temporary, file, token)) continue;
+                token.ThrowIfCancellationRequested();
+                SafePaths.RejectLinks(destination);
+                File.Move(temporary, destination, overwrite: true);
+                return true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Missing, busy, or unreadable local inputs are optional. Steam
+                // remains the authoritative fallback; never disclose source paths.
+            }
+            finally
+            {
+                if (temporary != null && File.Exists(temporary))
+                {
+                    SafePaths.RejectLinks(temporary);
+                    File.Delete(temporary);
+                }
+            }
+        }
+        return false;
     }
 
     private static async Task<bool> IsVerified(string path, DepotManifest.FileData file, CancellationToken token)

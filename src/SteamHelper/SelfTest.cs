@@ -27,9 +27,75 @@ internal static class SelfTest
         CheckManifests(root, failures);
         CheckSessionState(failures);
         var authChecks = CheckPersistentAuth(failures);
+        var reuseChecks = await CheckReuse(failures);
+        var cdnChecks = CheckCdnRetries(failures);
         foreach (var failure in failures) Console.Error.WriteLine(failure);
-        Console.WriteLine(JsonSerializer.Serialize(new { type = "self_test", passed = failures.Count == 0, checks = 38 + authChecks }));
+        Console.WriteLine(JsonSerializer.Serialize(new { type = "self_test", passed = failures.Count == 0, checks = 38 + authChecks + reuseChecks + cdnChecks }));
         return failures.Count == 0 ? 0 : 1;
+    }
+
+    private static int CheckCdnRetries(List<string> failures)
+    {
+        var checks = 0;
+        foreach (var (code, refreshed, expected) in new[]
+        {
+            (401, false, true), (401, true, false), (403, false, true), (403, true, false),
+            (404, false, false), (404, true, false), (429, false, false), (429, true, false),
+            (503, false, false), (503, true, false)
+        })
+        {
+            checks++;
+            if (Downloader.ShouldRefreshCdnAuth((System.Net.HttpStatusCode)code, refreshed) != expected)
+                failures.Add("CDN authorization retry failed to rotate after a refreshed token was rejected.");
+        }
+        checks++;
+        if (Downloader.CdnFailure("manifest", System.Net.HttpStatusCode.NotFound).Message != "Steam CDN manifest request failed (HTTP 404).")
+            failures.Add("CDN manifest failure omitted its safe status/phase.");
+        checks++;
+        if (Downloader.CdnFailure("DO_NOT_ECHO", System.Net.HttpStatusCode.TooManyRequests).Message != "Steam CDN chunk request failed (HTTP 429).")
+            failures.Add("CDN failure exposed uncontrolled text or omitted status.");
+        return checks;
+    }
+
+    private static async Task<int> CheckReuse(List<string> failures)
+    {
+        var checks = 0;
+        void Check(bool condition, string message) { checks++; if (!condition) failures.Add(message); }
+        var root = Path.Combine(Environment.GetEnvironmentVariable("CM_LAUNCHER_TEST_ROOT") ?? Path.GetTempPath(), "reuse-" + Guid.NewGuid().ToString("N"));
+        var source = Path.Combine(root, "source");
+        var stage = Path.Combine(root, "stage");
+        var parts = Path.Combine(stage, SafePaths.Parts);
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(parts);
+        var bytes = new byte[] { 1, 2, 3, 4 };
+        var file = new DepotManifest.FileData("game.bin", [], (EDepotFileFlag)0, (ulong)bytes.Length, SHA1.HashData(bytes), "", false, 0);
+        var target = Path.Combine(stage, "game.bin");
+        await File.WriteAllBytesAsync(Path.Combine(source, "game.bin"), bytes);
+        Check(await Downloader.TryReuseFile(file, target, parts, [source], default), "Matching local file was not reused.");
+        Check((await File.ReadAllBytesAsync(target)).SequenceEqual(bytes) && (await File.ReadAllBytesAsync(Path.Combine(source, "game.bin"))).SequenceEqual(bytes), "Reuse modified its source or copied different bytes.");
+        await File.WriteAllBytesAsync(Path.Combine(source, "game.bin"), new byte[] { 4, 3, 2, 1 });
+        Check(!await Downloader.TryReuseFile(file, target, parts, [source], default), "Mismatched local hash was accepted.");
+        Check(!await Downloader.TryReuseFile(file, target, parts, [Path.Combine(root, "missing")], default), "Missing local source did not fall back.");
+        Check((await File.ReadAllBytesAsync(target)).SequenceEqual(bytes), "Failed reuse changed the destination.");
+        var linked = Path.Combine(root, "linked");
+        if (OperatingSystem.IsWindows())
+        {
+            var start = new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var argument in new[] { "/C", "mklink", "/J", linked.Replace('/', '\\'), source.Replace('/', '\\') }) start.ArgumentList.Add(argument);
+            using var process = System.Diagnostics.Process.Start(start)!;
+            await process.WaitForExitAsync();
+            Check(process.ExitCode == 0, "Could not create isolated reuse junction fixture.");
+        }
+        else Directory.CreateSymbolicLink(linked, source);
+        try { await Downloader.TryReuseFile(file, target, parts, [linked], default); Check(false, "Reuse followed a symbolic link/junction."); }
+        catch (UserError) { Check(true, ""); }
+        foreach (var reuse in new object[] { "not-an-array", new[] { "relative" }, Enumerable.Repeat(source, 129).ToArray() })
+        {
+            using var request = JsonDocument.Parse(JsonSerializer.Serialize(new { app_id = 253430, depot_id = 253431, manifest_id = "1234", destination = stage, reuse_sources = reuse }));
+            try { DownloadSpec.Parse(request.RootElement); Check(false, "Invalid reuse source specification accepted."); }
+            catch (UserError) { Check(true, ""); }
+        }
+        return checks;
     }
 
     private static int CheckPersistentAuth(List<string> failures)

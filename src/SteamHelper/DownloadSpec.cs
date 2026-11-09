@@ -4,6 +4,8 @@ namespace CMLauncher.SteamHelper;
 
 internal sealed record DownloadSpec(uint AppId, uint DepotId, ulong ManifestId, string Branch, string Destination)
 {
+    public string[] ReuseSources { get; init; } = [];
+
     public static DownloadSpec Parse(JsonElement request)
     {
         var app = Wire.Number(request, "app_id");
@@ -19,7 +21,22 @@ internal sealed record DownloadSpec(uint AppId, uint DepotId, ulong ManifestId, 
         destination = Path.GetFullPath(destination);
         if (destination.TrimEnd(Path.DirectorySeparatorChar) == Path.GetPathRoot(destination)?.TrimEnd(Path.DirectorySeparatorChar))
             throw new UserError("A filesystem root cannot be a staging directory.");
-        return new(app, depot, manifest, branch, destination);
+        var sources = new List<string>();
+        if (request.TryGetProperty("reuse_sources", out var reuse))
+        {
+            if (reuse.ValueKind != JsonValueKind.Array || reuse.GetArrayLength() > 128)
+                throw new UserError("Reuse sources must be an array of at most 128 directories.");
+            foreach (var value in reuse.EnumerateArray())
+            {
+                if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: > 0 and <= 4096 } source ||
+                    !Path.IsPathFullyQualified(source))
+                    throw new UserError("Reuse sources must be absolute directory paths.");
+                source = Path.GetFullPath(source);
+                SafePaths.RejectLinks(source);
+                sources.Add(source);
+            }
+        }
+        return new(app, depot, manifest, branch, destination) { ReuseSources = sources.Distinct().ToArray() };
     }
 }
 
