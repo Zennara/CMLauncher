@@ -2,6 +2,22 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Historical comparison tooling, 2026-11-09
+
+`compare-history.py` inventories SHA-256 for depot files, decompiles managed
+assemblies with ILSpy 8.2.0.7535 without PDB variable names, and compares exact
+chronological catalog predecessors. Original file hashes and per-type C#/resource
+diffs are retained. Semantic comparison requires two Steam-verified snapshots;
+old user caches are not accepted as verified inputs. Cached decompilation output
+is checked for missing/changed files before reuse. Native code and binary content
+changes are not inferred from managed source or from a changed file hash.
+
+Five pipeline regression tests passed, covering content changes, dependency-aware
+source identity, predecessor evidence, unverified inputs and corrupted caches.
+Source review passed. `validate-build-notes.py` additionally checks exact catalog
+identities, predecessors, retained verification evidence, and coverage. Full note
+coverage is not claimed until `--require-complete` succeeds.
+
 ## Historical snapshot acquisition, 2026-11-09
 
 The research downloader restores the launcher's saved Windows session in memory
