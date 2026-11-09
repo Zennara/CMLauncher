@@ -1487,6 +1487,14 @@ impl eframe::App for Launcher {
             });
         }
         self.smoke(ctx);
+        // Windowed OpenGL can participate in Windows variable-refresh presentation.
+        // Keep the foreground cadence at VSync instead of jumping from the 10/25 Hz
+        // worker polling timer to full refresh on every mouse move or animation.
+        #[cfg(windows)]
+        if ctx.input(|input| input.focused && input.viewport().minimized != Some(true)) {
+            ctx.request_repaint();
+            return;
+        }
         ctx.request_repaint_after(Duration::from_millis(if self.available() {
             100
         } else {

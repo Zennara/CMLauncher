@@ -61,6 +61,7 @@ fn run() -> anyhow::Result<()> {
             .with_min_inner_size([800., 600.])
             .with_fullscreen(options.fullscreen),
         renderer: eframe::Renderer::Glow,
+        vsync: true,
         ..Default::default()
     };
     eframe::run_native(

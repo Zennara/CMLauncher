@@ -2,6 +2,21 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Foreground Windows redraw timing, 2026-11-09
+
+Keagan reported subtle flicker. The app polled at 100 ms idle / 40 ms busy while
+input and animations could trigger faster redraws. The focused, non-minimized
+Windows window now requests continuous repaint with VSync explicitly enabled.
+Background/minimized Windows and Linux retain the previous polling behavior.
+This is a mitigation for uneven presentation timing, not proof of a VRR cause.
+VSync was already eframe's default; the material change is continuous foreground
+repaint. Foreground rendering costs more CPU/GPU work than idle polling.
+
+Release build, format/diff checks, source review, and ten isolated render captures
+passed (`E:/Odin/scratch/cmlauncher/flicker-20261109/`). Actual monitor flicker and
+power impact require confirmation on the user's display; screenshots cannot
+establish that a display-level brightness pulse is gone.
+
 ## Saved helper-path upgrade fix, 2026-11-09
 
 A live settings file retained the previous preview's absolute helper path. Direct
