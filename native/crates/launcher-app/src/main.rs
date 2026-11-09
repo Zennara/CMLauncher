@@ -14,6 +14,7 @@ fn main() {
 
 fn run() -> anyhow::Result<()> {
     let mut options = app::Options::default();
+    let mut opengl = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -32,6 +33,7 @@ fn run() -> anyhow::Result<()> {
                 )
             }
             "--fullscreen" => options.fullscreen = true,
+            "--opengl" => opengl = true,
             "--smoke-output" => {
                 options.smoke_output = Some(
                     args.next()
@@ -40,7 +42,7 @@ fn run() -> anyhow::Result<()> {
                 )
             }
             "--help" | "-h" => {
-                println!("CMLauncher [--data-dir PATH] [--helper PATH] [--fullscreen]\nValidation: --data-dir ISOLATED_PATH --smoke-output NEW_DIRECTORY");
+                println!("CMLauncher [--data-dir PATH] [--helper PATH] [--fullscreen] [--opengl]\nValidation: --data-dir ISOLATED_PATH --smoke-output NEW_DIRECTORY");
                 return Ok(());
             }
             _ => anyhow::bail!("Unknown argument: {arg}"),
@@ -55,6 +57,16 @@ fn run() -> anyhow::Result<()> {
         }
         std::fs::create_dir_all(path)?;
     }
+    let native = native_options(&options, opengl);
+    eframe::run_native(
+        "CastleMiner Launcher",
+        native,
+        Box::new(move |cc| Ok(Box::new(app::Launcher::new(cc, options)))),
+    )
+    .map_err(|e| anyhow::anyhow!("Open launcher window: {e}"))
+}
+
+fn native_options(options: &app::Options, _opengl: bool) -> eframe::NativeOptions {
     let native = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1000., 600.])
@@ -64,10 +76,16 @@ fn run() -> anyhow::Result<()> {
         vsync: true,
         ..Default::default()
     };
-    eframe::run_native(
-        "CastleMiner Launcher",
-        native,
-        Box::new(move |cc| Ok(Box::new(app::Launcher::new(cc, options)))),
-    )
-    .map_err(|e| anyhow::anyhow!("Open launcher window: {e}"))
+    #[cfg(windows)]
+    if !_opengl {
+        let mut native = native;
+        native.renderer = eframe::Renderer::Wgpu;
+        native.wgpu_options.present_mode = wgpu::PresentMode::Fifo;
+        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut native.wgpu_options.wgpu_setup
+        {
+            setup.instance_descriptor.backends = wgpu::Backends::DX12;
+        }
+        return native;
+    }
+    native
 }

@@ -2,6 +2,16 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Windows presentation follow-up, 2026-11-09
+
+Keagan confirmed the continuous-redraw mitigation did not fix the flicker.
+Windows now uses wgpu 27 / Direct3D 12 with FIFO synchronized presentation;
+`--opengl` selects the previous renderer for comparison. Linux remains OpenGL.
+The ineffective continuous redraw loop is removed. The final Windows release
+build and twelve isolated render captures passed, including progress and notes.
+No display settings changed. Physical flicker improvement is still unverified.
+Evidence: `E:/Odin/scratch/cmlauncher/ui-completion-20261109/capture/report.json`.
+
 ## Delete installation confirmation, 2026-11-09
 
 Both installation actions now say Delete installation and open a blocking modal
