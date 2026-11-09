@@ -8,7 +8,7 @@ impl Launcher {
     pub(super) fn shell(&mut self, ctx: &egui::Context) {
         let dialog_open = self.page == Page::Install
             || self.editing.is_some()
-            || self.archive_confirmation.is_some();
+            || self.delete_confirmation.is_some();
         egui::SidePanel::left("navigation")
             .exact_width(200.)
             .resizable(false)
@@ -268,7 +268,7 @@ impl Launcher {
     fn play_bar(&mut self, ctx: &egui::Context) {
         let dialog_open = self.page == Page::Install
             || self.editing.is_some()
-            || self.archive_confirmation.is_some();
+            || self.delete_confirmation.is_some();
         egui::TopBottomPanel::bottom("play-bar")
             .exact_height(68.)
             .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(10.))

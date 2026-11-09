@@ -2,6 +2,20 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Delete installation confirmation, 2026-11-09
+
+Both installation actions now say Delete installation and open a blocking modal
+with Cancel and Delete installation. Confirmation permanently removes that
+installation's game files, saves, mods, and backups; old archives remain restorable.
+The store validates containment and rejects linked roots/Windows junctions before
+removal. Unix Proton links inside Data are unlinked without following targets.
+
+Windows workspace tests: 31 passed, two unrelated opt-in integration tests ignored.
+Linux core tests: 16 passed under the retained validation WSL distro. Tests cover
+selected-only deletion, outside-store refusal, nested Windows junction refusal,
+and Unix prefix links and linked Data root refusal. No user installation was
+deleted. Popup interaction and physical Steam Deck operation remain unverified.
+
 ## Foreground Windows redraw timing, 2026-11-09
 
 Keagan reported subtle flicker. The app polled at 100 ms idle / 40 ms busy while

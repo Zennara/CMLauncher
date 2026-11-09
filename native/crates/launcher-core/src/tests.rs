@@ -31,6 +31,59 @@ fn game_source(root: &Path, game: Game, contents: &[u8]) -> PathBuf {
 }
 
 #[test]
+fn delete_removes_only_the_selected_installation() {
+    let root = fixture("delete");
+    let source = game_source(&root, Game::Cmz, b"game");
+    let store = LauncherStore::new(root.join("library"));
+    let installation = store
+        .import_installation(Game::Cmz, "Delete", &source, Metadata::default())
+        .unwrap();
+    let other = store
+        .import_installation(Game::Cmz, "Keep", &source, Metadata::default())
+        .unwrap();
+    fs::write(installation.data_path().join("save"), b"save").unwrap();
+    fs::create_dir(installation.root.join("backup")).unwrap();
+    fs::write(installation.root.join("backup/mod"), b"mod").unwrap();
+    let mut forged = installation.clone();
+    forged.root = source.clone();
+    assert!(store.delete_installation(&forged).is_err());
+    assert!(installation.root.exists());
+    store.delete_installation(&installation).unwrap();
+    assert!(!installation.root.exists());
+    assert!(other.game_path().join(Game::Cmz.executable()).exists());
+    assert!(source.join(Game::Cmz.executable()).exists());
+    assert!(store.list_archived(Game::Cmz).unwrap().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn delete_rejects_nested_junction_before_removing_files() {
+    let root = fixture("delete-junction");
+    let source = game_source(&root, Game::Cmz, b"game");
+    let store = LauncherStore::new(root.join("library"));
+    let installation = store
+        .import_installation(Game::Cmz, "Keep", &source, Metadata::default())
+        .unwrap();
+    let external = root.join("external");
+    fs::create_dir(&external).unwrap();
+    fs::write(external.join("save"), b"keep").unwrap();
+    let link = installation.data_path().join("linked");
+    let result = std::process::Command::new("cmd.exe")
+        .args(["/C", "mklink", "/J"])
+        .arg(link.to_string_lossy().replace('/', "\\"))
+        .arg(external.to_string_lossy().replace('/', "\\"))
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert!(store.delete_installation(&installation).is_err());
+    assert!(installation
+        .game_path()
+        .join(Game::Cmz.executable())
+        .exists());
+    assert_eq!(fs::read(external.join("save")).unwrap(), b"keep");
+}
+
+#[test]
 fn catalog_formats_preserve_manifest_ids_above_javascript_integer_range() {
     let id = "18446744073709551615";
     for json in [
@@ -560,6 +613,10 @@ fn unix_data_clone_preserves_prefix_symlinks_without_reading_external_targets() 
         fs::read_link(restored.data_path().join("proton/pfx/dosdevices/z:")).unwrap(),
         PathBuf::from("/")
     );
+    store.delete_installation(&restored).unwrap();
+    assert!(!restored.root.exists());
+    assert!(installation.root.exists());
+    assert!(source.join(Game::Cmz.executable()).exists());
 }
 
 #[cfg(unix)]
@@ -577,6 +634,7 @@ fn unix_clone_refuses_a_linked_data_root() {
     std::os::unix::fs::symlink(&external, installation.data_path()).unwrap();
     assert!(store.clone_installation(&installation, "Clone").is_err());
     assert!(store.archive_installation(&installation).is_err());
+    assert!(store.delete_installation(&installation).is_err());
     assert_eq!(fs::read(external.join("save")).unwrap(), b"external-save");
     assert!(!store.installations_path(Game::Cmz).join("Clone").exists());
 }

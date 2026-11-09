@@ -343,6 +343,18 @@ impl LauncherStore {
         })
     }
 
+    /// Permanently removes this installation, including saves, mods and backups.
+    pub fn delete_installation(&self, installation: &Installation) -> Result<()> {
+        let _lock = self.lock()?;
+        self.check_installation(installation)?;
+        self.recover_replacement_inner(installation)?;
+        // Reject junctions and linked roots before deleting any files. Unix links
+        // inside Data are normal Proton prefix entries; remove_dir_all unlinks
+        // them without following their targets.
+        validate_installation_move(&installation.root)?;
+        fs::remove_dir_all(&installation.root).context("Could not delete installation")
+    }
+
     /// Moves the entire installation, including saves, mods and backups. Nothing is deleted.
     pub fn archive_installation(&self, installation: &Installation) -> Result<PathBuf> {
         let _lock = self.lock()?;

@@ -161,7 +161,7 @@ pub struct Launcher {
     patch_notes_base: Page,
     editing: Option<Installation>,
     archived: Vec<ArchivedInstallation>,
-    archive_confirmation: Option<Installation>,
+    delete_confirmation: Option<Installation>,
 }
 
 impl Launcher {
@@ -291,7 +291,7 @@ impl Launcher {
             patch_notes_base: Page::Play,
             editing: None,
             archived: vec![],
-            archive_confirmation: None,
+            delete_confirmation: None,
         };
         if account_io_enabled {
             let _ = app.vault_tx.send(VaultCommand::Load(0));
@@ -352,7 +352,7 @@ impl Launcher {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-                .map_err(|_| "Operation stopped unexpectedly. Existing installations were not intentionally removed.".into())
+                .map_err(|_| "Operation stopped unexpectedly.".into())
                 .and_then(|r| r.map_err(|e| format!("{e:#}")));
             let _ = tx.send(Job::Done(result));
         });
@@ -828,9 +828,9 @@ impl Launcher {
                                         self.editing = Some(installation.clone());
                                         ui.close();
                                     }
-                                    if ui.button("Archive").clicked() {
+                                    if ui.button("Delete installation").clicked() {
                                         self.editing = None;
-                                        self.archive_confirmation = Some(installation.clone());
+                                        self.delete_confirmation = Some(installation.clone());
                                         ui.close();
                                     }
                                 });
@@ -957,7 +957,7 @@ impl Launcher {
                                 let store = self.store.clone(); let source = installation.clone(); let name = self.name.clone();
                                 self.job("Renaming installation…", move || { store.rename_installation(&source, &name)?; Ok(format!("Renamed to {name}.")) });
                             }
-                            if ui.button("Archive").clicked() { self.editing = None; self.archive_confirmation = Some(installation.clone()); }
+                            if ui.button("Delete installation").clicked() { self.editing = None; self.delete_confirmation = Some(installation.clone()); }
                         });
                     });
                 });
@@ -1225,7 +1225,7 @@ impl Launcher {
                     Action::Back => {
                         self.page = Page::Play;
                         self.editing = None;
-                        self.archive_confirmation = None;
+                        self.delete_confirmation = None;
                         self.close_confirmation = false;
                     }
                     _ => {
@@ -1474,14 +1474,15 @@ impl eframe::App for Launcher {
                 if ui.button("Keep launcher open").clicked() { self.close_confirmation = false; }
             });
         }
-        if let Some(installation) = self.archive_confirmation.clone() {
-            egui::Window::new("Archive installation?").collapsible(false).resizable(false).show(ctx, |ui| {
-                ui.label(format!("Move {} out of your active library? Its game files and saves are kept and can be restored.", installation.name));
+        if let Some(installation) = self.delete_confirmation.clone() {
+            egui::Modal::new(egui::Id::new("delete-installation")).show(ctx, |ui| {
+                ui.heading("Delete installation?");
+                ui.label(format!("Permanently delete {}? This removes its game files, saves, mods, and backups. This cannot be undone.", installation.name));
                 ui.horizontal(|ui| {
-                    if ui.button("Keep in library").clicked() { self.archive_confirmation = None; }
-                    if ui.add_enabled(self.available(), egui::Button::new("Archive and keep files")).clicked() {
-                        self.archive_confirmation = None; let store = self.store.clone();
-                        self.job("Archiving installation…", move || { let path = store.archive_installation(&installation)?; Ok(format!("Archived at {}", path.display())) });
+                    if ui.button("Cancel").clicked() { self.delete_confirmation = None; }
+                    if ui.add_enabled(self.available(), egui::Button::new("Delete installation")).clicked() {
+                        self.delete_confirmation = None; let store = self.store.clone();
+                        self.job("Deleting installation...", move || { store.delete_installation(&installation)?; Ok(format!("Deleted {}.", installation.name)) });
                     }
                 });
             });
