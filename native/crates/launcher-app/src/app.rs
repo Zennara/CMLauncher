@@ -1,5 +1,6 @@
 mod assets;
 mod auth;
+mod patch_notes;
 mod shell;
 use crate::{
     controller::{navigation_event, Action, Controller},
@@ -158,7 +159,6 @@ pub struct Launcher {
     block_icons: Vec<(String, egui::TextureHandle)>,
     selected_icon: String,
     steam_selected: bool,
-    patch_notes_base: Page,
     editing: Option<Installation>,
     archived: Vec<ArchivedInstallation>,
     delete_confirmation: Option<Installation>,
@@ -288,7 +288,6 @@ impl Launcher {
             block_icons,
             selected_icon: "Grass.png".into(),
             steam_selected: false,
-            patch_notes_base: Page::Play,
             editing: None,
             archived: vec![],
             delete_confirmation: None,

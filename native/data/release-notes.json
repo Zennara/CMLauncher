@@ -1,0 +1,380 @@
+{
+  "source": "CMZ-Source/Code/CastleMinerZ/DNA.CastleMinerZ.UI/ReleaseNotesScreen.cs",
+  "source_sha256": "2ad3464e266ed794a59136359d1f6331aebe4902f1bbd3e238f8363a031fd319",
+  "releases": [
+    {
+      "version": "1.9.6",
+      "source_line": 24,
+      "changes": [
+        "Added Lootblocks! These glowing blocks come in two versions, common (blue) and rare (gold).",
+        "Gold loot blocks require a gold pickaxe or higher to open.",
+        "New Scavenger game mode! Scavenger mode follows Survival mode rules, but with plentiful loot blocks for rewarding exploration.",
+        "Survival mode has fewer loot blocks while Endurance modes have none.",
+        "Fixed spawn beacons to work under ground.",
+        "Increased block stack size to 999."
+      ]
+    },
+    {
+      "version": "1.9.5",
+      "source_line": 32,
+      "changes": [
+        "Stamina adjustments from beta feedback.",
+        "You cannot use stamina in either Endurance mode.",
+        "Whenever you use stamina, there is a cooldown before it regenerates.",
+        "Reduced Sprint speed (previously 2.5x, now 2x).",
+        "Removed the cost for single jumps and raised double jump cost from 15% to 25%."
+      ]
+    },
+    {
+      "version": "1.9.4",
+      "source_line": 39,
+      "changes": [
+        "New Stamina system!",
+        "Added Sprint by holding Left Shift.",
+        "Added Double jump by pressing space twice.",
+        "Increased the distance you can safely fall before taking damage."
+      ]
+    },
+    {
+      "version": "1.9.3",
+      "source_line": 45,
+      "changes": [
+        "Fixed Exploration mode to work with hosting online.",
+        "Using Jump while Flying will now move you directly upward."
+      ]
+    },
+    {
+      "version": "1.9.2",
+      "source_line": 49,
+      "changes": [
+        "Creative mode has been upgraded! Three major changes to this mode:",
+        " - You can craft anything without needing resources. Build whatever you want!",
+        " - Dying no longer drops anything from your inventory.",
+        " - Press F to toggle Fly mode.",
+        "Added a second Lantern model for some additional variety.",
+        "Added a unique model for the Laser Drill.",
+        "Fixed a bug that destroyed all stacks of Recall Beacons when placing one."
+      ]
+    },
+    {
+      "version": "1.8.8",
+      "source_line": 58,
+      "changes": [
+        "Added a Laser Drill! This modified Laser rifle will cut through dirt and stone but leave valuable resources unharmed and ready to collect."
+      ]
+    },
+    {
+      "version": "1.8.7",
+      "source_line": 61,
+      "changes": [
+        "Fixed glass and respawn beacons to be diggable. This will not change your respawn location.",
+        "Fixed inventory art for explosives and rocket launchers."
+      ]
+    },
+    {
+      "version": "1.8.5",
+      "source_line": 65,
+      "changes": [
+        "Added a Respawn Beacon. Place this to set where you spawn after dying!",
+        "Added two sub menus to the crafting menu: Containers and Spawn Points.",
+        "Added a variety of new crates to help organize your base.",
+        "Added window recipes the Other Structures menu.",
+        "Reduced the dust when digging and the smoke on explosions for better visibility.",
+        "Lowered the cost of crafting Stone pickaxes for a smoother starting experience."
+      ]
+    },
+    {
+      "version": "1.8.1",
+      "source_line": 73,
+      "changes": [
+        "Fix to make sure sticky grenades don't stick to the owner's hand. That hurt!"
+      ]
+    },
+    {
+      "version": "1.8.0",
+      "source_line": 76,
+      "changes": [
+        "Added Sticky Grenades! Great for precision mining or making sure a zombie don't get away.",
+        "Moved Grenades, TNT and C4 recipes to a new Explosives menu.",
+        "Spooky! Grenades have transformed into Jack-o-lanterns for Halloween!",
+        "Made tooltips show up faster."
+      ]
+    },
+    {
+      "version": "1.6.1",
+      "source_line": 82,
+      "changes": [
+        "Fixed laser sword crafting bug",
+        "Made LMG stronger",
+        "Zombies can't dig through hardest materials"
+      ]
+    },
+    {
+      "version": "1.6",
+      "source_line": 87,
+      "changes": [
+        "Added PVP",
+        "Added new gun: LMG",
+        "Added laser sword",
+        "C4 and TNT can be removed with shovels",
+        "Zombies dig through blocks"
+      ]
+    },
+    {
+      "version": "1.5.4",
+      "source_line": 94,
+      "changes": [
+        "Fixed Auto Climb bugs",
+        "Added Auto Climb Option To Settings"
+      ]
+    },
+    {
+      "version": "1.5.3",
+      "source_line": 98,
+      "changes": [
+        "Players can walk up blocks without jumping",
+        "Inventory is no longer lost when disconnected"
+      ]
+    },
+    {
+      "version": "1.5.2",
+      "source_line": 102,
+      "changes": [
+        "Fixed laser weapons being the wrong colors.",
+        "Fixed issues with the game freezing in the menus periodically.",
+        "Fixed the flashing blue line that appeared on SDTVs.",
+        "Huge performance enhancements."
+      ]
+    },
+    {
+      "version": "1.5.1",
+      "source_line": 108,
+      "changes": [
+        "Fixed performance issue when close to many torches.",
+        "Fixed exploit that allows you to access crates from anywhere.",
+        "Fixed lighting issue caused by large TNT explosions."
+      ]
+    },
+    {
+      "version": "1.5",
+      "source_line": 113,
+      "changes": [
+        "Added metor crash biome, they start appearing randomly after about distance 300.",
+        "Added new blocks Space Rock and Space Goo, used to make sci-fi tools and weapons",
+        "Added new alien enemy which will defend Space Goo.",
+        "Added new laser weapons, laser weapons remove some blocks when shoot.",
+        "Added explosives TNT,C4 can be set off by hitting or pressing B, also shooting.",
+        "Added grenades, grenades can be cooked by holding right trigger.",
+        "Added RPG launcher.",
+        "Added dragon killing AA rocket which locks on dragons.",
+        "Added Explosive Powder needed to make explosive items, dropped by dragons.",
+        "Dragons are now MUCH harder to kill",
+        "Demons are much harder to kill and will now start to spawn above ground, if you have been to hell.",
+        "Completely reworked sound engine, sounds are now more realistic outdoors and in caves.",
+        "Changed spark effect"
+      ]
+    },
+    {
+      "version": "1.4.6",
+      "source_line": 128,
+      "changes": [
+        "Added Release Notes",
+        "Minor Bug Fixes"
+      ]
+    },
+    {
+      "version": "1.4.5",
+      "source_line": 132,
+      "changes": [
+        "Max players has been increased from 4 to 8",
+        "Framerate has been nearly doubled",
+        "Load Times have been cut in half",
+        "Added some detailed descriptions to the menus",
+        "Added a code for Avatar Laser Wars 2, CMZ users will get a full weapon unlock in Avatar Laser Wars 2",
+        "Fixed the problem with Invisible Avatars."
+      ]
+    },
+    {
+      "version": "1.4.3",
+      "source_line": 140,
+      "changes": [
+        "Fixed problem where people would start with no inventory",
+        "Fixed problem where all music would play after you spawn/teleport",
+        "Fixed incorrect Menu descriptions on Mode Menu"
+      ]
+    },
+    {
+      "version": "1.4.2",
+      "source_line": 145,
+      "changes": [
+        "Brightness Setting",
+        "Sound Settings",
+        "Controller Sensitivity Setting",
+        "Zombies make much less noise",
+        "Music is not as loud",
+        "Axe melee damage has been decreased, and is slightly more expensive to make",
+        "Better Error Handling",
+        "Lava is breakable",
+        "'Free Build' has been removed, instead you can play survival with 'No Enemies'",
+        "'Hard' difficulty has been renamed to 'Normal'",
+        "Default difficulty is now 'Normal'",
+        "Original Creator of a world now shows up in browser, even if it is copied",
+        "Made Promo Codes More User friendly",
+        "In Hardcore mode, you no longer start with anything (get ready to punch trees)",
+        "Option to delete storage in game",
+        "Overall difficulty is reduced, especially in the distance"
+      ]
+    },
+    {
+      "version": "1.4.1",
+      "source_line": 163,
+      "changes": [
+        "Fixed Promo codes not working in network games",
+        "Creative mode can now be played online",
+        "Teleporters don't teleport you to your death if they are not set",
+        "Fixed some duplication bugs",
+        "Removed the original CastleMiner code from the menu "
+      ]
+    },
+    {
+      "version": "1.4.0",
+      "source_line": 170,
+      "changes": [
+        "Creative Mode -  Infinite ammo and blocks",
+        "4 New Biome Music Tracks",
+        "Other players worlds are automatically deleted when the game starts",
+        "Animation blending",
+        "Nav Aids: A settable compass  or “Locator”, and a Teleporter ",
+        "New Hardcore Mode",
+        "Dragons now give more resources when killed",
+        "New Enemy: Demon",
+        "More duping Fixes",
+        "Infinite Ammo Fix"
+      ]
+    },
+    {
+      "version": "1.3.1",
+      "source_line": 182,
+      "changes": [
+        "Fixed dragon spawn problems.",
+        "Joining a game with the wrong version no longer crashes it",
+        "Can no longer attach things to doors. i.e. torches",
+        "Days now tally correctly for acheivements",
+        "Undead Dragon much easier to find",
+        "Dragons spawn much faster in Dragon Endurance",
+        "Fixed another duplication glitch",
+        "Improved Network performance slightly",
+        "Added wait screen to the delete world, so people don't think their Xbox locked up",
+        "Fixed Stat issues, gave all old players free Dragon Endurance unlock",
+        "Fixed a bug with recipes not showing up in the crafting menu"
+      ]
+    },
+    {
+      "version": "1.3.0",
+      "source_line": 195,
+      "changes": [
+        "Doors... you got em",
+        "Dragon Endurance Mode",
+        "Made shotguns spread less",
+        "Rebalanced the knifes, most are slower and far less durable",
+        "Removed Crosshairs on Shouldered Weapons",
+        "Build Cursor doesn't show up if you can't build. i.e. you are too close to the spot",
+        "Decreased mining particles",
+        "Fixed more Duping bugs",
+        "Fixed crash when bringing up crafting screen with empty inventory",
+        "Fixed nullReference crash when joining a network game",
+        "Fixed Incorrect Dragon Kill Messages",
+        "More Skeletons underground"
+      ]
+    },
+    {
+      "version": "1.2.1",
+      "source_line": 209,
+      "changes": [
+        "'The Descent' Biome as been restored",
+        "Dragon spawn distances have been adjusted",
+        "Fixed shotgun no spread bug",
+        "Fixed recipes don't show up bug",
+        "Show game difficuly on session browser",
+        "Made all ores slightly richer",
+        "Crate Duplication Bug Fixed",
+        "Xbox Notifications have be relocated on the Screen",
+        "Shotgun quick Reload fix",
+        "Players now notifed of dragon kills",
+        "'Y' will quick transfer between crates/inventory"
+      ]
+    },
+    {
+      "version": "1.2.0",
+      "source_line": 222,
+      "changes": [
+        "Dragons!",
+        "Fixed Torch Bug",
+        "Reworked Ore Distributions",
+        "Adjusted some recipies slightly",
+        "Made Zombie Drops more generous",
+        "Added Difficulty Setting for Survival",
+        "Fixed problems with splitting items in crates (crashes 'Chainsaw' items, auto heals, etc)",
+        "Fixed zoom problems when switching guns in zoomed states"
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "source_line": 232,
+      "changes": [
+        "Storage Crates",
+        "Monsters now have Shadows",
+        "You can split stacks with the Right stick in the inventory screen (up down or press for half)",
+        "Compass now works right if you look at it in someone else's hand",
+        "You can now mine snow",
+        "Survival Mode is now hard again",
+        "Iron is less common. But still more than 1.0",
+        "Fixed the AR code. (Sorry Guys)",
+        "Player Inventory now saves in online games too",
+        "Transition Music, day counters now appear in all modes",
+        "Decreased Drop rates on Zombies( killing shouldn't replace mining.)",
+        "Achievement and stats are only counted in Endurance",
+        "You can no longer join games of different versions through invites",
+        "Days now reset when your party dies in Endurance",
+        "B Button now 'Activates' items, such as crates",
+        "Invincible Grey Zombies can now be killed",
+        "Removed annoying purple flash when the game starts",
+        "Improved rendering performance",
+        "Improved Monster Lighting and detail",
+        "You can now Mine Ice",
+        "Hell is Much harder",
+        "Changed Drops for Zombies, zombies now drop wood.",
+        "Item duping exploit fixed",
+        "Pick sounds can no longer be heard everywhere"
+      ]
+    },
+    {
+      "version": "1.0.1",
+      "source_line": 258,
+      "changes": [
+        "On screen direction damage indicator",
+        "Inventory now saves in Survival, and Free Mode",
+        "Torches now show up when you reload a world",
+        "Lightning only lights up the sky instead of the whole screen",
+        "Menu now pauses single player games",
+        "Left Trigger now drops blocks as well as right",
+        "Blocks no longer get dropped if you don't have a square highlighted",
+        "Fixed bug where Iron picks didn't give you diamonds",
+        "Fixed bug where some weapon icons weren't showing up in crafting screen",
+        "Removed 'No Fall Mode' people were just getting stuck running away from zombies",
+        "Fixed bug where walls could not be removed with picks",
+        "Crafting UI now shows ALL recipes needed to make something, even if there are multiple steps",
+        "Crafting UI improved, now clicking on a component takes you to the recipe to make it",
+        "Survival Mode is now significantly easier i.e no more daytime zombies. Endurance is still very hard",
+        "Pickups stay around longer",
+        "Fixed bug where you could repair items for free by passing them to a friend",
+        "Achievement status screen. Shows all Acheivements",
+        "Changes to weapon damage values. Pretty Much made everything stronger",
+        "Knives do much more damge, now take use damage",
+        "No more Zombies in Free Build",
+        "Copper Gold and Iron, Ore are slightly more common",
+        "Fixed bug where Guns of different types were not different colors"
+      ]
+    }
+  ]
+}

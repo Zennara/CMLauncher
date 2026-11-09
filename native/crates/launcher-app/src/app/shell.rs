@@ -180,15 +180,6 @@ impl Launcher {
                                     );
                                 }
                                 if response.clicked() {
-                                    if page == Page::PatchNotes && self.page != Page::PatchNotes {
-                                        self.patch_notes_base = if self.page == Page::Library
-                                            || self.page == Page::Install
-                                        {
-                                            Page::Library
-                                        } else {
-                                            Page::Play
-                                        };
-                                    }
                                     self.page = page;
                                 }
                             }
@@ -200,11 +191,7 @@ impl Launcher {
         if game_page {
             self.play_bar(ctx);
         }
-        let content_page = if self.page == Page::PatchNotes {
-            self.patch_notes_base
-        } else {
-            self.page
-        };
+        let content_page = self.page;
         let hero = matches!(content_page, Page::Play | Page::Resurrection);
         egui::CentralPanel::default()
             .frame(
@@ -227,6 +214,7 @@ impl Launcher {
                         Page::Library | Page::Install => self.library(ui),
                         Page::Steam => self.steam_page(ui),
                         Page::Settings => self.settings_page(ui),
+                        Page::PatchNotes => self.patch_notes(ui),
                         Page::Changelog => {
                             ui.heading("What's New");
                             ui.add_space(12.);

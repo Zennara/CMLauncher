@@ -2,6 +2,20 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Original patch-note port, 2026-11-09
+
+The Patch Notes tab now renders game notes. All 29 original release sections and
+200 entries match CMZ's ReleaseNotesScreen exactly; the dataset retains source
+lines and a SHA-256 and the importer is reproducible. A separate build history
+keeps all 74 CMZ catalog builds, including beta identities, newest timestamp first.
+The original sections use their original version labels and numeric ordering.
+Unavailable build notes are marked, never inferred from a stable release label.
+Only 14 scattered CMZ snapshots are locally cached: full missing-version source
+comparison is unfinished pending the adjacent historical build inputs.
+
+Source/data review, two new note tests and the patch-note render capture passed.
+CMW has no imported original notes. This does not claim complete build coverage.
+
 ## Windows presentation follow-up, 2026-11-09
 
 Keagan confirmed the continuous-redraw mitigation did not fix the flicker.
