@@ -1,5 +1,11 @@
 # CMLauncher.NET
 
+The native Rust replacement is in [`native/`](native/README.md), with its C#
+SteamKit2 helper in [`src/SteamHelper/`](src/SteamHelper/README.md). It targets
+Windows, desktop Linux, and Steam Deck without the DepotDownloader executable.
+The WPF code below is retained during validation; see the native documentation
+for build instructions and remaining live-account/game compatibility checks.
+
 ## Overview
 
 CMLauncher.NET is a Windows desktop application that lets users download, manage, and launch multiple versions of the *CastleMiner Z* and *CastleMiner Warfare* games. It solves the problem of Steam's single-version constraint by integrating directly with Steam's content delivery infrastructure to fetch and cache any historical game build.

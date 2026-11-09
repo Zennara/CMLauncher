@@ -1,0 +1,35 @@
+# Development preview validation
+
+Verified 2026-11-09. This is a local development preview, not a public release.
+
+## Passed
+
+- Windows Rust 1.99.0: `cargo test --locked --manifest-path native/Cargo.toml --workspace -- --include-ignored`, with `CM_LAUNCHER_TEST_HELPER` pointing to the built helper: 19 tests (6 app, 13 core).
+- Ubuntu 24.04 / WSL2, Rust 1.99.1: workspace tests plus the explicit ignored real-helper pipe test: 21 tests (6 app, 15 core).
+- Self-contained .NET 9 / SteamKit2 3.3.0 helper: `SteamHelper --self-test`, 37 checks on each platform.
+- Windows and Linux release builds; Windows packaging script and Linux packaged ELF/helper validation.
+- Five native render captures on each platform, using isolated dummy game fixtures. Linux used Xvfb at 1280x800 with software OpenGL. Both reports have `error: null`; fixture saves were preserved.
+- `cargo fmt --all -- --check` and `git diff --check`.
+- Source review and regression checks for replacement-journal recovery, Proton Data symlink handling, Steam disconnect state, background controller input, and canceling login before helper startup.
+- `scripts/check-windows-save-path.ps1`: .NET Framework CLR 4 x86 `GetFolderPath(LocalApplicationData)` and `GetFolderPath(ApplicationData)` resolve to the prepared installation AppData directories.
+
+The initial broader folder probe failed with `Framework folder 2 escaped the isolated profile.` The UserProfile known-folder API still resolves to the Windows account profile even when the USERPROFILE environment variable changes. The maintained probe records this separately; the launcher is not a filesystem sandbox. CMZ 1.9.9.8's decompiled `GlobalSettings.cs:31` uses LocalApplicationData, but actual game save behavior remains untested.
+
+Linux initially lacked `libxkbcommon-x11.so` and failed at `xkbcommon-dl-0.4.2/src/x11.rs:59:28`. Installing `libxkbcommon-x11-0` resolved it; the runtime requirement is documented in README.md.
+
+## Not verified or not implemented
+
+- Real Steam login, Steam Guard, depot/CDN downloads, and continued historical-manifest availability. Offline tests and real helper IPC do not establish these.
+- Actual CMZ/CMW execution, XNA/.NET prerequisites, Steam integration, audio, or saves through Proton/Wine.
+- Physical Steam Deck, SteamOS, controller hardware, touchscreen, and older glibc distributions. Linux desktop rendering is verified only in the environment above.
+- Automatic migration of Windows saves into Proton/Wine prefixes, private beta passwords, persistent Steam authentication, and a native self-update channel are not implemented.
+- Rust dependency declarations and available root license texts are bundled. The collector reports 20 Windows and 21 Linux dependencies without root-level license texts; complete the notice audit before public distribution.
+- Clippy was unavailable in the installed Windows toolchain and was not run.
+
+## Retained local evidence
+
+Task root: `E:/Odin/scratch/cmlauncher/remake-20261109`.
+Windows: `final-tests.log`, `build-release.log`, `package-windows.log`, `ui-capture-final/report.json`, and `save-path-appdata/report.json`.
+Linux: `linux-wsl/VALIDATION.txt`, reproducible shell commands, snapshot hashes, and `linux-wsl/capture-final-3/report.json`.
+
+The isolated `CMLauncher-Validation-20261109` WSL distro is retained for future Linux builds. Its VHD is approximately 6.8 GB and contains the Rust toolchain, roughly 3.1 GiB build cache, and exact validation snapshots. Windows build caches remain under the task root. These become removable after a replacement validation environment exists and unique evidence has been preserved. Do not recursively delete fixtures containing deliberate junctions or unregister the distro as ordinary file cleanup.

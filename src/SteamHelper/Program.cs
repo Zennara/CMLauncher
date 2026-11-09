@@ -1,0 +1,190 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using SteamKit2;
+using SteamKit2.Authentication;
+
+namespace CMLauncher.SteamHelper;
+
+internal static class Program
+{
+    public static async Task<int> Main(string[] args)
+    {
+        if (args.SequenceEqual(new[] { "--self-test" })) return await SelfTest.Run();
+        if (args.Length != 0)
+        {
+            Console.Error.WriteLine("Use the JSONL protocol on stdin; credentials are never command-line arguments.");
+            return 2;
+        }
+        await using var host = new Host();
+        await host.Run();
+        return 0;
+    }
+}
+
+internal sealed class UserError(string message) : Exception(message);
+
+internal static class Wire
+{
+    private static readonly object Gate = new();
+    public static void Send(object value)
+    {
+        lock (Gate)
+        {
+            Console.Out.WriteLine(JsonSerializer.Serialize(value));
+            Console.Out.Flush();
+        }
+    }
+    public static string Text(JsonElement request, string name, int limit = 4096)
+    {
+        if (!request.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
+            throw new UserError($"Missing string field: {name}.");
+        var result = value.GetString()!;
+        if (result.Length > limit) throw new UserError($"Field too long: {name}.");
+        return result;
+    }
+    public static string OptionalText(JsonElement request, string name, string fallback) =>
+        request.TryGetProperty(name, out _) ? Text(request, name) : fallback;
+    public static uint Number(JsonElement request, string name)
+    {
+        if (!request.TryGetProperty(name, out var value) || !value.TryGetUInt32(out var result))
+            throw new UserError($"Invalid number field: {name}.");
+        return result;
+    }
+}
+
+internal sealed class Host : IAsyncDisposable
+{
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> challenges = new();
+    private CancellationTokenSource? operationCancellation;
+    private Task? operation;
+    private SteamSession? steam;
+
+    public async Task Run()
+    {
+        while (await Console.In.ReadLineAsync() is { } line)
+        {
+            var id = "";
+            try
+            {
+                if (line.Length > 65536) throw new UserError("Request exceeds 64 KiB.");
+                using var document = JsonDocument.Parse(line);
+                var request = document.RootElement;
+                id = Wire.Text(request, "id", 128);
+                var command = Wire.Text(request, "command", 32);
+                switch (command)
+                {
+                    case "hello":
+                        Wire.Send(new { id, type = "hello", protocol = 1, version = "1.0.0", operations = new[] { "login", "download", "auth_response", "cancel", "quit" } });
+                        break;
+                    case "auth_response":
+                        var challenge = Wire.Text(request, "challenge_id", 128);
+                        var answer = Wire.Text(request, "value", 128);
+                        if (!challenges.TryRemove(challenge, out var response))
+                            throw new UserError("That Steam Guard challenge is no longer active.");
+                        response.TrySetResult(answer);
+                        break;
+                    case "cancel":
+                        operationCancellation?.Cancel();
+                        Wire.Send(new { id, type = "status", message = "Cancellation requested." });
+                        break;
+                    case "quit":
+                        return;
+                    case "login":
+                    case "download":
+                        if (operation is { IsCompleted: false }) throw new UserError("Another Steam operation is active.");
+                        operationCancellation?.Dispose();
+                        operationCancellation = new CancellationTokenSource();
+                        var copy = request.Clone();
+                        operation = Execute(id, command, copy, operationCancellation.Token);
+                        break;
+                    default:
+                        throw new UserError("Unknown command.");
+                }
+            }
+            catch (UserError error) { Wire.Send(new { id, type = "error", message = error.Message }); }
+            catch (JsonException) { Wire.Send(new { id, type = "error", message = "Invalid JSON request." }); }
+            catch (Exception) { Wire.Send(new { id, type = "error", message = "Invalid request." }); }
+        }
+    }
+
+    private async Task Execute(string id, string command, JsonElement request, CancellationToken token)
+    {
+        var completed = false;
+        try
+        {
+            if (command == "login")
+            {
+                var username = Wire.Text(request, "username", 256);
+                var password = Wire.Text(request, "password", 1024);
+                if (string.IsNullOrWhiteSpace(username) || password.Length == 0)
+                    throw new UserError("Enter a Steam account name and password.");
+                if (steam != null) await steam.DisposeAsync();
+                steam = new SteamSession(message =>
+                {
+                    operationCancellation?.Cancel();
+                    Wire.Send(new { id = "", type = "session", authenticated = false, message });
+                });
+                Wire.Send(new { id, type = "status", message = "Connecting to Steam." });
+                await steam.Login(username, password, new Authenticator(this, id, token), token);
+                steam.AnnounceLogin(() => Wire.Send(new { id, type = "complete", operation = "login", username }));
+            }
+            else
+            {
+                if (steam is not { LoggedOn: true }) throw new UserError("Sign in to Steam before downloading.");
+                var spec = DownloadSpec.Parse(request);
+                await Downloader.Download(steam, spec, (done, total, message) =>
+                    Wire.Send(new { id, type = "progress", completed = done, total, message }), token);
+                Wire.Send(new { id, type = "complete", operation = "download" });
+            }
+            completed = true;
+        }
+        catch (OperationCanceledException) { Wire.Send(new { id, type = "error", message = "Operation canceled." }); }
+        catch (UserError error) { Wire.Send(new { id, type = "error", message = error.Message }); }
+        catch (Exception error)
+        {
+            // Third-party exception messages can contain URLs or tokens.
+            Wire.Send(new { id, type = "error", message = $"Steam operation failed ({error.GetType().Name}). Check your connection and try again." });
+        }
+        finally
+        {
+            foreach (var challenge in challenges)
+                if (challenges.TryRemove(challenge.Key, out var pending)) pending.TrySetCanceled();
+            if (command == "login" && !completed && steam != null)
+            {
+                await steam.DisposeAsync();
+                steam = null;
+            }
+        }
+    }
+
+    internal async Task<string> Ask(string id, string method, string message, CancellationToken token)
+    {
+        var challengeId = Guid.NewGuid().ToString("N");
+        var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        challenges[challengeId] = completion;
+        Wire.Send(new { id, type = "challenge", challenge_id = challengeId, method, message });
+        try { return await completion.Task.WaitAsync(token); }
+        finally { challenges.TryRemove(challengeId, out _); }
+    }
+
+    private sealed class Authenticator(Host host, string id, CancellationToken token) : IAuthenticator
+    {
+        public Task<string> GetDeviceCodeAsync(bool previousCodeWasIncorrect) => host.Ask(id, "totp",
+            previousCodeWasIncorrect ? "That code was rejected. Enter the current Steam Guard code." : "Enter your Steam Guard code.", token);
+        public Task<string> GetEmailCodeAsync(string email, bool previousCodeWasIncorrect) => host.Ask(id, "email",
+            previousCodeWasIncorrect ? "That code was rejected. Enter the new code from Steam's email." : "Enter the Steam Guard code sent to your email.", token);
+        public Task<bool> AcceptDeviceConfirmationAsync()
+        {
+            Wire.Send(new { id, type = "challenge", challenge_id = "approval", method = "approval", message = "Approve this sign-in in your Steam mobile app." });
+            return Task.FromResult(true);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        operationCancellation?.Cancel();
+        if (operation != null) await operation;
+        if (steam != null) await steam.DisposeAsync();
+        operationCancellation?.Dispose();
+    }
+}

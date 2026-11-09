@@ -1,0 +1,101 @@
+# Native CastleMiner Launcher
+
+Rust/egui launcher with a private C# SteamKit2 helper for CastleMiner Z and
+CastleMiner Warfare. It does not invoke or link the old DepotDownloader project.
+The WPF implementation remains alongside it during development. CMZ-Online is
+reserved for a future CMZ client, not included in this implementation.
+
+## Run
+
+Windows: extract the complete package and run `cmlauncher.exe`.
+Linux: extract the complete package, keep `steam-helper/` beside `cmlauncher`, and
+run `./cmlauncher`. Linux packages target x86-64 glibc systems. The .NET helper is
+self-contained; users do not need to install the .NET runtime.
+
+The launcher uses the existing `.castleminer` data format. On Windows the default
+is `%APPDATA%/.castleminer`; on Linux it is `$XDG_DATA_HOME/.castleminer`, falling
+back to `~/.local/share/.castleminer`. Use `--data-dir PATH` for another library.
+No saved WPF passwords are imported. Native settings use a separate
+`native-launcher-settings.json` file.
+
+1. Choose CastleMiner Z or Warfare.
+2. Open **Install a version**, name the installation, and select a historical build.
+3. Sign in under **Steam account** if that build is not already cached. Steam
+   Guard prompts stay in the launcher. Steam checks access to the requested depot.
+4. After download verification, the version is cached and copied into its own
+   installation. **Play** starts that installation with its separate save location.
+
+You can also copy an existing game folder without modifying its source, duplicate
+an installation including saves, rename it, or switch to a cached version while
+retaining the previous Game directory as a backup. **Game files / mods** opens the
+installation's game folder. There is no online mod catalog in this version.
+
+Steam credentials travel through private stdin/stdout pipes, never process
+arguments. Authentication lasts only for the launcher session. Closing the app
+ends its authenticated helper. Private beta branch passwords are not supported.
+Availability of historical manifests is controlled by Steam; the catalog is not
+a guarantee that every manifest remains downloadable.
+
+## Linux and Steam Deck
+
+Install Steam and a compatible Proton version, or configure Wine in Settings.
+The launcher discovers common Steam, Flatpak Steam, and Proton locations. Settings
+can override the Steam folder and Proton/Wine executable. Proton must point to its
+`proton` script, not the Steam executable. Per-installation compatibility prefixes
+live in `Data/proton` or `Data/wine`.
+
+For Gaming Mode, add `cmlauncher` as a non-Steam game and set launch options to
+`--fullscreen`. Do not force the launcher itself through Proton: it is a Linux
+executable. Select a Gamepad layout for native controller input. Alternatively,
+Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
+
+- D-pad or left stick: navigate controls.
+- A: activate; B: back to the library.
+- X: open the built-in keyboard for the last focused text field.
+- LB/RB: switch games outside the keyboard.
+- In the keyboard: A types, Y deletes, LB inserts a space, RB toggles uppercase,
+  and B closes it. Mouse/touch input remains available.
+- Steam+X can also open Steam's keyboard.
+
+The launcher being Linux-native does not make the original games Linux-native.
+Their XNA/.NET prerequisites, Steam integration and individual builds still need
+working compatibility environments. Existing Windows `Data/AppData` saves are
+not automatically converted into a Proton/Wine prefix. Keep the original Data
+directory and migrate saves explicitly after checking the target game's layout.
+Physical Steam Deck/controller and real account checks are listed separately in
+the validation record; a Linux build alone does not establish them.
+
+## Build and test
+
+Requires Rust, .NET SDK 9, and the platform's native build tools. Linux builds also
+need pkg-config, libudev, X11/Wayland, xkbcommon, and OpenGL development libraries.
+For Ubuntu: `build-essential pkg-config libudev-dev libx11-dev libwayland-dev
+libxkbcommon-dev libxkbcommon-x11-0 libgl1-mesa-dev libxcb-shape0-dev libxcb-xfixes0-dev`.
+The Linux runtime also needs these shared libraries; missing
+`libxkbcommon-x11.so.0` prevents the X11 window from opening.
+
+```text
+cargo test --manifest-path native/Cargo.toml --workspace
+dotnet build src/SteamHelper/SteamHelper.csproj --artifacts-path <build-cache>
+dotnet <build-cache>/bin/SteamHelper/debug/SteamHelper.dll --self-test
+```
+
+Set `CM_LAUNCHER_TEST_HELPER` to a built helper and run
+`cargo test --manifest-path native/Cargo.toml -p cmlauncher -- --include-ignored`
+for the real private-pipe handshake/pre-login rejection test. It does not contact
+Steam. Core test fixtures use `CM_LAUNCHER_TEST_ROOT` when configured.
+
+Package Windows with `native/scripts/build.ps1 -OutputDirectory <new-folder>
+-ArtifactsDirectory <build-cache>`, or Linux with
+`bash native/scripts/build.sh <new-folder> <build-cache>`. These build local
+packages only; they do not push, publish, update the old launcher, or touch saves.
+Ship the helper's `third-party/` folder with it.
+
+Use `cmlauncher --data-dir <isolated-fixture> --smoke-output <new-folder>` for
+five native screenshots and a JSON report. This mode never authenticates or
+launches a game automatically. It is render validation, not end-to-end download
+or game compatibility proof.
+
+Automatic replacement of the old launcher and a native self-update release
+channel are not configured. Keep the existing launcher available while validating
+real accounts, historical builds, and Linux game compatibility.

@@ -1,0 +1,88 @@
+# Steam helper
+
+This .NET 9 process provides Steam authentication and verified depot downloads to
+the native launcher. It uses SteamKit2 3.3.0 directly. It neither starts nor links
+the bundled DepotDownloader project. Only CastleMiner Z (253430/253431) and
+CastleMiner Warfare (675210/675211) are accepted.
+
+Build and run offline checks:
+
+```powershell
+dotnet build src/SteamHelper/SteamHelper.csproj --artifacts-path <build-directory>
+dotnet <build-directory>/bin/SteamHelper/debug/SteamHelper.dll --self-test
+```
+
+Publish `SteamHelper` for the target OS with `dotnet publish`. The native launcher
+must retain this child process between login and downloads. Closing stdin or
+sending `quit` cancels active work, logs off, and closes the process.
+
+## Protocol 1
+
+Requests and responses are UTF-8 JSON objects, one per line. Stdout contains only
+protocol messages. Every request has an `id` string and a `command`. The helper
+only sends a hello response after a hello request; it does not emit a startup
+banner. A login or download occupies the process until its complete/error event.
+The stdin loop remains available for challenge responses and cancellation.
+
+- `hello`: responds `{id,type:"hello",protocol:1,...}`.
+- `login`: fields `username`, `password`. Passwords travel through the private
+  stdin pipe, never command-line arguments. Completion contains
+  `type:"complete",operation:"login",username`.
+- `auth_response`: fields `challenge_id`, `value`. Replies to an email or TOTP
+  challenge. The challenge event contains the original login request ID,
+  `type:"challenge"`, `method`, `challenge_id`, and `message`. Mobile approval
+  uses method `approval`; approve in the Steam app without sending a response.
+- `download`: fields `app_id` and `depot_id` (numbers), `manifest_id` (decimal
+  string), `destination` (absolute staging directory), and optional `branch`
+  (defaults to `public`). Completion contains `operation:"download"`.
+- `cancel`: cancels the current operation. Its original ID receives an error
+  event with `message:"Operation canceled."`; the cancel request gets a status.
+- `quit`: exits. No additional confirmation event is sent.
+
+Progress events carry `completed` and `total` byte counts and a `message`.
+Before manifest retrieval, `total` is zero. Errors carry a user-readable
+`message`; third-party exception strings, tokens, and credentials are not exposed.
+An authenticated session lost while idle or downloading emits an unsolicited
+`{id:"",type:"session",authenticated:false,message:...}` event. Handle this before
+request-ID filtering, clear the signed-in UI, and require login again. Session
+loss emits once and cancels active work; intentional shutdown/relogin emits none.
+
+## Authentication and download boundaries
+
+Login sessions last only for this process. There is no credential, refresh-token,
+or Steam Guard persistence. Steam controls access through the depot key and
+manifest request code. Private branch-password authentication is not implemented.
+Disconnected sessions must sign in again.
+
+The destination must be new/empty or contain this helper's matching
+`.cm-launcher-download.json` ownership marker. The marker stores `protocol`,
+`app_id`, `depot_id`, decimal `manifest_id`, and `complete`. It becomes true only
+after the complete manifest has been downloaded and verified. The parent must
+wait for the complete event and validate the marker before promoting the stage.
+Existing installation directories are never adopted without that marker.
+
+Manifest paths reject traversal, absolute paths, alternate data streams, links,
+reserved names, case collisions, file/directory conflicts, and launcher-owned
+metadata names. Chunk offsets must form the declared file size without gaps or
+overlap. SteamKit verifies decompression and Adler32; this helper additionally
+verifies chunk and file SHA-1. Network/checksum failures retry across CDN servers.
+Matching completed files in a prior stage are verified before reuse.
+
+Temporary chunks are written into an owned `.cm-launcher-parts` directory and
+cleaned on ordinary cancellation. Abrupt process termination may leave a partial;
+the helper refuses to mark that stage complete while partials or unexpected
+files remain. Use a fresh stage in that case. It does not recursively delete old
+stages or touch the user's installed game or saves.
+
+## Dependencies and verification limits
+
+SteamKit2 carries an LGPL 2.1 license notice. The build copies its notice, its
+third-party notices, and the full LGPL 2.1 text into `third-party/`. Ship that
+directory with the helper, retaining SteamKit2 as a replaceable library.
+Official source and license: <https://github.com/SteamRE/SteamKit>.
+
+Offline self-tests exercise protocol routing, malformed challenge handling,
+cancellation of pending prompts, password non-disclosure, game/depot validation,
+manifest path rules, chunk coverage, and collision rejection. They do not prove
+real Steam login, Steam Guard approval, account ownership, download availability,
+or Linux execution. Those require the corresponding live integration checks.
