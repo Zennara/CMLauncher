@@ -46,8 +46,11 @@ The native UI uses the WPF launcher's charcoal/red palette, 200-pixel game sideb
 Play/Installations/Patch Notes tabs, original artwork, and bottom play bar. The
 Resurrection entry remains the original artwork/wishlist page, not another managed
 client. News cards remain placeholders. Patch Notes includes the game's original
-29 CMZ release-note sections and a newest-first build history including betas.
-Missing build notes are labeled unavailable until adjacent sources are compared.
+29 CMZ release-note sections and all 74 cataloged CMZ builds, including 35 betas,
+ordered newest first. Reconstructed notes compare each build with its immediate
+chronological predecessor; the oldest build is the comparison baseline. Original
+release summaries retain their original labels instead of being assigned to betas.
+The comparisons establish source changes, not runtime or compiled-asset behavior.
 Native compatibility settings remain in Launcher Settings;
 the old self-updater is not connected to this preview.
 

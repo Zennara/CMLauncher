@@ -2,6 +2,29 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Reconstructed build notes, 2026-11-09
+
+`native/data/build-notes.json` covers the 74-build CMZ catalog: 73 adjacent source
+comparisons and the oldest verified baseline. All 35 beta builds are included.
+Every entry retains manifest identity, chronological predecessor, and local
+evidence references. The original 29 release-note sections remain separately
+preserved. The launcher shows build history newest first and opens the latest
+entry by default.
+
+Windows workspace tests: 35 passed, two optional integration tests ignored.
+Linux workspace tests: 36 passed, one optional helper integration test ignored.
+Final bundled-data parsing and complete evidence validation passed with no missing
+builds. Windows and Linux release builds passed; each produced 12 isolated render
+captures with no reported error. Patch Notes and operation progress captures were
+visually inspected on both platforms. The updated Linux helper passed 81 checks
+(Windows: 82). Evidence: `history-20261109/windows-capture/`, `linux-capture/`,
+`linux-final.log`, and `helper-linux-tests.log` under the scratch root above.
+High-impact source review covered inventory/save handling, multiplayer callbacks,
+stamina, settings migration, controls, crafting, and rendering-related wording.
+Historical gameplay, save round-trips, multiplayer execution, native DLL behavior,
+and compiled shader/model effects were not tested. Physical display flicker and
+Steam Deck hardware still require device testing.
+
 ## Historical comparison tooling, 2026-11-09
 
 `compare-history.py` inventories SHA-256 for depot files, decompiles managed
@@ -33,7 +56,9 @@ refresh per host; terminal CDN diagnostics contain only phase and numeric status
 Release helper build and 82 self-checks passed, including source preservation,
 hash mismatch, missing input, junction refusal, retry decisions and diagnostics.
 Live session restoration, local reuse and multiple snapshot downloads succeeded.
-The complete 74-build acquisition/comparison is a separate ongoing research task.
+All 74 catalog builds were acquired and verified, including 35 beta builds.
+Retained snapshots and exact comparisons are under
+`E:/Odin/scratch/cmlauncher/history-20261109/`.
 
 The research driver retries temporary HTTP 429/500/502/503/504 failures at most
 three times, preserving completed files. Three protocol tests passed for bounded

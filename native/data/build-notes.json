@@ -1,0 +1,1656 @@
+{
+  "builds": [
+    {
+      "manifest_id": "4451772915347819054",
+      "previous_manifest_id": "3787621710012297637",
+      "previous_version": "1.9.9.8b7",
+      "version": "1.9.9.8b8",
+      "changes": [
+        "Multiplayer game searches now schedule Steam updates, search cancellation, and completion callbacks on the main game thread.",
+        "Terrain rendering now uses the current graphics device and handles disposed-device errors while creating and uploading terrain buffers.",
+        "3D audio now sanitizes invalid positions, directions, velocities, and Doppler values, and skips missing, disposed, or stopped sound cues before applying spatial audio."
+      ],
+      "evidence": [
+        "analysis/diffs/4451772915347819054-from-3787621710012297637/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net.Steam/SteamNetworkSessionStaticProvider.cs.diff: InternalFindSessions",
+        "analysis/diffs/4451772915347819054-from-3787621710012297637/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain/BlockTerrain.cs.diff: constructor and drawing",
+        "analysis/diffs/4451772915347819054-from-3787621710012297637/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain/BlockBuildData.cs.diff: BuildVBs",
+        "analysis/diffs/4451772915347819054-from-3787621710012297637/source/DNA.Common.dll/DNA.Audio/SoundCue3D.cs.diff: Apply3D, SanitizeListener, SanitizeEmitter",
+        "analysis/diffs/4451772915347819054-from-3787621710012297637/source/DNA.Common.dll/DNA.Audio/SoundManager.cs.diff: PlayInstance",
+        "analysis/diffs/4451772915347819054-from-3787621710012297637/source/DNA.Common.dll/DNA.Drawing.UI.Controls/ConsoleControl.cs.diff",
+        "analysis/diffs/4451772915347819054-from-3787621710012297637/source/DNA.Common.dll/DNA.Drawing.UI.Controls/ImageControl.cs.diff",
+        "analysis/diffs/4451772915347819054-from-3787621710012297637/source/DNA.Common.dll/DNA.Drawing/DrawingTools.cs.diff",
+        "analysis/diffs/4451772915347819054-from-3787621710012297637/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader files also changed; their visual effects have not been reconstructed from the binary changes. Native portions of DNA.Steam.dll were not decoded."
+      ]
+    },
+    {
+      "manifest_id": "3787621710012297637",
+      "previous_manifest_id": "553069917908858731",
+      "previous_version": "1.9.9.8b6",
+      "version": "1.9.9.8b7",
+      "changes": [
+        "Changed menu-background and brightness-overlay drawing from immediate to deferred sprite batching.",
+        "Made the command-line argument class public for external access."
+      ],
+      "evidence": [
+        "analysis/diffs/3787621710012297637-from-553069917908858731/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/MenuBackdropScreen.cs.diff: OnDraw",
+        "analysis/diffs/3787621710012297637-from-553069917908858731/source/DNA.Common.dll/DNA/DNAGame.cs.diff: DrawBrightness",
+        "analysis/diffs/3787621710012297637-from-553069917908858731/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZArgs.cs.diff",
+        "analysis/diffs/3787621710012297637-from-553069917908858731/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader files and the Steam library binary also changed; their binary-only effects have not been established."
+      ]
+    },
+    {
+      "manifest_id": "553069917908858731",
+      "previous_manifest_id": "90678175437691491",
+      "previous_version": "1.9.9.8b5",
+      "version": "1.9.9.8b6",
+      "changes": [
+        "Synchronized the hell-boss spawner queue between terrain generation and network updates.",
+        "Menu, loading, connection, and game-screen overlays now use the shared current sprite renderer rather than keeping separate cached renderers.",
+        "Expanded disposed-graphics-device handling across frame drawing and recreates the sprite renderer after a disposed-resource error.",
+        "Crash reports now include an inventory of loaded managed assemblies and native modules, plus profiling-related environment settings."
+      ],
+      "evidence": [
+        "analysis/diffs/553069917908858731-from-90678175437691491/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/HellFloorBiome.cs.diff: ProcessBossSpawns",
+        "analysis/diffs/553069917908858731-from-90678175437691491/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff",
+        "analysis/diffs/553069917908858731-from-90678175437691491/source/CastleMinerZ.exe/DNA.CastleMinerZ/GameScreen.cs.diff: gameScreen_AfterDraw",
+        "analysis/diffs/553069917908858731-from-90678175437691491/source/DNA.Common.dll/DNA/DNAGame.cs.diff: Draw",
+        "analysis/diffs/553069917908858731-from-90678175437691491/source/CastleMinerZ.exe/DNA.CastleMinerZ/BacktraceIssueReporter.cs.diff",
+        "analysis/diffs/553069917908858731-from-90678175437691491/source/DNA.Common.dll/DNA.Diagnostics/AssemblyInventory.cs.diff: Collect",
+        "analysis/diffs/553069917908858731-from-90678175437691491/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader files and the Steam library binary also changed; their binary-only effects have not been established."
+      ]
+    },
+    {
+      "manifest_id": "90678175437691491",
+      "previous_manifest_id": "6940602386840828210",
+      "previous_version": "1.9.9.8b4",
+      "version": "1.9.9.8b5",
+      "changes": [
+        "Track graphics-device creation, reset, and disposal, and suspend drawing while the device is unavailable.",
+        "Skip resizing the offscreen buffer while the graphics device is unavailable and handle disposed-resource errors during resizing and screen drawing."
+      ],
+      "evidence": [
+        "analysis/diffs/90678175437691491-from-6940602386840828210/source/DNA.Common.dll/DNA/DNAGame.cs.diff: Initialize, Window_ClientSizeChanged, Gds_DeviceCreated, Gds_DeviceDisposing, Gds_DeviceResetting, Gds_DeviceReset, Draw",
+        "analysis/diffs/90678175437691491-from-6940602386840828210/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader files and the Steam library binary also changed; their binary-only effects have not been established."
+      ]
+    },
+    {
+      "manifest_id": "6940602386840828210",
+      "previous_manifest_id": "6779943524553392149",
+      "previous_version": "1.9.9.8b3",
+      "version": "1.9.9.8b4",
+      "changes": [
+        "Corrected text-box mouse hit testing and clamp the cursor to the visible text before drawing it.",
+        "Crash reports now retain fuller exception details, including inner exceptions, loader failures, and preserved stack traces.",
+        "Made pending crash handoff between threads atomic and stop rendering and input/resize event handling during shutdown."
+      ],
+      "evidence": [
+        "analysis/diffs/6940602386840828210-from-6779943524553392149/source/DNA.Common.dll/DNA.Drawing.UI.Controls/TextEditControl.cs.diff: LetterHitTest, OnDraw, OnInput",
+        "analysis/diffs/6940602386840828210-from-6779943524553392149/source/CastleMinerZ.exe/DNA.CastleMinerZ/BacktraceIssueReporter.cs.diff",
+        "analysis/diffs/6940602386840828210-from-6779943524553392149/source/DNA.Common.dll/ExceptionText.cs.diff: Build",
+        "analysis/diffs/6940602386840828210-from-6779943524553392149/source/DNA.Common.dll/DNA/DNAGame.cs.diff: CrashGame, Update, OnExiting, Draw",
+        "analysis/diffs/6940602386840828210-from-6779943524553392149/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader files and the Steam library binary also changed; their binary-only effects have not been established."
+      ]
+    },
+    {
+      "manifest_id": "6779943524553392149",
+      "previous_manifest_id": "1967122946475621975",
+      "previous_version": "1.9.9.8b2",
+      "version": "1.9.9.8b3",
+      "changes": [
+        "Corrected crash-report version metadata to use the entry executable version and the app_version field."
+      ],
+      "evidence": [
+        "analysis/diffs/6779943524553392149-from-1967122946475621975/source/CastleMinerZ.exe/DNA.CastleMinerZ/BacktraceIssueReporter.cs.diff",
+        "analysis/diffs/6779943524553392149-from-1967122946475621975/source/CastleMinerZ.exe/DNA.CastleMinerZ/Program.cs.diff: Main",
+        "analysis/diffs/6779943524553392149-from-1967122946475621975/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "1967122946475621975",
+      "previous_manifest_id": "1891409479697012492",
+      "previous_version": "1.9.9.8b1",
+      "version": "1.9.9.8b2",
+      "changes": [
+        "Crash reports now identify the exact game executable by its SHA-256 hash."
+      ],
+      "evidence": [
+        "analysis/diffs/1967122946475621975-from-1891409479697012492/source/CastleMinerZ.exe/DNA.CastleMinerZ/BacktraceIssueReporter.cs.diff: ComputeExeSha256 and crash-report attributes",
+        "analysis/diffs/1967122946475621975-from-1891409479697012492/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader files and the Steam library binary also changed; their binary-only effects have not been established."
+      ]
+    },
+    {
+      "manifest_id": "1891409479697012492",
+      "previous_manifest_id": "6064651696345830951",
+      "previous_version": "1.9.9.8b3-beta",
+      "version": "1.9.9.8b1",
+      "changes": [
+        "Removed the free crate from the default starting inventory in non-Hardcore games."
+      ],
+      "evidence": [
+        "analysis/diffs/1891409479697012492-from-6064651696345830951/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff: SetDefaultInventory",
+        "analysis/diffs/1891409479697012492-from-6064651696345830951/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "6064651696345830951",
+      "previous_manifest_id": "5650587355316555639",
+      "previous_version": "1.9.9.8b2-beta",
+      "version": "1.9.9.8b3-beta",
+      "changes": [
+        "The default starting inventory now includes one crate outside Hardcore difficulty.",
+        "Crate screens again read items from the quickbar rows. Closing a crate with Back or Escape returns a held item to inventory and drops any overflow nearby instead of discarding the reference.",
+        "Graphics settings now use JSON storage instead of the previous text format."
+      ],
+      "evidence": [
+        "analysis/diffs/6064651696345830951-from-5650587355316555639/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff: SetDefaultInventory",
+        "analysis/diffs/6064651696345830951-from-5650587355316555639/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CrateScreen.cs.diff: SelectedItem and OnPlayerInput",
+        "analysis/diffs/6064651696345830951-from-5650587355316555639/source/CastleMinerZ.exe/DNA.CastleMinerZ/GlobalSettings.cs.diff: Save and Load",
+        "analysis/diffs/6064651696345830951-from-5650587355316555639/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader and audio-bank files changed; their visual and audio effects were not established from managed source.",
+        "DNA.Steam.dll changed, but its native implementation was not compared.",
+        "The new settings loader does not convert the previous settings format; existing settings may fall back to defaults.",
+        "Shared-library utility removals and the explosion block-set replacement were observed, but no additional player-facing effect was established."
+      ]
+    },
+    {
+      "manifest_id": "5650587355316555639",
+      "previous_manifest_id": "1581796814570615676",
+      "previous_version": "1.9.9.8-beta",
+      "version": "1.9.9.8b2-beta",
+      "changes": [
+        "Added checks for empty quickbar slots while equipping, switching items, drawing scopes, tracking held-item time, and updating guided-rocket locks.",
+        "Crate item access now checks missing inventories and out-of-range slots.",
+        "Online play time now includes every online game mode, rather than only Endurance, and is stored through the persistent player-stat value.",
+        "Enemy models, shadows, and several gameplay effects are initialized during loading rather than first use; the loading-screen duration changed from about 10.3 to 14 seconds.",
+        "Added terrain-boundary checks to several enemy spawn paths, a fallback for invalid dragon-type indices, and a missing-sound check when stopping the guided launcher tone.",
+        "Steam lobby settings and join-policy updates now require a valid host session and an active Steam session.",
+        "Removed the legacy trial/purchase flow and the old in-game Release Notes screen.",
+        "Crash reports now include system/UI culture information and format managed reports using English (US)."
+      ],
+      "evidence": [
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff: EquipActiveItem, OnUpdate, OnPlayerInput",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CrateScreen.cs.diff: SelectedItem",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZPlayerStats.cs.diff: TimeOnline",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff: SecondaryLoad and Update",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/BaseZombie.cs.diff: constructor and Init",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/EnemyType.cs.diff: constructor",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/EnemyManager.cs.diff: enemy spawn paths",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/DragonType.cs.diff: GetDragonType",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/RocketLauncherGuidedInventoryItemClass.cs.diff: StopSound",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net.Steam/SteamNetworkSessionProvider.cs.diff: UpdateHostSession and UpdateHostSessionJoinPolicy",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff: menu flow and removal of PushReleaseNotesScreen",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/source/CastleMinerZ.exe/DNA.CastleMinerZ/BacktraceIssueReporter.cs.diff: EnsureClientCreated and reporting",
+        "analysis/diffs/5650587355316555639-from-1581796814570615676/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader and audio-bank files changed; their visual and audio effects were not established from managed source.",
+        "DNA.Steam.dll changed, but its native implementation was not compared.",
+        "Legacy trial mode was already disabled during the previous Steam startup path; removing it is not evidence of newly unlocked modes.",
+        "Controller-glyph content files and many unused shared-library systems were removed. Actual controller rendering was not run.",
+        "One enemy spawn-path boundary check occurs after its terrain-array access, so this is not a claim that every out-of-bounds spawn crash was fixed."
+      ]
+    },
+    {
+      "manifest_id": "1581796814570615676",
+      "previous_manifest_id": "275459157325743482",
+      "previous_version": "1.9.9.7",
+      "version": "1.9.9.8-beta",
+      "changes": [
+        "Selecting a saved world now returns safely when the selected entry, world, or current player is missing.",
+        "The game now explicitly collects unused memory after initial loading and before terrain loading.",
+        "Crash reports identify this build as a beta."
+      ],
+      "evidence": [
+        "analysis/diffs/1581796814570615676-from-275459157325743482/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff: _chooseSavedWorldScreen_Clicked",
+        "analysis/diffs/1581796814570615676-from-275459157325743482/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff: SecondaryLoad and BeginLoadTerrain",
+        "analysis/diffs/1581796814570615676-from-275459157325743482/source/CastleMinerZ.exe/DNA.CastleMinerZ/BacktraceIssueReporter.cs.diff: EnsureClientCreated",
+        "analysis/diffs/1581796814570615676-from-275459157325743482/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The UI sprite-sheet asset changed, but its visual differences were not decoded.",
+        "Dragon and inventory field initialization moved into constructors; no additional gameplay change or loading-performance improvement was established."
+      ]
+    },
+    {
+      "manifest_id": "275459157325743482",
+      "previous_manifest_id": "4088854927271141803",
+      "previous_version": "1.9.9.6",
+      "version": "1.9.9.7",
+      "changes": [
+        "Removed Facebook login and automatic Facebook posts for achievements and hosted games.",
+        "Sky textures now load explicitly during startup.",
+        "Removed the extra Endurance-world deletion from application exit that was added in 1.9.9.6; normal end-of-game Endurance cleanup remains."
+      ],
+      "evidence": [
+        "analysis/diffs/275459157325743482-from-4088854927271141803/source/CastleMinerZ.exe/DNA.CastleMinerZ.Achievements/CastleMinerZAchievementManager.cs.diff: OnAchieved",
+        "analysis/diffs/275459157325743482-from-4088854927271141803/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff: host-session completion",
+        "analysis/diffs/275459157325743482-from-4088854927271141803/source/CastleMinerZ.exe/DNA.CastleMinerZ/FacebookLoginDialog.cs.diff",
+        "analysis/diffs/275459157325743482-from-4088854927271141803/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerSky.cs.diff: LoadTextures",
+        "analysis/diffs/275459157325743482-from-4088854927271141803/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff: SecondaryLoad, OnExiting and normal EndGame cleanup",
+        "analysis/diffs/275459157325743482-from-4088854927271141803/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Exit and save behavior was reviewed in source, not exercised against a live world.",
+        "Debug-symbol files were added and Facebook/Services.Client dependencies removed; no additional gameplay effect was established."
+      ]
+    },
+    {
+      "manifest_id": "4088854927271141803",
+      "previous_manifest_id": "5470616813047626757",
+      "previous_version": "1.9.9.5",
+      "version": "1.9.9.6",
+      "changes": [
+        "Application exit now deletes the current Endurance world and flushes pending saves before waiting for shutdown.",
+        "The Resurrection advertisement now uses a Steam store link with an in-game-ad tracking tag."
+      ],
+      "evidence": [
+        "analysis/diffs/4088854927271141803-from-5470616813047626757/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff: OnExiting",
+        "analysis/diffs/4088854927271141803-from-5470616813047626757/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/MainMenu.cs.diff: OnPlayerInput",
+        "analysis/diffs/4088854927271141803-from-5470616813047626757/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The new exit deletion is guarded by Endurance mode and a non-null world manager. Save-loss behavior was not tested on a live world; the source explicitly calls WorldManager.Delete(CurrentWorld)."
+      ]
+    },
+    {
+      "manifest_id": "5470616813047626757",
+      "previous_manifest_id": "5093480062123921637",
+      "previous_version": "1.9.9.4",
+      "version": "1.9.9.5",
+      "changes": [
+        "Expanded the resolution choices from 13 to 28, including ultrawide and higher-resolution modes up to 7680 x 4320.",
+        "Moved resolution and fullscreen controls to the top of the graphics settings page.",
+        "Felguards and Hell Lords now use larger hit-test bounds, including a six-unit-tall collision box, when checking weapon traces.",
+        "The Resurrection advertisement now requires a mouse press over the advertisement before a release can open its store page.",
+        "Crash reporting now catches additional startup, application-thread, and unobserved-task exceptions and includes a managed stack trace."
+      ],
+      "evidence": [
+        "analysis/diffs/5470616813047626757-from-5093480062123921637/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/GraphicsTab.cs.diff: static constructor and OnUpdate",
+        "analysis/diffs/5470616813047626757-from-5093480062123921637/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/EnemyManager.cs.diff: Trace",
+        "analysis/diffs/5470616813047626757-from-5093480062123921637/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/MainMenu.cs.diff: OnPlayerInput",
+        "analysis/diffs/5470616813047626757-from-5093480062123921637/source/CastleMinerZ.exe/DNA.CastleMinerZ/BacktraceIssueReporter.cs.diff: RegisterGlobalHandlers and SafeReport",
+        "analysis/diffs/5470616813047626757-from-5093480062123921637/source/CastleMinerZ.exe/DNA.CastleMinerZ/Program.cs.diff: Main",
+        "analysis/diffs/5470616813047626757-from-5093480062123921637/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Available resolutions still depend on graphics-device support; the expanded list does not establish compatibility with every display.",
+        "Compiled shaders and native Steam/support DLLs also changed; their runtime effects were not established from managed source."
+      ]
+    },
+    {
+      "manifest_id": "5093480062123921637",
+      "previous_manifest_id": "451248947535987503",
+      "previous_version": "1.9.9.3",
+      "version": "1.9.9.4",
+      "changes": [
+        "Restored the Options menu: selecting Options now opens the settings screen instead of throwing the Backtrace test exception introduced in 1.9.9.3."
+      ],
+      "evidence": [
+        "analysis/diffs/5093480062123921637-from-451248947535987503/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff: MainMenuItems.Options in _mainMenu_MenuItemSelected",
+        "analysis/diffs/5093480062123921637-from-451248947535987503/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "This is a source-confirmed menu-handler correction; the historical executable was not launched."
+      ]
+    },
+    {
+      "manifest_id": "451248947535987503",
+      "previous_manifest_id": "4386691042218707333",
+      "previous_version": "1.9.9.2-beta",
+      "version": "1.9.9.3",
+      "changes": [
+        "Switched crash reporting to Backtrace with the game version and a hashed Steam account identifier.",
+        "Regression: selecting Options in the main menu throws an intentional \"Backtrace test 4\" exception instead of opening settings. The next public build, 1.9.9.4, removes this test."
+      ],
+      "evidence": [
+        "analysis/diffs/451248947535987503-from-4386691042218707333/source/CastleMinerZ.exe/DNA.CastleMinerZ/BacktraceIssueReporter.cs.diff: constructor, HashSteamId and ReportCrash",
+        "analysis/diffs/451248947535987503-from-4386691042218707333/source/CastleMinerZ.exe/DNA.CastleMinerZ/Program.cs.diff: Main",
+        "analysis/diffs/451248947535987503-from-4386691042218707333/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff: MainMenuItems.Options in _mainMenu_MenuItemSelected",
+        "analysis/diffs/451248947535987503-from-4386691042218707333/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The Options exception is unconditional within that menu case. Its runtime crash-report dialog behavior was not exercised.",
+        "Compiled shaders and native Steam/support DLLs also changed; their runtime effects were not established from managed source."
+      ]
+    },
+    {
+      "manifest_id": "4386691042218707333",
+      "previous_manifest_id": "1559143952058260326",
+      "previous_version": "1.9.9.1-beta",
+      "version": "1.9.9.2-beta",
+      "changes": [
+        "Added 2560 x 1440, 3840 x 2160, and 4096 x 2160 to the graphics-resolution list.",
+        "Reduced the sensitivity-slider maximum from 400 to 100 and clamps loaded sensitivity to the normal 0-to-1 range.",
+        "Dead players can no longer activate the world block they are looking at, including opening a crate."
+      ],
+      "evidence": [
+        "analysis/diffs/4386691042218707333-from-1559143952058260326/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/GraphicsTab.cs.diff: static constructor",
+        "analysis/diffs/4386691042218707333-from-1559143952058260326/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ControlsTab.cs.diff: constructor",
+        "analysis/diffs/4386691042218707333-from-1559143952058260326/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZPlayerStats.cs.diff: Load",
+        "analysis/diffs/4386691042218707333-from-1559143952058260326/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff: OnPlayerInput",
+        "analysis/diffs/4386691042218707333-from-1559143952058260326/source/DNA.Common.dll/DNA.Drawing/FPSRig.cs.diff: UpdateRotation",
+        "analysis/diffs/4386691042218707333-from-1559143952058260326/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The shared FPSRig camera also stopped multiplying aiming by elapsed frame time; its effect on the main CMZ player camera was not established.",
+        "Compiled shaders and native Steam/support DLLs changed; their runtime effects were not established from managed source.",
+        "Resolution availability still depends on the graphics device."
+      ]
+    },
+    {
+      "manifest_id": "1559143952058260326",
+      "previous_manifest_id": "1620483719533227791",
+      "previous_version": "1.9.9.0-beta",
+      "version": "1.9.9.1-beta",
+      "changes": [
+        "Allows the game window to be resized; crafting description and ingredient areas and the Resurrection banner now scale with the screen.",
+        "Updates the HUD while the crafting screen is open, resets the weapon animation when an empty quickbar slot selects bare hands, and stops gun-eye motion updates while dead.",
+        "Quitting through the in-game menu while dead now respawns the local player before the existing save/quit flow.",
+        "Raises the controls sensitivity slider maximum from 100 to 400."
+      ],
+      "evidence": [
+        "analysis/diffs/1559143952058260326-from-1620483719533227791/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff: constructor",
+        "analysis/diffs/1559143952058260326-from-1620483719533227791/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CraftingScreen.cs.diff: OnDraw, OnUpdate",
+        "analysis/diffs/1559143952058260326-from-1620483719533227791/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/MainMenu.cs.diff: OnDraw",
+        "analysis/diffs/1559143952058260326-from-1620483719533227791/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff: active item getter",
+        "analysis/diffs/1559143952058260326-from-1620483719533227791/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff: ExternalUpdate, OnUpdate",
+        "analysis/diffs/1559143952058260326-from-1620483719533227791/source/CastleMinerZ.exe/DNA.CastleMinerZ/GameScreen.cs.diff: in-game menu Quit handler",
+        "analysis/diffs/1559143952058260326-from-1620483719533227791/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ControlsTab.cs.diff: constructor",
+        "analysis/diffs/1559143952058260326-from-1620483719533227791/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Source comparison only; resizing, crafting interaction, and death/quit saves were not exercised in the game.",
+        "Shared FPSControllerMapping mouse deltas change from /20 to /400 and FPSRig yaw coefficient changes; the effect on the main CMZ camera was not established here.",
+        "Compiled shader and native Steam library changes were not decoded; no visual or native behavior is inferred from hashes."
+      ]
+    },
+    {
+      "manifest_id": "1620483719533227791",
+      "previous_manifest_id": "4705789583458261140",
+      "previous_version": "1.9.8.0",
+      "version": "1.9.9.0-beta",
+      "changes": [
+        "Updates hosting, browsing, invitations, and joining to network protocol 4, replacing protocol 3.",
+        "Inventory deductions now visit tray and inventory slots directly and clear slots when their stacks are exhausted.",
+        "Opening text chat shows the retained console messages even after their normal fade; the input uses the console font and half the screen width.",
+        "Synchronizes crate mouse-hover selection with other players through CrateFocusMessage.",
+        "Falls back to bare hands when a received carried-item ID has no registered item class.",
+        "Skips creating dragon-death, fireball, and digging particle effects while the game window is inactive, with fireball cleanup handling absent emitters.",
+        "Adds a main-menu CastleMiner Z: Resurrection banner linking to its Steam store page.",
+        "Removes the two hard-coded gamertag exemptions from kick handling and prevents the host from processing KickMessage as a kicked client."
+      ],
+      "evidence": [
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff: HostGame, GetNetworkSessions, _processKickMessage, message dispatch",
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff: JoinGame, JoinInvitedGame",
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff: inventory deduction loop",
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/PlainChatInputScreen.cs.diff: OnPushed, OnPoped, constructor",
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/source/DNA.Common.dll/DNA.Drawing.UI/ConsoleElement.cs.diff: OnDraw",
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CrateScreen.cs.diff: OnPlayerInput",
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff: ProcessChangeCarriedItemMessage, ProcessDigMessage",
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/DragonClientEntity.cs.diff: death effects",
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/FireballEntity.cs.diff: constructor, detonation and update",
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/MainMenu.cs.diff: OnDraw, OnPlayerInput",
+        "analysis/diffs/1620483719533227791-from-4705789583458261140/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Multiplayer interoperability, inventory consumption, and inactive-window behavior were not run. Protocol 3 and 4 are explicitly separated in the managed source.",
+        "Crate Up/Down key branches are also swapped in this build; whether this corrects visual navigation needs an in-game check.",
+        "Large shared-library/decompiler formatting changes and native Steam implementation changes were not exhaustively reconstructed. Changed compiled models, fonts, textures, and shaders were not decoded."
+      ]
+    },
+    {
+      "manifest_id": "4705789583458261140",
+      "previous_manifest_id": "996691126474136788",
+      "previous_version": "1.9.7.8",
+      "version": "1.9.8.0",
+      "changes": [
+        "Expands spawner definitions with alien, alien-horde, Hell, and boss encounters; cave generation can select alien spawners and the Hell floor generates boss-spawner blocks.",
+        "Adds the Hell Lord enemy, with 300 starting health and a larger model scale; regular Felguard starting health increases from 140 to 150.",
+        "Alien spawner completion places an additional reward block. Boss spawner completion places two additional guaranteed reward blocks and two further possible rewards.",
+        "Expands spawner target searches from 10 to 24 blocks and changes an escaped/removed spawner enemy to reset its encounter.",
+        "Spawner zombies can continue digging pursuit at greater distances: the horizontal/vertical give-up thresholds become 48/24 instead of 16/8.",
+        "Persists Hell boss-generation counts and limits in world metadata, with a default maximum of 50 boss spawns."
+      ],
+      "evidence": [
+        "analysis/diffs/4705789583458261140-from-996691126474136788/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/CaveBiome.cs.diff: GetEnemyBlock, SetLootModifiersByGameMode",
+        "analysis/diffs/4705789583458261140-from-996691126474136788/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/HellFloorBiome.cs.diff: InitializeBossSpawnParameters, CheckForBossSpawns, ProcessBossSpawns",
+        "analysis/diffs/4705789583458261140-from-996691126474136788/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/EnemyType.cs.diff: Initialize",
+        "analysis/diffs/4705789583458261140-from-996691126474136788/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PossibleLootType.cs.diff: _PossibleSpawnTypes, GetRandomSpawn",
+        "analysis/diffs/4705789583458261140-from-996691126474136788/source/CastleMinerZ.exe/DNA.CastleMinerZ/WorldInfo.cs.diff: Save, Load",
+        "analysis/diffs/4705789583458261140-from-996691126474136788/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/ZombieDig.cs.diff: update distance checks",
+        "analysis/diffs/4705789583458261140-from-996691126474136788/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain/SpawnData.cs.diff: constructor",
+        "analysis/diffs/4705789583458261140-from-996691126474136788/summary.json",
+        "analysis/diffs/4705789583458261140-from-996691126474136788/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain/Spawner.cs.diff",
+        "analysis/diffs/4705789583458261140-from-996691126474136788/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Spawner.cs.diff",
+        "analysis/diffs/4705789583458261140-from-996691126474136788/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Spawner moved from Inventory to Terrain; the added Terrain/Spawner source was compared with the removed Inventory/Spawner source, so the whole system is not claimed as new in this release.",
+        "Exact spawner and reward claims are supported by Terrain/Spawner._SpawnData, UpdateTargetList, SetState, and HandleEnemyRemoved. Runtime encounter generation, rewards, and save compatibility were not exercised.",
+        "The lower-door refactor now calls UseDoor, which always sends opened:true even for closing cases while changing blocks to closed variants. The resulting door-model behavior was not runtime-verified.",
+        "Compiled shaders/content and native Steam library changes are not given inferred gameplay effects."
+      ]
+    },
+    {
+      "manifest_id": "996691126474136788",
+      "previous_manifest_id": "2511902467474384029",
+      "previous_version": "1.9.7.7",
+      "version": "1.9.7.8",
+      "changes": [
+        "Loading a valid saved teleport-station inventory entry now sends an AlterBlockMessage to restore that station block at its saved destination."
+      ],
+      "evidence": [
+        "analysis/diffs/996691126474136788-from-2511902467474384029/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff: saved teleport-station loading",
+        "analysis/diffs/996691126474136788-from-2511902467474384029/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The source establishes the block-restoration message, not successful restoration in a running multiplayer world. No save was loaded for this review.",
+        "Other changed files in this pair are assembly/deployment metadata; no additional player-facing change was established."
+      ]
+    },
+    {
+      "manifest_id": "2511902467474384029",
+      "previous_manifest_id": "8444415285611987977",
+      "previous_version": "1.9.7.7-beta",
+      "version": "1.9.7.7",
+      "changes": [
+        "Spawner-completion announcements use the last enemy killer's gamertag when available, instead of always naming the local player.",
+        "Extends cave loot and spawner placement beyond the Scavenger-only branch and assigns separate placement intervals for Creative, Exploration, and Survival.",
+        "Scavenger normal-loot placement interval changes from 100 to 150 qualifying empty blocks; Survival normal/lucky-loot intervals change to 20000/35000."
+      ],
+      "evidence": [
+        "analysis/diffs/2511902467474384029-from-8444415285611987977/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/EnemyManager.cs.diff: HandleKillEnemyMessage",
+        "analysis/diffs/2511902467474384029-from-8444415285611987977/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Spawner.cs.diff: HandleEnemyDefeated, SetState",
+        "analysis/diffs/2511902467474384029-from-8444415285611987977/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/CaveBiome.cs.diff: BuildColumn, SetLootModifiersByGameMode",
+        "analysis/diffs/2511902467474384029-from-8444415285611987977/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Placement intervals are source counters, not measured world density or probability. Existing generated terrain was not checked.",
+        "No runtime multiplayer announcement or terrain-generation test was performed. This public build is compared with the immediately preceding beta manifest."
+      ]
+    },
+    {
+      "manifest_id": "8444415285611987977",
+      "previous_manifest_id": "2243605278046967307",
+      "previous_version": "1.9.7.6",
+      "version": "1.9.7.7-beta",
+      "changes": [
+        "Adds usable normal and rare monster-spawner blocks to Scavenger cave generation. Activating one starts enemy waves and can trigger nearby linked spawners.",
+        "Spawner activation clears surrounding space; completing its waves replaces the spawner with a reward block and announces its completion.",
+        "Adds network messages and enemy bookkeeping for spawner targets, enemy deaths, and removals, with nearby players eligible as wave targets.",
+        "Saves and reloads world spawner records and updates active spawners as the world runs."
+      ],
+      "evidence": [
+        "analysis/diffs/8444415285611987977-from-2243605278046967307/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/CaveBiome.cs.diff: GetEnemyBlock, BuildColumn",
+        "analysis/diffs/8444415285611987977-from-2243605278046967307/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff: OnPlayerInput spawner branch",
+        "analysis/diffs/8444415285611987977-from-2243605278046967307/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Spawner.cs.diff: StartSpawner, TriggerNearbySpawnBlocks, ClearSurroundingBlocks, SetState",
+        "analysis/diffs/8444415285611987977-from-2243605278046967307/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/EnemyManager.cs.diff: HandleSpawnEnemyMessage, HandleKillEnemyMessage, HandleEnemyGiveUpMessage",
+        "analysis/diffs/8444415285611987977-from-2243605278046967307/source/CastleMinerZ.exe/DNA.CastleMinerZ/WorldInfo.cs.diff: GetSpawner, Save, Load, Update",
+        "analysis/diffs/8444415285611987977-from-2243605278046967307/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Source-only reconstruction. Wave balance, linked activation, network synchronization, and save compatibility were not tested in game.",
+        "Dragon target-search code is moved to TargetUtils; that relocation is not treated as a new dragon behavior.",
+        "Changed compiled shaders were not decoded, and no rendering improvement is inferred."
+      ]
+    },
+    {
+      "manifest_id": "2243605278046967307",
+      "previous_manifest_id": "5597847294037400450",
+      "previous_version": "1.9.7.5",
+      "version": "1.9.7.6",
+      "changes": [
+        "Adds session milestone announcements for enemy defeats and opening loot blocks, including every 10 zombie/skeleton defeats, 5 alien defeats, 10 regular loot blocks, and 5 lucky loot blocks.",
+        "Tracks weapon kill categories by enemy type instead of treating all non-surface enemies as skeleton kills.",
+        "Loot-block drops carry a pickup-display flag through network messages; collecting them prints the looted item name and stack count."
+      ],
+      "evidence": [
+        "analysis/diffs/2243605278046967307-from-5597847294037400450/source/CastleMinerZ.exe/DNA.CastleMinerZ/SessionStats.cs.diff: constructor, AddStat, CheckProgress",
+        "analysis/diffs/2243605278046967307-from-5597847294037400450/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/EnemyManager.cs.diff: HandleKillEnemyMessage",
+        "analysis/diffs/2243605278046967307-from-5597847294037400450/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZPlayerStats.cs.diff: ItemStats.AddStat",
+        "analysis/diffs/2243605278046967307-from-5597847294037400450/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PossibleLootType.cs.diff: PlaceWorldItem, ProcessLootBlockOutput",
+        "analysis/diffs/2243605278046967307-from-5597847294037400450/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff: AddInventoryItem",
+        "analysis/diffs/2243605278046967307-from-5597847294037400450/source/CastleMinerZ.exe/DNA.CastleMinerZ/PickupManager.cs.diff: HandleCreatePickupMessage, HandleConsumePickupMessage",
+        "analysis/diffs/2243605278046967307-from-5597847294037400450/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net/CreatePickupMessage.cs.diff: SendData, RecieveData",
+        "analysis/diffs/2243605278046967307-from-5597847294037400450/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net/ConsumePickupMessage.cs.diff: SendData, RecieveData",
+        "analysis/diffs/2243605278046967307-from-5597847294037400450/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Only milestone categories with inspected callers are claimed; defining a counter alone does not prove it is used. No runtime announcement or UI display was tested.",
+        "Spawner-related block definitions and textures change, but this build is not claimed to implement usable wave spawners; that integration appears in the following beta.",
+        "Compiled shader/terrain-texture changes were not decoded."
+      ]
+    },
+    {
+      "manifest_id": "5597847294037400450",
+      "previous_manifest_id": "6450508118804860607",
+      "previous_version": "1.9.7.5-beta",
+      "version": "1.9.7.5",
+      "changes": [
+        "Blocks without a defined pickaxe tier now use the normal fallback digging behavior instead of being treated as tier 0 for mining speed."
+      ],
+      "evidence": [
+        "analysis/diffs/5597847294037400450-from-6450508118804860607/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PickInventoryItem.cs.diff: GetPickaxeBlockTier and TimeToDig"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader assets changed; their visual effects were not established from managed source."
+      ]
+    },
+    {
+      "manifest_id": "6450508118804860607",
+      "previous_manifest_id": "5982311586626278804",
+      "previous_version": "1.9.7.4-beta",
+      "version": "1.9.7.5-beta",
+      "changes": [
+        "Teleport stations are placed only after their name is submitted; canceling the naming prompt no longer leaves the station placed.",
+        "Space-rock loot now uses the collectible inventory form.",
+        "Added a saved Fade Inactive Tray option, allowing the inactive quickbar to remain fully visible instead of always appearing faded."
+      ],
+      "evidence": [
+        "analysis/diffs/6450508118804860607-from-5982311586626278804/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/BlockInventoryItem.cs.diff",
+        "analysis/diffs/6450508118804860607-from-5982311586626278804/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff: OnKeyboardCancel",
+        "analysis/diffs/6450508118804860607-from-5982311586626278804/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PossibleLootType.cs.diff",
+        "analysis/diffs/6450508118804860607-from-5982311586626278804/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/GraphicsTab.cs.diff",
+        "analysis/diffs/6450508118804860607-from-5982311586626278804/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/6450508118804860607-from-5982311586626278804/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZPlayerStats.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "5982311586626278804",
+      "previous_manifest_id": "1499005529464172741",
+      "previous_version": "1.9.7.2",
+      "version": "1.9.7.4-beta",
+      "changes": [
+        "Added a second eight-slot quickbar, shown in the HUD, crafting screen, and crate screen. Both trays participate in crafting and inventory saves, with support for loading older single-tray saves.",
+        "Added configurable quickbar slot shortcuts and a Switch Tray binding, defaulting to G on the keyboard. Number keys 1 through 8 can now be rebound.",
+        "The controller sensitivity slider now allows lower sensitivity settings.",
+        "Added the Tech Door item and its model.",
+        "The laser drill now harvests blocks, fires semi-automatically, holds 10 rounds instead of 50, has stronger damage and zoom, and uses lower recoil and spread.",
+        "Player laser projectiles can continue through non-bouncing collisions and use a 30-collision budget; enemy laser shots retain a budget of 3.",
+        "Increased loot-selection weights for ammunition and torches, and slightly reduced normal loot-block generation."
+      ],
+      "evidence": [
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryTrayManager.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CraftingScreen.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CrateScreen.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ControlsTab.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZControllerMapping.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ/DoorEntity.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/LaserPrecisionInventoryItemClass.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ/BlasterShot.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PossibleLootType.cs.diff",
+        "analysis/diffs/5982311586626278804-from-1499005529464172741/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/OreDepositer.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader and native Steam binaries changed; their additional behavior was not established from managed source.",
+        "Tech Door registration and model are verified; this comparison does not add a crafting recipe for it."
+      ]
+    },
+    {
+      "manifest_id": "1499005529464172741",
+      "previous_manifest_id": "2471752506317560142",
+      "previous_version": "1.9.7.1-beta",
+      "version": "1.9.7.2",
+      "changes": [
+        "Changed the three teleport-station recipes to these alternatives: 40 copper, 20 iron, 20 gold, and 1 diamond; 15 iron, 999 rock, 2 bloodstone, and 1 diamond; or 100 sand, 100 snow, and 40 bloodstone."
+      ],
+      "evidence": [
+        "analysis/diffs/1499005529464172741-from-2471752506317560142/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Recipe.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "2471752506317560142",
+      "previous_manifest_id": "7136015514137712416",
+      "previous_version": "1.9.7.0b4-beta",
+      "version": "1.9.7.1-beta",
+      "changes": [
+        "Corrected door models for held and dropped items, preserving their model when no matching world-door record exists.",
+        "Removing a door or its support now cleans up the other half and its custom-door record consistently."
+      ],
+      "evidence": [
+        "analysis/diffs/2471752506317560142-from-7136015514137712416/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/DoorInventoryItemClass.cs.diff",
+        "analysis/diffs/2471752506317560142-from-7136015514137712416/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain/BlockType.cs.diff",
+        "analysis/diffs/2471752506317560142-from-7136015514137712416/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/2471752506317560142-from-7136015514137712416/source/CastleMinerZ.exe/DNA.CastleMinerZ/PickupEntity.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "7136015514137712416",
+      "previous_manifest_id": "8622723560920349676",
+      "previous_version": "1.9.6.0",
+      "version": "1.9.7.0b4-beta",
+      "changes": [
+        "Added craftable, named teleport stations with a destination-selection menu and saved station locations. Station names are limited to 10 characters.",
+        "Added an iron-door recipe costing 5 wood and 5 iron. Wooden doors now cost 5 wood and 3 copper, and door recipes have their own category.",
+        "Door models are stored with the world, with distinct wood, iron, and diamond models and network messages for door destruction.",
+        "Coal, iron/copper/gold ore, diamonds, and iron/copper/gold bars now stack to 255 instead of 64.",
+        "Rocket launchers now stack to 3 and consume one launcher per shot. Rockets have larger destruction and damage ranges.",
+        "Rebalanced loot: reduced alien-weapon and high-tier pickaxe selection weights, added the bloodstone pistol, and replaced the bloodstone light machine gun entry with a diamond light machine gun. Lucky loot blocks give two fewer regular loot rolls and are less common in normal world generation.",
+        "Increased the chance of selecting a felguard when its spawn cooldown and other spawning conditions allow it.",
+        "Removed the smoke emitter from digging effects while retaining sparks and rock particles."
+      ],
+      "evidence": [
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/BlockInventoryItem.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Recipe.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ/WorldInfo.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ/DoorEntity.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/RocketLauncherBaseItem.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/RocketLauncherInventoryItemClass.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Explosive.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PossibleLootType.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/OreDepositer.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/EnemyType.cs.diff",
+        "analysis/diffs/7136015514137712416-from-8622723560920349676/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compared with the chronologically preceding public 1.9.6.0 build, not an earlier 1.9.7 beta.",
+        "Compiled terrain textures, models, shader assets, and native Steam binaries changed; additional visual/native behavior was not established.",
+        "Reaper and other block identifiers were added, but this comparison does not establish playable spawning or crafting behavior for them."
+      ]
+    },
+    {
+      "manifest_id": "8622723560920349676",
+      "previous_manifest_id": "2083830567616853502",
+      "previous_version": "1.9.6.0b6-beta",
+      "version": "1.9.6.0",
+      "changes": [
+        "Restricted the cave-carving loot-placement pass to Scavenger mode and prevented it from replacing dirt or grass.",
+        "Reduced Scavenger cave lucky-loot frequency by changing its interval from 500 to 1000, and slightly reduced normal loot-block generation."
+      ],
+      "evidence": [
+        "analysis/diffs/8622723560920349676-from-2083830567616853502/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/CaveBiome.cs.diff",
+        "analysis/diffs/8622723560920349676-from-2083830567616853502/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/OreDepositer.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The embedded 1.9.6 release notes also describe features introduced by earlier beta builds; those are not attributed to this beta-to-public source comparison."
+      ]
+    },
+    {
+      "manifest_id": "2083830567616853502",
+      "previous_manifest_id": "4927177013074014244",
+      "previous_version": "1.9.6.0b5-beta",
+      "version": "1.9.6.0b6-beta",
+      "changes": [
+        "Starting Scavenger mode from the selected-mode menu now begins loading the host terrain while the difficulty screen is shown."
+      ],
+      "evidence": [
+        "analysis/diffs/2083830567616853502-from-4927177013074014244/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "4927177013074014244",
+      "previous_manifest_id": "7045730560260928286",
+      "previous_version": "1.9.6.0b4-beta",
+      "version": "1.9.6.0b5-beta",
+      "changes": [
+        "The Scavenger menu now starts terrain loading when proceeding to difficulty selection.",
+        "Cave loot settings are refreshed for the current game mode when each chunk is built. Scavenger cave loot intervals changed from 1000 to 100 for normal loot and from 4000 to 500 for lucky loot; Endurance intervals increased.",
+        "Cave loot placement now targets the current carved block instead of the previous block and no longer requires that previous block to be rock."
+      ],
+      "evidence": [
+        "analysis/diffs/4927177013074014244-from-7045730560260928286/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff",
+        "analysis/diffs/4927177013074014244-from-7045730560260928286/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/CastleMinerZBuilder.cs.diff",
+        "analysis/diffs/4927177013074014244-from-7045730560260928286/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/CaveBiome.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "7045730560260928286",
+      "previous_manifest_id": "3726527763040273970",
+      "previous_version": "1.9.6.0b3-beta",
+      "version": "1.9.6.0b4-beta",
+      "changes": [
+        "Increased cave-loot frequency in Scavenger and Creative modes: normal-loot intervals changed from 1200 to 1000, and lucky-loot intervals from 5000 to 4000."
+      ],
+      "evidence": [
+        "analysis/diffs/7045730560260928286-from-3726527763040273970/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/CaveBiome.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "3726527763040273970",
+      "previous_manifest_id": "1060615158820147641",
+      "previous_version": "1.9.6.0b2-beta",
+      "version": "1.9.6.0b3-beta",
+      "changes": [
+        "Added game-mode-specific cave-loot intervals: normal/lucky intervals are 1200/5000 in Creative and Scavenger, 2500/7000 in Survival and Exploration, and 3000/10000 in both Endurance modes. Previously all used 2000/6000.",
+        "Reduced loot-block generation in sand and snow above world level 60 for the Scavenger-style generation pass, with a larger reduction for lucky loot."
+      ],
+      "evidence": [
+        "analysis/diffs/3726527763040273970-from-1060615158820147641/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/CaveBiome.cs.diff",
+        "analysis/diffs/3726527763040273970-from-1060615158820147641/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/OreDepositer.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "1060615158820147641",
+      "previous_manifest_id": "2297889153705890454",
+      "previous_version": "1.9.7.0b3-beta",
+      "version": "1.9.6.0b2-beta",
+      "changes": [
+        "Changed the build version from 1.9.7.0 to 1.9.6.0; no gameplay source changes were found compared with the immediately preceding 1.9.7.0b3 beta."
+      ],
+      "evidence": [
+        "analysis/diffs/1060615158820147641-from-2297889153705890454/source/CastleMinerZ.exe/Properties/AssemblyInfo.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The chronological predecessor is labeled 1.9.7.0b3-beta even though this build uses the lower version number."
+      ]
+    },
+    {
+      "manifest_id": "2297889153705890454",
+      "previous_manifest_id": "1127949581914041337",
+      "previous_version": "1.9.7.0b2-beta",
+      "version": "1.9.7.0b3-beta",
+      "changes": [
+        "Selecting Survival or Scavenger now sets the chosen game mode before opening the difficulty screen.",
+        "Added cave-carving loot placement, using intervals of 2000 for normal loot and 6000 for lucky loot.",
+        "Raised the loot tiers of bloodstone pickaxes from 6 to 7 and diamond pickaxes from 4 to 6.",
+        "Removed the occasional triple drop from ordinary loot blocks. Lucky loot blocks now provide four regular loot rolls plus one rare roll.",
+        "Adjusted Scavenger-style loot generation: more locations pass the initial placement threshold, while the secondary threshold for normal loot is higher."
+      ],
+      "evidence": [
+        "analysis/diffs/2297889153705890454-from-1127949581914041337/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff",
+        "analysis/diffs/2297889153705890454-from-1127949581914041337/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/CaveBiome.cs.diff",
+        "analysis/diffs/2297889153705890454-from-1127949581914041337/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PossibleLootType.cs.diff",
+        "analysis/diffs/2297889153705890454-from-1127949581914041337/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/OreDepositer.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "1127949581914041337",
+      "previous_manifest_id": "9010291425497415056",
+      "previous_version": "1.9.7.0b1-beta",
+      "version": "1.9.7.0b2-beta",
+      "changes": [
+        "Ordinary loot blocks now draw from tiers 1 through 5 instead of 1 through 6.",
+        "Increased the iron-pickaxe loot-selection weight from 40 to 50."
+      ],
+      "evidence": [
+        "analysis/diffs/1127949581914041337-from-9010291425497415056/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PossibleLootType.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "9010291425497415056",
+      "previous_manifest_id": "5053606125925481767",
+      "previous_version": "1.9.6.0b1-beta",
+      "version": "1.9.7.0b1-beta",
+      "changes": [
+        "Added Scavenger to game-mode selection and multiplayer server details, including difficulty display.",
+        "Loot-block generation now varies by mode: Creative and Scavenger use one placement rule, Survival and Exploration use another, and both Endurance modes skip this generation pass.",
+        "Added torches and wood to loot tables, replaced six diamond-gun entries with their gold equivalents, and slightly reduced the single space-rock entry weight.",
+        "Lucky loot blocks give one fewer regular loot roll and use a higher pickaxe mining tier, increased from stone tier 3 to gold tier 6.",
+        "Reduced the light emitted by normal and lucky loot blocks."
+      ],
+      "evidence": [
+        "analysis/diffs/9010291425497415056-from-5053606125925481767/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/GameModeMenu.cs.diff",
+        "analysis/diffs/9010291425497415056-from-5053606125925481767/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ChooseOnlineGameScreen.cs.diff",
+        "analysis/diffs/9010291425497415056-from-5053606125925481767/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net/ServerInfo.cs.diff",
+        "analysis/diffs/9010291425497415056-from-5053606125925481767/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/OreDepositer.cs.diff",
+        "analysis/diffs/9010291425497415056-from-5053606125925481767/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PossibleLootType.cs.diff",
+        "analysis/diffs/9010291425497415056-from-5053606125925481767/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PickInventoryItem.cs.diff",
+        "analysis/diffs/9010291425497415056-from-5053606125925481767/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain/BlockType.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Treasure-zombie and antler-beast identifiers and texture assets were added, but this comparison does not establish their spawning or playable behavior."
+      ]
+    },
+    {
+      "manifest_id": "5053606125925481767",
+      "previous_manifest_id": "2583047404138752330",
+      "previous_version": "1.9.5.0",
+      "version": "1.9.6.0b1-beta",
+      "changes": [
+        "Restored loot-block generation, including placement in sand, snow, and bloodstone, and made mined loot blocks drop their contents.",
+        "Expanded loot from two entries to 46 entries covering ammunition, materials, weapons, tools, explosives, and crates. Ordinary blocks use loot tiers 1 through 6; lucky blocks use tiers 4 through 10 and include a rare roll.",
+        "Increased block-item stack limits from 64 to 999.",
+        "Reworked pickaxe mining speed and resource harvesting around tool and block tiers. Wooden pickaxes can now harvest coal, and stone pickaxes can recover copper and iron walls.",
+        "Reduced durability wear for wooden and stone pickaxes.",
+        "Respawning at a beacon now preserves its underground location instead of moving the player to the surface.",
+        "Registered diamond doors as a separate item and corrected their upper-half placement and parent block type.",
+        "Raised the minimum torch-light contribution on rendered block entities so they remain more visible in darkness."
+      ],
+      "evidence": [
+        "analysis/diffs/5053606125925481767-from-2583047404138752330/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/OreDepositer.cs.diff",
+        "analysis/diffs/5053606125925481767-from-2583047404138752330/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/5053606125925481767-from-2583047404138752330/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PossibleLootType.cs.diff",
+        "analysis/diffs/5053606125925481767-from-2583047404138752330/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/BlockInventoryItemClass.cs.diff",
+        "analysis/diffs/5053606125925481767-from-2583047404138752330/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PickInventoryItem.cs.diff",
+        "analysis/diffs/5053606125925481767-from-2583047404138752330/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PickInventoryItemClass.cs.diff",
+        "analysis/diffs/5053606125925481767-from-2583047404138752330/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff",
+        "analysis/diffs/5053606125925481767-from-2583047404138752330/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/DoorInventoryitem.cs.diff",
+        "analysis/diffs/5053606125925481767-from-2583047404138752330/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain/BlockType.cs.diff",
+        "analysis/diffs/5053606125925481767-from-2583047404138752330/source/CastleMinerZ.exe/DNA.CastleMinerZ/BlockEntity.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shaders, textures, audio banks, and native Steam binaries changed; additional effects were not established from managed source.",
+        "Diamond-door registration is verified, but this comparison does not add its crafting recipe."
+      ]
+    },
+    {
+      "manifest_id": "2583047404138752330",
+      "previous_manifest_id": "1921667741313713700",
+      "previous_version": "1.9.5.0-beta",
+      "version": "1.9.5.0",
+      "changes": [
+        "Removed the beta loot-block generation pass from newly generated terrain.",
+        "Updated both Endurance-mode descriptions to state that stamina cannot be used."
+      ],
+      "evidence": [
+        "analysis/diffs/2583047404138752330-from-1921667741313713700/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/OreDepositer.cs.diff",
+        "analysis/diffs/2583047404138752330-from-1921667741313713700/source/CastleMinerZ.exe/DNA.CastleMinerZ.Globalization.Strings.resx.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The embedded 1.9.5 release notes summarize stamina changes already present in earlier beta builds; those are not new gameplay changes in this comparison."
+      ]
+    },
+    {
+      "manifest_id": "1921667741313713700",
+      "previous_manifest_id": "3774417302684998984",
+      "previous_version": "1.9.4.0-beta",
+      "version": "1.9.5.0-beta",
+      "changes": [
+        "Disabled stamina use in Endurance and Dragon Endurance; these modes show a centered health bar without the stamina bar.",
+        "Reduced double-jump stamina cost from 30% to 25%. Zero-cost actions can proceed without passing the stamina availability check.",
+        "Crafting and crate screens now display the stamina bar alongside health outside Endurance modes."
+      ],
+      "evidence": [
+        "analysis/diffs/1921667741313713700-from-3774417302684998984/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/1921667741313713700-from-3774417302684998984/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff",
+        "analysis/diffs/1921667741313713700-from-3774417302684998984/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff",
+        "analysis/diffs/1921667741313713700-from-3774417302684998984/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CraftingScreen.cs.diff",
+        "analysis/diffs/1921667741313713700-from-3774417302684998984/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CrateScreen.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "3774417302684998984",
+      "previous_manifest_id": "772193390933352924",
+      "previous_version": "1.9.3.0b2-beta",
+      "version": "1.9.4.0-beta",
+      "changes": [
+        "Every stamina use now restarts the regeneration delay, and the stamina bar turns orange-red during the exhaustion lockout.",
+        "Reduced sprint speed from 2.5 times to 2 times normal and increased sprint stamina consumption from 50% to 60% per second.",
+        "Removed the stamina cost of the first jump and increased the additional jump cost from 15% to 30%.",
+        "Added generation of normal and lucky loot blocks with dedicated names and texture slots. Destroying them with explosions produces loot; the initial loot table contains copper and diamonds, with extra rolls and a rare roll for lucky blocks."
+      ],
+      "evidence": [
+        "analysis/diffs/3774417302684998984-from-772193390933352924/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/3774417302684998984-from-772193390933352924/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff",
+        "analysis/diffs/3774417302684998984-from-772193390933352924/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain.WorldBuilders/OreDepositer.cs.diff",
+        "analysis/diffs/3774417302684998984-from-772193390933352924/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain/BlockType.cs.diff",
+        "analysis/diffs/3774417302684998984-from-772193390933352924/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Explosive.cs.diff",
+        "analysis/diffs/3774417302684998984-from-772193390933352924/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PossibleLootType.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The embedded 1.9.4 notes describe the original stamina feature, but stamina, sprint, and double jump already exist in the immediately preceding beta source.",
+        "Compiled assets and native Steam binary changes were not behaviorally verified."
+      ]
+    },
+    {
+      "manifest_id": "772193390933352924",
+      "previous_manifest_id": "29875571120397926",
+      "previous_version": "1.9.3.0b1-beta",
+      "version": "1.9.3.0b2-beta",
+      "changes": [
+        "Holding Sprint while stationary no longer consumes stamina; a movement control must also be held."
+      ],
+      "evidence": [
+        "analysis/diffs/772193390933352924-from-29875571120397926/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "29875571120397926",
+      "previous_manifest_id": "157793079204755481",
+      "previous_version": "1.9.3.0",
+      "version": "1.9.3.0b1-beta",
+      "changes": [
+        "Enables stamina-based sprinting and displays the stamina bar alongside health. Stamina recovery changes to 25% per second after a one-second recovery delay, with a two-second use lockout when depleted.",
+        "Raises the jump-count limit from one to two and changes jump stamina cost to 15%. Fall damage begins above downward speed 18 instead of 15.",
+        "Registers a PrecisionLaser item with a 50-shot clip and a recipe using five iron and three wood blocks; the existing laser drill now loads the Drill model."
+      ],
+      "evidence": [
+        "analysis/diffs/29875571120397926-from-157793079204755481/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/29875571120397926-from-157793079204755481/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff",
+        "analysis/diffs/29875571120397926-from-157793079204755481/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff",
+        "analysis/diffs/29875571120397926-from-157793079204755481/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Recipe.cs.diff",
+        "analysis/diffs/29875571120397926-from-157793079204755481/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/LaserPrecisionInventoryItemClass.cs.diff",
+        "analysis/diffs/29875571120397926-from-157793079204755481/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/LaserDrillInventoryItemClass.cs.diff",
+        "analysis/diffs/29875571120397926-from-157793079204755481/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "No movement, stamina, crafting, or rendering was tested in game. The new Advanced recipe category was not traced through the crafting-menu category list, so availability through the UI is not established.",
+        "Diamond-door model support and block definitions also change, but a playable diamond-door item was not established from the inspected registration code. Compiled model/shader effects are unverified."
+      ]
+    },
+    {
+      "manifest_id": "157793079204755481",
+      "previous_manifest_id": "1812401008559293675",
+      "previous_version": "1.9.2.0-beta",
+      "version": "1.9.3.0",
+      "changes": [
+        "Updates the in-game release notes with the Exploration hosting and upward-flight fixes already implemented in the preceding beta. No additional managed gameplay change was found relative to that beta."
+      ],
+      "evidence": [
+        "analysis/diffs/157793079204755481-from-1812401008559293675/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ReleaseNotesScreen.cs.diff",
+        "analysis/diffs/157793079204755481-from-1812401008559293675/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "This comparison uses the immediately preceding 1.9.2.0-beta manifest, whose code contains the advertised fixes. Assembly and deployment metadata changes are not counted as gameplay changes."
+      ]
+    },
+    {
+      "manifest_id": "1812401008559293675",
+      "previous_manifest_id": "9098784547022973973",
+      "previous_version": "1.9.2.0",
+      "version": "1.9.2.0-beta",
+      "changes": [
+        "Adds the missing Exploration-mode branch to the online hosting mode selection.",
+        "Holding Jump while flying moves the player upward, and the Jump override also applies upward impulse in fly mode.",
+        "Upgrades player-stat storage to version 5 and resets controls to defaults when reading version 4 settings."
+      ],
+      "evidence": [
+        "analysis/diffs/1812401008559293675-from-9098784547022973973/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff",
+        "analysis/diffs/1812401008559293675-from-9098784547022973973/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff",
+        "analysis/diffs/1812401008559293675-from-9098784547022973973/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZPlayerStats.cs.diff",
+        "analysis/diffs/1812401008559293675-from-9098784547022973973/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Online hosting, flight, and settings migration were not executed. The controls reset is explicit source behavior and can replace saved custom bindings during this migration. Native Steam library changes were not decoded."
+      ]
+    },
+    {
+      "manifest_id": "9098784547022973973",
+      "previous_manifest_id": "6423483633816406385",
+      "previous_version": "1.8.8.0",
+      "version": "1.9.2.0",
+      "changes": [
+        "Creative mode now has its own mode identity, permits crafting without required ingredients, supports toggling flight with the configured fly control, and keeps inventory when the player dies.",
+        "Adds Exploration to the game-mode menu and offline selection flow.",
+        "Adds a fancy lantern item and recipe.",
+        "Changes the default flight key from F1 to F and separates it from the player-list binding."
+      ],
+      "evidence": [
+        "analysis/diffs/9098784547022973973-from-6423483633816406385/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff",
+        "analysis/diffs/9098784547022973973-from-6423483633816406385/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/GameModeMenu.cs.diff",
+        "analysis/diffs/9098784547022973973-from-6423483633816406385/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff",
+        "analysis/diffs/9098784547022973973-from-6423483633816406385/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff",
+        "analysis/diffs/9098784547022973973-from-6423483633816406385/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/9098784547022973973-from-6423483633816406385/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Recipe.cs.diff",
+        "analysis/diffs/9098784547022973973-from-6423483633816406385/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff",
+        "analysis/diffs/9098784547022973973-from-6423483633816406385/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZControllerMapping.cs.diff",
+        "analysis/diffs/9098784547022973973-from-6423483633816406385/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "No mode, crafting, controls, or flight behavior was tested at runtime. The online Exploration branch is still absent here and is added in the next chronological beta.",
+        "Stamina and sprint scaffolding appears, but Player.ProcessInput still sets _isSprinting false, so this build is not claimed to enable sprinting. Shader/content and native effects were not decoded."
+      ]
+    },
+    {
+      "manifest_id": "6423483633816406385",
+      "previous_manifest_id": "1191358438478303820",
+      "previous_version": "1.8.8.0-beta",
+      "version": "1.8.8.0",
+      "changes": [
+        "Changes the laser drill from laser ammunition to gold bullets and reduces its per-use durability damage from 0.00033333333 to 0.0001.",
+        "Removes the beta starting loadout additions: laser drill, several laser weapons, 1000 laser bullets, and a door."
+      ],
+      "evidence": [
+        "analysis/diffs/6423483633816406385-from-1191358438478303820/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff",
+        "analysis/diffs/6423483633816406385-from-1191358438478303820/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff",
+        "analysis/diffs/6423483633816406385-from-1191358438478303820/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Source-only comparison with 1.8.8.0-beta. Starting-loadout conditions are inherited from the existing SetDefaultInventory branch; no player save or new game was run."
+      ]
+    },
+    {
+      "manifest_id": "1191358438478303820",
+      "previous_manifest_id": "7553164032830945415",
+      "previous_version": "1.8.7.0",
+      "version": "1.8.8.0-beta",
+      "changes": [
+        "Adds a laser drill using laser ammunition, with harvesting shots and a crafting recipe requiring five slime, six diamond, and three coal.",
+        "Adds a recipe converting two coal and two bloodstone blocks into one explosive powder.",
+        "Adds a basic grenade-launcher item registration and launcher-specific ammunition text.",
+        "Extends door placement, opening/closing, and linked-block destruction code to recognize diamond-door variants."
+      ],
+      "evidence": [
+        "analysis/diffs/1191358438478303820-from-7553164032830945415/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff",
+        "analysis/diffs/1191358438478303820-from-7553164032830945415/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/LaserDrillInventoryItemClass.cs.diff",
+        "analysis/diffs/1191358438478303820-from-7553164032830945415/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Recipe.cs.diff",
+        "analysis/diffs/1191358438478303820-from-7553164032830945415/source/CastleMinerZ.exe/DNA.CastleMinerZ/BlasterShot.cs.diff",
+        "analysis/diffs/1191358438478303820-from-7553164032830945415/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/GunInventoryItem.cs.diff",
+        "analysis/diffs/1191358438478303820-from-7553164032830945415/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/DoorInventoryitem.cs.diff",
+        "analysis/diffs/1191358438478303820-from-7553164032830945415/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/1191358438478303820-from-7553164032830945415/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/EnemyManager.cs.diff",
+        "analysis/diffs/1191358438478303820-from-7553164032830945415/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The grenade launcher is registered, but no crafting recipe or ordinary acquisition route was established here. Guided-launcher classes alone do not establish a usable guided variant.",
+        "Diamond-door code support is present, but this does not establish an obtainable diamond-door item. No weapon, harvesting, door, or multiplayer behavior was tested. Compiled assets and native Steam library effects are unverified."
+      ]
+    },
+    {
+      "manifest_id": "7553164032830945415",
+      "previous_manifest_id": "6184154905091881143",
+      "previous_version": "1.8.6.0-beta",
+      "version": "1.8.7.0",
+      "changes": [
+        "Makes window/glass and respawn-beacon block types diggable by adding them to the structure classification with a two-second base dig time.",
+        "Updates the in-game release notes for 1.8.7."
+      ],
+      "evidence": [
+        "analysis/diffs/7553164032830945415-from-6184154905091881143/source/CastleMinerZ.exe/DNA.CastleMinerZ.Terrain/BlockType.cs.diff",
+        "analysis/diffs/7553164032830945415-from-6184154905091881143/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff",
+        "analysis/diffs/7553164032830945415-from-6184154905091881143/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ReleaseNotesScreen.cs.diff",
+        "analysis/diffs/7553164032830945415-from-6184154905091881143/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Dragon/explosion lookup tables also expand for structure types, but resulting resistance behavior was not traced or tested.",
+        "The published notes mention explosive and rocket-launcher inventory artwork; compiled asset changes were not visually checked, so no independent art-fix claim is made."
+      ]
+    },
+    {
+      "manifest_id": "6184154905091881143",
+      "previous_manifest_id": "2616365475484047411",
+      "previous_version": "1.8.5.0-beta",
+      "version": "1.8.6.0-beta",
+      "changes": [
+        "Resizes, rotates, and repositions grenade inventory icons, using a separate smaller scale for sticky grenades."
+      ],
+      "evidence": [
+        "analysis/diffs/6184154905091881143-from-2616365475484047411/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/GrenadeInventoryItemClass.cs.diff",
+        "analysis/diffs/6184154905091881143-from-2616365475484047411/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Verified CreateEntity ItemUse.UI transforms only; inventory rendering was not viewed in game. No additional managed gameplay change was found in this pair."
+      ]
+    },
+    {
+      "manifest_id": "2616365475484047411",
+      "previous_manifest_id": "7229311545079925809",
+      "previous_version": "1.8.1.0-beta",
+      "version": "1.8.5.0-beta",
+      "changes": [
+        "Removes the Teleport to Spawn Point menu option and its handler, which had sent the player to the default world start instead of the saved beacon.",
+        "Adds the 1.8.5 release-note section describing respawn beacons, containers, windows, and the cheaper stone pickaxe already present in the preceding beta."
+      ],
+      "evidence": [
+        "analysis/diffs/2616365475484047411-from-7229311545079925809/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/TeleportMenu.cs.diff",
+        "analysis/diffs/2616365475484047411-from-7229311545079925809/source/CastleMinerZ.exe/DNA.CastleMinerZ/GameScreen.cs.diff",
+        "analysis/diffs/2616365475484047411-from-7229311545079925809/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ReleaseNotesScreen.cs.diff",
+        "analysis/diffs/2616365475484047411-from-7229311545079925809/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The removal does not remove beacon-based death respawning. No teleportation was exercised. Published particle visibility claims were not independently verified from compiled effects."
+      ]
+    },
+    {
+      "manifest_id": "7229311545079925809",
+      "previous_manifest_id": "6572334681156963030",
+      "previous_version": "1.8.1.0",
+      "version": "1.8.1.0-beta",
+      "changes": [
+        "Adds a craftable respawn beacon: placing it records the player spawn location, death respawns use that location, and inventory version 2 saves the beacon record.",
+        "Adds stone, copper, iron, gold, diamond, and bloodstone container recipes and extends crate interaction/destruction handling to all container types.",
+        "Adds the Spawn Points crafting category and window recipes under Other Structures.",
+        "Reduces the stone pickaxe recipe from four rock blocks to two, retaining two sticks."
+      ],
+      "evidence": [
+        "analysis/diffs/7229311545079925809-from-6572334681156963030/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/BlockInventoryItem.cs.diff",
+        "analysis/diffs/7229311545079925809-from-6572334681156963030/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/PlayerInventory.cs.diff",
+        "analysis/diffs/7229311545079925809-from-6572334681156963030/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff",
+        "analysis/diffs/7229311545079925809-from-6572334681156963030/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/7229311545079925809-from-6572334681156963030/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Recipe.cs.diff",
+        "analysis/diffs/7229311545079925809-from-6572334681156963030/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CraftingScreen.cs.diff",
+        "analysis/diffs/7229311545079925809-from-6572334681156963030/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "No world save, respawn, container interaction, or crafting was tested. Inventory-format migration is based on source inspection only.",
+        "This beta also adds a Teleport to Spawn Point option whose handler uses the default start; it is removed in the following chronological beta. Compiled particle/model/shader changes were not decoded."
+      ]
+    },
+    {
+      "manifest_id": "6572334681156963030",
+      "previous_manifest_id": "7484431192145151736",
+      "previous_version": "1.8.0.0",
+      "version": "1.8.1.0",
+      "changes": [
+        "Routes sticky grenades through the normal grenade inventory class with the Sticky projectile type, replacing the separate sticky inventory class.",
+        "Adds the Containers crafting submenu and moves the wooden crate recipe there from Special Tools."
+      ],
+      "evidence": [
+        "analysis/diffs/6572334681156963030-from-7484431192145151736/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff",
+        "analysis/diffs/6572334681156963030-from-7484431192145151736/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Recipe.cs.diff",
+        "analysis/diffs/6572334681156963030-from-7484431192145151736/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CraftingScreen.cs.diff",
+        "analysis/diffs/6572334681156963030-from-7484431192145151736/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ReleaseNotesScreen.cs.diff",
+        "analysis/diffs/6572334681156963030-from-7484431192145151736/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The embedded release notes describe preventing grenades from sticking to the owner's hand; the registration change is verified, but the actual thrown-projectile result was not tested.",
+        "Additional block/ID scaffolding does not by itself establish obtainable new containers in this build. Compiled content effects are unverified."
+      ]
+    },
+    {
+      "manifest_id": "7484431192145151736",
+      "previous_manifest_id": "7274987718061047121",
+      "previous_version": "1.7.0.0b3-beta",
+      "version": "1.8.0.0",
+      "changes": [
+        "Enlarges regular and sticky grenade inventory models by changing their icon scale from 25.6/radius to 64/radius."
+      ],
+      "evidence": [
+        "analysis/diffs/7484431192145151736-from-7274987718061047121/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/GrenadeInventoryItemClass.cs.diff",
+        "analysis/diffs/7484431192145151736-from-7274987718061047121/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/StickyGrenadeInventoryItemClass.cs.diff",
+        "analysis/diffs/7484431192145151736-from-7274987718061047121/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "The immediately preceding beta already contains sticky-grenade gameplay; this public build is not credited with introducing it again. Icon appearance was not visually tested."
+      ]
+    },
+    {
+      "manifest_id": "7274987718061047121",
+      "previous_manifest_id": "5662685316231057981",
+      "previous_version": "1.7.0.0b4",
+      "version": "1.7.0.0b3-beta",
+      "changes": [
+        "Adds sticky grenade crafting and projectile behavior that stops on contact and can attach its model to an enemy.",
+        "Moves TNT, C4, and grenade recipes into a new Explosives crafting submenu.",
+        "Switches grenade models to the Halloween pumpkin asset and increases the projectile model scale.",
+        "Adds jump-count tracking and resets it on ground contact; the default limit remains one jump."
+      ],
+      "evidence": [
+        "analysis/diffs/7274987718061047121-from-5662685316231057981/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/Recipe.cs.diff",
+        "analysis/diffs/7274987718061047121-from-5662685316231057981/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CraftingScreen.cs.diff",
+        "analysis/diffs/7274987718061047121-from-5662685316231057981/source/CastleMinerZ.exe/DNA.CastleMinerZ/GrenadeProjectile.cs.diff",
+        "analysis/diffs/7274987718061047121-from-5662685316231057981/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/InventoryItem.cs.diff",
+        "analysis/diffs/7274987718061047121-from-5662685316231057981/source/DNA.Common.dll/DNA.Drawing/FPSRig.cs.diff",
+        "analysis/diffs/7274987718061047121-from-5662685316231057981/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff",
+        "analysis/diffs/7274987718061047121-from-5662685316231057981/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Chainsaw classes and item registration also appear, but no normal acquisition recipe was found; no playable chainsaw release is claimed.",
+        "Sticky-grenade collision, damage position while attached, and jump behavior were not exercised. Large shared-library/decompiler changes and native Steam changes were not exhaustively interpreted, and compiled model appearance was not rendered."
+      ]
+    },
+    {
+      "manifest_id": "5662685316231057981",
+      "previous_manifest_id": "2814099973260240436",
+      "previous_version": "1.7.0.0b3",
+      "version": "1.7.0.0b4",
+      "changes": [
+        "Localizes previously hard-coded crafting categories, inventory/crate headings, server/world information, controls, graphics settings, host options, and the quit confirmation.",
+        "Sends kick messages directly to the affected player. The host now checks its ban list when a client requests world information, and kicked clients clear the pending world-info wait."
+      ],
+      "evidence": [
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CraftingScreen.cs.diff",
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CrateScreen.cs.diff",
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ChooseOnlineGameScreen.cs.diff",
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ChooseSavedWorldScreen.cs.diff",
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ControlsTab.cs.diff",
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/GraphicsTab.cs.diff",
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/HostOptionsTab.cs.diff",
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff",
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net/KickMessage.cs.diff",
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff",
+        "analysis/diffs/5662685316231057981-from-2814099973260240436/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Translation resources change in German, Spanish, French, Italian, Japanese, Portuguese, and Russian; translation quality and layout were not visually verified.",
+        "Kick/ban behavior was not tested with multiplayer clients. Shared-library formatting changes and opaque native Steam changes were not exhaustively reconstructed."
+      ]
+    },
+    {
+      "manifest_id": "2814099973260240436",
+      "previous_manifest_id": "6176951171386897249",
+      "previous_version": "1.7.0.0b2",
+      "version": "1.7.0.0b3",
+      "changes": [
+        "Ends a stalled Steam server search after five seconds by invoking StopFindingGames, which completes the outstanding callback with an empty session list.",
+        "Initializes default controls at startup and when loading player settings that predate stored control bindings.",
+        "Builds a ready avatar skeleton before installing a proxy model and adjusts its eye-point height from 1.6 to 1.54."
+      ],
+      "evidence": [
+        "analysis/diffs/2814099973260240436-from-6176951171386897249/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net.Steam/SteamNetworkSessionStaticProvider.cs.diff",
+        "analysis/diffs/2814099973260240436-from-6176951171386897249/source/DNA.Steam.dll/DNA.Distribution.Steam/SteamWorks.cs.diff",
+        "analysis/diffs/2814099973260240436-from-6176951171386897249/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff",
+        "analysis/diffs/2814099973260240436-from-6176951171386897249/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZPlayerStats.cs.diff",
+        "analysis/diffs/2814099973260240436-from-6176951171386897249/source/DNA.Common.dll/DNA.Avatars/Avatar.cs.diff",
+        "analysis/diffs/2814099973260240436-from-6176951171386897249/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Server-search timeout and old-settings migration were not run. Native matchmaking calls also change, but their undocumented call offsets are not assigned independent behavior claims.",
+        "Avatar setup is verified from source; the visual result was not rendered."
+      ]
+    },
+    {
+      "manifest_id": "6176951171386897249",
+      "previous_manifest_id": "3449631933162654302",
+      "previous_version": "1.7.0.0b1",
+      "version": "1.7.0.0b2",
+      "changes": [
+        "Crosshair spacing and tick size now scale with the screen resolution.",
+        "Text wrapping now accounts for screen-resize scaling."
+      ],
+      "evidence": [
+        "analysis/diffs/6176951171386897249-from-3449631933162654302/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/6176951171386897249-from-3449631933162654302/source/DNA.Common.dll/DNA.Drawing.UI/TextRegionElement.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled graphics assets changed; additional visual behavior was not established from managed source."
+      ]
+    },
+    {
+      "manifest_id": "3449631933162654302",
+      "previous_manifest_id": "6191835886692734829",
+      "previous_version": "1.7.0.0b2-beta",
+      "version": "1.7.0.0b1",
+      "changes": [
+        "The crosshair is now shown with non-gun items as well as guns while the player is alive and not aiming down sights."
+      ],
+      "evidence": [
+        "analysis/diffs/3449631933162654302-from-6191835886692734829/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "6191835886692734829",
+      "previous_manifest_id": "4503443731372695549",
+      "previous_version": "1.7.0.0b1-beta",
+      "version": "1.7.0.0b2-beta",
+      "changes": [
+        "The fullscreen checkbox now updates the global fullscreen setting.",
+        "Uncraftable recipes now dim their grid backgrounds as well as their item icons.",
+        "Reversed the default mouse-wheel directions for cycling inventory items.",
+        "Opening chat now preserves the in-game bloom treatment instead of switching to the menu treatment."
+      ],
+      "evidence": [
+        "analysis/diffs/6191835886692734829-from-4503443731372695549/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/GraphicsTab.cs.diff",
+        "analysis/diffs/6191835886692734829-from-4503443731372695549/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/Tier2Item.cs.diff",
+        "analysis/diffs/6191835886692734829-from-4503443731372695549/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZControllerMapping.cs.diff",
+        "analysis/diffs/6191835886692734829-from-4503443731372695549/source/CastleMinerZ.exe/DNA.CastleMinerZ/GameScreen.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "4503443731372695549",
+      "previous_manifest_id": "8554863209670347105",
+      "previous_version": "1.6.3.8b3",
+      "version": "1.7.0.0b1-beta",
+      "changes": [
+        "Reworks the interface around green menu styling and a tabbed Options screen combining settings and controls, with host options shown for online hosts.",
+        "Reorganizes crafting into Materials, Tools, Weapons, and Structures, with item-type subcategories and separate description/ingredient areas.",
+        "Adds resolution selection and High/Medium/Low texture-quality selection, persists both settings, and prompts for a restart when texture quality changes.",
+        "Adds user texture overrides through the +texture_folder launch option, loading matching image assets from the selected folder before packaged content.",
+        "Moves the health display to the top center and adds a numeric health percentage.",
+        "Removes the built-in Twitch broadcasting initialization, overlay, settings, automatic start behavior, and Broadcasting entries from the main and pause menus.",
+        "Changes gun and shotgun spread calculation from adding random direction offsets to applying random angular rotations."
+      ],
+      "evidence": [
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/OptionsScreen.cs.diff: constructor, OnPushed",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/CraftingScreen.cs.diff: constructor category hierarchy",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/GraphicsTab.cs.diff: constructor, _resolutionDropList_SelectedIndexChanged, _textureQualityDropList_SelectedIndexChanged, OnLostFocus",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ/GlobalSettings.cs.diff: Save, Load",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ.GraphicsProfileSupport/ProfiledContentManager.cs.diff: constructor, TryLoadFromFile, Load",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZArgs.cs.diff: UserTexturesHandler, flag registration",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff: DrawHealthBar",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/MainMenu.cs.diff: constructor",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameMenu.cs.diff: constructor",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff: startup and broadcasting removal",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net/GunshotMessage.cs.diff: Send",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net/ShotgunShotMessage.cs.diff: Send",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/source/CastleMinerZ.exe/DNA.CastleMinerZ.AI/DragonPartEntity.cs.diff: SetEffectParams",
+        "analysis/diffs/4503443731372695549-from-8554863209670347105/summary.json"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "This is a broad managed-source reconstruction, not a runtime or visual comparison. Menu layout, controls, crafting, texture overrides, and settings persistence were not exercised.",
+        "Rendering code moves enemies, weapons, and other models onto DNAEffect-based lighting/material handling. Compiled shaders and models were not rendered or decoded, so no unsupported claim about visual quality, frame rate, or exact appearance is made.",
+        "Gun spread changes are established mathematically from Send methods, but accuracy balance across weapons and multiplayer behavior were not measured.",
+        "Twitch removal is verified at the application call sites, not merely from removed DLL hashes. This describes the historical build and does not claim anything about present-day Twitch service compatibility.",
+        "Recipe/Receipe renaming and large generated/decompiler changes are not counted as separate features. Native binaries and every shared-library implementation change were not exhaustively reviewed."
+      ]
+    },
+    {
+      "manifest_id": "8554863209670347105",
+      "previous_manifest_id": "6639136363308994650",
+      "previous_version": "1.6.3.8b2",
+      "version": "1.6.3.8b3",
+      "changes": [
+        "Opening menus, chat, or the block picker now clears held gameplay controls when the HUD loses focus, including movement and item actions."
+      ],
+      "evidence": [
+        "analysis/diffs/8554863209670347105-from-6639136363308994650/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/8554863209670347105-from-6639136363308994650/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZControllerMapping.cs.diff",
+        "analysis/diffs/8554863209670347105-from-6639136363308994650/source/DNA.Common.dll/DNA.Input/FPSControllerMapping.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Native Steam binary changes were not behaviorally verified."
+      ]
+    },
+    {
+      "manifest_id": "6639136363308994650",
+      "previous_manifest_id": "7755386761418582012",
+      "previous_version": "1.6.3.8b1",
+      "version": "1.6.3.8b2",
+      "changes": [
+        "When a remote player leaves without a final inventory save, the host now saves that inventory instead of deleting it.",
+        "Quitting now waits 60 update ticks instead of 2 and ignores repeated menu actions while exit is underway.",
+        "The controls screen initializes missing bindings before displaying them. Controls labels, player-loading text, and storage-cancel prompts now use localized resources.",
+        "Removed the numeric-keypad shortcuts for quickbar slots; top-row 1 through 8 still select them."
+      ],
+      "evidence": [
+        "analysis/diffs/6639136363308994650-from-7755386761418582012/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff",
+        "analysis/diffs/6639136363308994650-from-7755386761418582012/source/CastleMinerZ.exe/DNA.CastleMinerZ/GameScreen.cs.diff",
+        "analysis/diffs/6639136363308994650-from-7755386761418582012/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ControllerScreen.cs.diff",
+        "analysis/diffs/6639136363308994650-from-7755386761418582012/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/6639136363308994650-from-7755386761418582012/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled graphics assets changed; additional visual behavior was not established from managed source.",
+        "Native Steam binary changes were not behaviorally verified."
+      ]
+    },
+    {
+      "manifest_id": "7755386761418582012",
+      "previous_manifest_id": "8535854681505913517",
+      "previous_version": "1.6.3.8-beta",
+      "version": "1.6.3.8b1",
+      "changes": [
+        "Expanded the rebinding screen to include reload, separate activation and aiming actions, next/previous item, and the player list.",
+        "Resetting controls now clears old bindings and initializes the complete default mapping.",
+        "Corrected mouse-wheel direction detection and added D-pad handling to mapped controller input.",
+        "Default controller bindings now use D-pad Down to drop a quickbar item and swap the shoulder-button assignments for cycling items."
+      ],
+      "evidence": [
+        "analysis/diffs/7755386761418582012-from-8535854681505913517/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ControllerScreen.cs.diff",
+        "analysis/diffs/7755386761418582012-from-8535854681505913517/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZControllerMapping.cs.diff",
+        "analysis/diffs/7755386761418582012-from-8535854681505913517/source/DNA.Common.dll/DNA.Input/FPSControllerMapping.cs.diff",
+        "analysis/diffs/7755386761418582012-from-8535854681505913517/source/DNA.Common.dll/DNA.Input/MouseInput.cs.diff",
+        "analysis/diffs/7755386761418582012-from-8535854681505913517/source/DNA.Common.dll/DNA.Input/InputBinding.cs.diff",
+        "analysis/diffs/7755386761418582012-from-8535854681505913517/source/DNA.Common.dll/DNA.Input/GameController.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Native Steam binary changes were not behaviorally verified."
+      ]
+    },
+    {
+      "manifest_id": "8535854681505913517",
+      "previous_manifest_id": "5821953785179497580",
+      "previous_version": "1.6.3.7",
+      "version": "1.6.3.8-beta",
+      "changes": [
+        "Added configurable keyboard and mouse bindings with a Reset To Default control; bindings are saved with player settings. Quickbar keys 1 through 8 remain reserved.",
+        "Replaced confirmation and text-entry dialogs with PC controls, including clickable buttons and text-field selection for world names, server passwords, and locator names.",
+        "Raised the online session limit from 8 to 16 players.",
+        "Updated navigation and Back buttons across player selection, world selection, settings, achievements, and release notes.",
+        "Removed the Facebook achievement-sharing and hosting-address options from the settings menu.",
+        "Block placement now uses the mapped Use action rather than also responding to the left-trigger action."
+      ],
+      "evidence": [
+        "analysis/diffs/8535854681505913517-from-5821953785179497580/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ControllerScreen.cs.diff",
+        "analysis/diffs/8535854681505913517-from-5821953785179497580/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZPlayerStats.cs.diff",
+        "analysis/diffs/8535854681505913517-from-5821953785179497580/source/DNA.Common.dll/DNA.Input/InputBinding.cs.diff",
+        "analysis/diffs/8535854681505913517-from-5821953785179497580/source/DNA.Common.dll/DNA.Drawing.UI/PCDialogScreen.cs.diff",
+        "analysis/diffs/8535854681505913517-from-5821953785179497580/source/DNA.Common.dll/DNA.Drawing.UI/PCKeyboardInputScreen.cs.diff",
+        "analysis/diffs/8535854681505913517-from-5821953785179497580/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff",
+        "analysis/diffs/8535854681505913517-from-5821953785179497580/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/SelectPlayerScreen.cs.diff",
+        "analysis/diffs/8535854681505913517-from-5821953785179497580/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/SettingsMenu.cs.diff",
+        "analysis/diffs/8535854681505913517-from-5821953785179497580/source/CastleMinerZ.exe/DNA.CastleMinerZ.Inventory/BlockInventoryItem.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled graphics assets changed; additional visual behavior was not established from managed source.",
+        "Native Steam binary changes were not behaviorally verified."
+      ]
+    },
+    {
+      "manifest_id": "5821953785179497580",
+      "previous_manifest_id": "5080763129538732939",
+      "previous_version": "1.6.3.7b2-beta",
+      "version": "1.6.3.7",
+      "changes": [
+        "Multiplayer player IDs now skip IDs already in use and reserve zero when the ID counter wraps.",
+        "Joining requests from an already connected Steam account are rejected as duplicates.",
+        "Steam host-start and join-completion callbacks now run on the main thread."
+      ],
+      "evidence": [
+        "analysis/diffs/5821953785179497580-from-5080763129538732939/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net.Steam/SteamNetworkSessionProvider.cs.diff",
+        "analysis/diffs/5821953785179497580-from-5080763129538732939/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net.Steam/SteamNetworkSessionStaticProvider.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": []
+    },
+    {
+      "manifest_id": "5080763129538732939",
+      "previous_manifest_id": "8294156199319375829",
+      "previous_version": "1.6.3.7b1-beta",
+      "version": "1.6.3.7b2-beta",
+      "changes": [
+        "Multiplayer inventory filenames now use each player's own Steam ID, falling back to their name when unavailable, instead of using the local account ID for every player.",
+        "Clients apply the inventory received from the server directly rather than conditionally substituting inventory based on a local-save check."
+      ],
+      "evidence": [
+        "analysis/diffs/5080763129538732939-from-8294156199319375829/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff",
+        "analysis/diffs/5080763129538732939-from-8294156199319375829/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZGame.cs.diff",
+        "analysis/diffs/5080763129538732939-from-8294156199319375829/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net.Steam/SteamNetworkSessionProvider.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader/content files were rebuilt; their binary differences do not establish specific visual changes."
+      ]
+    },
+    {
+      "manifest_id": "8294156199319375829",
+      "previous_manifest_id": "4947583639311998542",
+      "previous_version": "1.6.3.6",
+      "version": "1.6.3.7b1-beta",
+      "changes": [
+        "Save encryption now uses the Steam account ID instead of the display name. The one-time conversion attempts to re-encrypt existing saves and skips unreadable files.",
+        "Inventory loading tries the Steam-ID filename first and falls back to the older player-name filename.",
+        "Unreadable worlds are skipped; finding three invalid worlds no longer deletes the entire save storage.",
+        "Opening chat releases held item-use and action controls. Chat is restricted to online play, and its input moves down from the top edge with a typing hint."
+      ],
+      "evidence": [
+        "analysis/diffs/8294156199319375829-from-4947583639311998542/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff",
+        "analysis/diffs/8294156199319375829-from-4947583639311998542/source/DNA.Common.dll/DNA.IO.Storage/SaveDevice.cs.diff",
+        "analysis/diffs/8294156199319375829-from-4947583639311998542/source/CastleMinerZ.exe/DNA.CastleMinerZ/Player.cs.diff",
+        "analysis/diffs/8294156199319375829-from-4947583639311998542/source/CastleMinerZ.exe/DNA.CastleMinerZ/WorldInfo.cs.diff",
+        "analysis/diffs/8294156199319375829-from-4947583639311998542/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZControllerMapping.cs.diff",
+        "analysis/diffs/8294156199319375829-from-4947583639311998542/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/8294156199319375829-from-4947583639311998542/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/PlainChatInputScreen.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader/content files were rebuilt; their binary differences do not establish specific visual changes.",
+        "Native Steam implementation and runtime behavior were not executed; notes describe the readable wrapper changes only."
+      ]
+    },
+    {
+      "manifest_id": "4947583639311998542",
+      "previous_manifest_id": "4082682560509626656",
+      "previous_version": "1.6.3.5",
+      "version": "1.6.3.6",
+      "changes": [
+        "Added text chat: press T to enter a message, Enter to send it, or Escape to cancel.",
+        "The online-game browser gains a Search Again button, defaults to sorting by friend count, correctly reapplies friend-count sorting after population, and uses Steam discovery proximity as a tie-breaker.",
+        "The server browser hides missing or unknown host names. Scrolling lists reset when opened and clamp their scrollbar to the valid range.",
+        "Joining a server retries up to four times at 15-second intervals before reporting that the server or Steam is not responding.",
+        "Steam lobby failures now carry specific reasons such as a full or missing game, permissions, bans, blocked players, and Steam I/O errors. A successful join resolves the current lobby owner before sending the connection request."
+      ],
+      "evidence": [
+        "analysis/diffs/4947583639311998542-from-4082682560509626656/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/InGameHUD.cs.diff",
+        "analysis/diffs/4947583639311998542-from-4082682560509626656/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/PlainChatInputScreen.cs.diff",
+        "analysis/diffs/4947583639311998542-from-4082682560509626656/source/CastleMinerZ.exe/DNA.CastleMinerZ.UI/ChooseOnlineGameScreen.cs.diff",
+        "analysis/diffs/4947583639311998542-from-4082682560509626656/source/DNA.Common.dll/DNA.Drawing.UI/ScrollingListScreen.cs.diff",
+        "analysis/diffs/4947583639311998542-from-4082682560509626656/source/CastleMinerZ.exe/DNA.CastleMinerZ.Net.Steam/SteamNetworkSessionStaticProvider.cs.diff",
+        "analysis/diffs/4947583639311998542-from-4082682560509626656/source/DNA.Steam.dll/DNA.Distribution.Steam/SteamWorks.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader/content files were rebuilt; their binary differences do not establish specific visual changes.",
+        "Native Steam implementation and runtime behavior were not executed; notes describe the readable wrapper changes only."
+      ]
+    },
+    {
+      "manifest_id": "4082682560509626656",
+      "previous_manifest_id": "8427725811766773156",
+      "previous_version": "1.6.3.4",
+      "version": "1.6.3.5",
+      "changes": [
+        "Network packet processing skips a missing local player instead of dereferencing it.",
+        "Leaving or resetting a Steam lobby clears the pending join request. Join callbacks also require a valid host before sending connection approval."
+      ],
+      "evidence": [
+        "analysis/diffs/4082682560509626656-from-8427725811766773156/source/DNA.Common.dll/DNA/DNAGame.cs.diff",
+        "analysis/diffs/4082682560509626656-from-8427725811766773156/source/DNA.Steam.dll/DNA.Distribution.Steam/SteamWorks.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader/content files were rebuilt; their binary differences do not establish specific visual changes.",
+        "Native Steam implementation and runtime behavior were not executed; notes describe the readable wrapper changes only."
+      ]
+    },
+    {
+      "manifest_id": "8427725811766773156",
+      "previous_manifest_id": "1914542114447777430",
+      "previous_version": "1.6.3.3",
+      "version": "1.6.3.4",
+      "changes": [
+        "Save folders now use the Steam account ID rather than the display name, with an attempt to move the existing name-based folder to the new location.",
+        "Added the +reach launch option to force the Reach graphics profile instead of selecting HiDef.",
+        "Command-line handling now displays usage and error descriptions for invalid arguments and rejects a zero lobby ID.",
+        "Steam lobby-join callbacks check that a pending join packet exists before using it."
+      ],
+      "evidence": [
+        "analysis/diffs/8427725811766773156-from-1914542114447777430/source/CastleMinerZ.exe/DNA.CastleMinerZ/FrontEndScreen.cs.diff",
+        "analysis/diffs/8427725811766773156-from-1914542114447777430/source/CastleMinerZ.exe/DNA.CastleMinerZ/CastleMinerZArgs.cs.diff",
+        "analysis/diffs/8427725811766773156-from-1914542114447777430/source/CastleMinerZ.exe/DNA.CastleMinerZ/Program.cs.diff",
+        "analysis/diffs/8427725811766773156-from-1914542114447777430/source/CastleMinerZ.exe/DNA.CastleMinerZ.GraphicsProfileSupport/GraphicsProfileManager.cs.diff",
+        "analysis/diffs/8427725811766773156-from-1914542114447777430/source/DNA.Common.dll/DNA.Text/BaseArgs.cs.diff",
+        "analysis/diffs/8427725811766773156-from-1914542114447777430/source/DNA.Steam.dll/DNA.Distribution.Steam/SteamWorks.cs.diff"
+      ],
+      "assessment": "source-reviewed",
+      "limitations": [
+        "Compiled shader/content files were rebuilt; their binary differences do not establish specific visual changes.",
+        "Native Steam implementation and runtime behavior were not executed; notes describe the readable wrapper changes only."
+      ]
+    },
+    {
+      "manifest_id": "1914542114447777430",
+      "previous_manifest_id": null,
+      "previous_version": null,
+      "version": "1.6.3.3",
+      "changes": [
+        "Earliest verified build in this catalog, retained as the baseline for later source comparisons."
+      ],
+      "evidence": [
+        "analysis/inventories/1914542114447777430.json"
+      ],
+      "assessment": "baseline",
+      "limitations": [
+        "No earlier catalog build is available, so changes introduced by this version cannot be established through a predecessor source comparison."
+      ]
+    }
+  ]
+}
