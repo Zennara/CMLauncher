@@ -21,7 +21,8 @@ internal static class Program
     }
 }
 
-internal sealed class UserError(string message) : Exception(message);
+internal class UserError(string message) : Exception(message);
+internal sealed class AuthExpiredError() : UserError("Saved Steam sign-in expired. Sign in again.");
 
 internal static class Wire
 {
@@ -74,7 +75,7 @@ internal sealed class Host : IAsyncDisposable
                 switch (command)
                 {
                     case "hello":
-                        Wire.Send(new { id, type = "hello", protocol = 1, version = "1.0.0", operations = new[] { "login", "download", "auth_response", "cancel", "quit" } });
+                        Wire.Send(new { id, type = "hello", protocol = 2, version = "1.1.0", operations = new[] { "login", "login_refresh", "download", "auth_response", "cancel", "quit" } });
                         break;
                     case "auth_response":
                         var challenge = Wire.Text(request, "challenge_id", 128);
@@ -90,6 +91,7 @@ internal sealed class Host : IAsyncDisposable
                     case "quit":
                         return;
                     case "login":
+                    case "login_refresh":
                     case "download":
                         if (operation is { IsCompleted: false }) throw new UserError("Another Steam operation is active.");
                         operationCancellation?.Dispose();
@@ -112,21 +114,32 @@ internal sealed class Host : IAsyncDisposable
         var completed = false;
         try
         {
-            if (command == "login")
+            if (command is "login" or "login_refresh")
             {
                 var username = Wire.Text(request, "username", 256);
-                var password = Wire.Text(request, "password", 1024);
-                if (string.IsNullOrWhiteSpace(username) || password.Length == 0)
+                var restoring = command == "login_refresh";
+                var password = restoring ? "" : Wire.Text(request, "password", 1024);
+                var refreshToken = restoring ? Wire.Text(request, "refresh_token", 16384) : "";
+                if (restoring) AuthValidation.ValidateRefresh(username, refreshToken);
+                else if (string.IsNullOrWhiteSpace(username) || password.Length == 0)
                     throw new UserError("Enter a Steam account name and password.");
                 if (steam != null) await steam.DisposeAsync();
                 steam = new SteamSession(message =>
                 {
                     operationCancellation?.Cancel();
                     Wire.Send(new { id = "", type = "session", authenticated = false, message });
-                });
+                }, profile => Wire.Send(new { id = "", type = "profile", steam_id = profile.SteamId, persona_name = profile.PersonaName, avatar_hash = profile.AvatarHash }));
                 Wire.Send(new { id, type = "status", message = "Connecting to Steam." });
-                await steam.Login(username, password, new Authenticator(this, id, token), token);
-                steam.AnnounceLogin(() => Wire.Send(new { id, type = "complete", operation = "login", username }));
+                if (restoring) await steam.LoginRefresh(username, refreshToken, token);
+                else await steam.Login(username, password, new Authenticator(this, id, token), token);
+                steam.AnnounceLogin(() =>
+                {
+                    var profile = steam.Profile;
+                    // Refresh tokens are secret protocol payloads, never diagnostics.
+                    Wire.Send(new { id, type = "complete", operation = "login", username = steam.AccountName,
+                        refresh_token = steam.RefreshToken, steam_id = profile.SteamId,
+                        persona_name = profile.PersonaName, avatar_hash = profile.AvatarHash });
+                });
             }
             else
             {
@@ -139,6 +152,7 @@ internal sealed class Host : IAsyncDisposable
             completed = true;
         }
         catch (OperationCanceledException) { Wire.Send(new { id, type = "error", message = "Operation canceled." }); }
+        catch (AuthExpiredError error) { Wire.Send(new { id, type = "error", code = "auth_expired", message = error.Message }); }
         catch (UserError error) { Wire.Send(new { id, type = "error", message = error.Message }); }
         catch (Exception error)
         {
@@ -149,7 +163,7 @@ internal sealed class Host : IAsyncDisposable
         {
             foreach (var challenge in challenges)
                 if (challenges.TryRemove(challenge.Key, out var pending)) pending.TrySetCanceled();
-            if (command == "login" && !completed && steam != null)
+            if ((command is "login" or "login_refresh") && !completed && steam != null)
             {
                 await steam.DisposeAsync();
                 steam = null;

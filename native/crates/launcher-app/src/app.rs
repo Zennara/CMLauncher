@@ -1,4 +1,5 @@
 mod assets;
+mod auth;
 mod shell;
 use crate::{
     controller::{navigation_event, Action, Controller},
@@ -60,7 +61,23 @@ impl Field {
         }
     }
 }
+enum VaultCommand {
+    Load(u64),
+    Save(u64, crate::account::SavedSession),
+    Forget(u64),
+}
+enum VaultResult {
+    Loaded(Result<Option<crate::account::SavedSession>, String>),
+    Saved(Result<(), String>),
+    Forgotten(Result<(), String>),
+}
+enum LoginSecret {
+    Password(String),
+    Refresh(String),
+}
 enum Job {
+    Vault(u64, VaultResult),
+    Avatar(u64, String, Result<egui::ColorImage, String>),
     Done(Result<String, String>),
     Catalog(Game, Result<Vec<CatalogEntry>, String>, Option<String>),
     Scan(Vec<SteamInstall>),
@@ -103,7 +120,18 @@ pub struct Launcher {
     helper: Option<Helper>,
     helper_ready: bool,
     signed_in: bool,
-    login_pending: Option<(String, String)>,
+    offline_mode: bool,
+    restoring: bool,
+    vault_pending: usize,
+    account_epoch: u64,
+    vault_tx: Sender<VaultCommand>,
+    account_io_enabled: bool,
+    persistence_notice: String,
+    steam_id: String,
+    persona_name: String,
+    avatar_hash: String,
+    avatar: Option<egui::TextureHandle>,
+    login_pending: Option<(String, LoginSecret)>,
     operation: String,
     challenge: Option<Challenge>,
     pending_download: Option<PendingDownload>,
@@ -130,7 +158,6 @@ pub struct Launcher {
     block_icons: Vec<(String, egui::TextureHandle)>,
     selected_icon: String,
     steam_selected: bool,
-    resume_install: bool,
     patch_notes_base: Page,
     editing: Option<Installation>,
     archived: Vec<ArchivedInstallation>,
@@ -179,6 +206,12 @@ impl Launcher {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
         }
         let (tx, rx) = mpsc::channel();
+        let (vault_tx, vault_rx) = mpsc::channel();
+        let account_io_enabled = !cfg!(test) && options.smoke_output.is_none();
+        if account_io_enabled {
+            let tx = tx.clone();
+            std::thread::spawn(move || auth::run_vault(vault_rx, tx));
+        }
         let logos = assets::textures(ctx, "logo", assets::LOGOS);
         let backdrops = assets::textures(ctx, "backdrop", assets::BACKDROPS);
         let wordarts = assets::textures(ctx, "wordart", assets::WORDARTS);
@@ -217,6 +250,17 @@ impl Launcher {
             helper: None,
             helper_ready: false,
             signed_in: false,
+            offline_mode: false,
+            restoring: account_io_enabled,
+            vault_pending: 0,
+            account_epoch: 0,
+            vault_tx,
+            account_io_enabled,
+            persistence_notice: String::new(),
+            steam_id: String::new(),
+            persona_name: String::new(),
+            avatar_hash: String::new(),
+            avatar: None,
             login_pending: None,
             operation: String::new(),
             challenge: None,
@@ -244,12 +288,14 @@ impl Launcher {
             block_icons,
             selected_icon: "Grass.png".into(),
             steam_selected: false,
-            resume_install: false,
             patch_notes_base: Page::Play,
             editing: None,
             archived: vec![],
             archive_confirmation: None,
         };
+        if account_io_enabled {
+            let _ = app.vault_tx.send(VaultCommand::Load(0));
+        }
         app.load_setting_fields();
         app.refresh();
         let tx = app.tx.clone();
@@ -260,7 +306,7 @@ impl Launcher {
     }
 
     fn available(&self) -> bool {
-        !self.busy && self.operation.is_empty()
+        !self.busy && self.operation.is_empty() && !self.restoring
     }
     fn refresh(&mut self) {
         match self.store.list_installations(self.game) {
@@ -289,7 +335,6 @@ impl Launcher {
     fn select_game(&mut self, game: Game) {
         self.game = game;
         self.steam_selected = false;
-        self.resume_install = false;
         self.page = Page::Play;
         self.editing = None;
         self.selected_install = 0;
@@ -312,9 +357,21 @@ impl Launcher {
             let _ = tx.send(Job::Done(result));
         });
     }
-    fn poll_jobs(&mut self) {
+    fn poll_jobs(&mut self, ctx: &egui::Context) {
         while let Ok(job) = self.rx.try_recv() {
             match job {
+                Job::Vault(epoch, result) => self.vault_result(epoch, result),
+                Job::Avatar(epoch, hash, result) => {
+                    if epoch == self.account_epoch && self.signed_in && hash == self.avatar_hash {
+                        if let Ok(image) = result {
+                            self.avatar = Some(ctx.load_texture(
+                                "steam-avatar",
+                                image,
+                                egui::TextureOptions::LINEAR,
+                            ));
+                        }
+                    }
+                }
                 Job::Done(result) => {
                     self.busy = false;
                     self.game_running = false;
@@ -372,27 +429,13 @@ impl Launcher {
             self.error = Some("Enter a Steam account and password.".into());
             return;
         }
-        self.error = None;
-        self.signed_in = false;
-        self.helper_ready = false;
-        match Helper::start(&PathBuf::from(&self.helper_path)) {
-            Ok(helper) => {
-                self.helper = Some(helper);
-                self.login_pending = Some((
-                    self.username.trim().into(),
-                    std::mem::take(&mut self.password),
-                ));
-                self.operation = "Signing in to Steam".into();
-                self.last_operation = Instant::now();
-                let id = self.request_id("hello");
-                self.active_request = id.clone();
-                self.send(json!({"id":id,"command":"hello"}));
-            }
-            Err(e) => self.error = Some(format!("{e:#}")),
-        }
+        let username = self.username.trim().to_owned();
+        let password = std::mem::take(&mut self.password);
+        self.begin_login(username, LoginSecret::Password(password));
     }
     fn cancel(&mut self) {
-        if self.login_pending.is_some() {
+        if self.login_pending.is_some() || (!self.signed_in && self.pending_download.is_none()) {
+            self.account_epoch += 1;
             self.login_pending = None;
             self.helper = None;
             self.helper_ready = false;
@@ -426,6 +469,12 @@ impl Launcher {
                     break;
                 }
             };
+            if event.kind == "profile" {
+                if self.signed_in && event.steam_id == self.steam_id {
+                    self.accept_profile(&event);
+                }
+                continue;
+            }
             if event.kind == "session" && event.authenticated == Some(false) {
                 self.signed_in = false;
                 self.message = event.message;
@@ -439,7 +488,7 @@ impl Launcher {
             }
             match event.kind.as_str() {
                 "hello" => {
-                    if event.protocol != Some(1) {
+                    if event.protocol != Some(2) {
                         self.error = Some("Steam helper protocol is incompatible.".into());
                         self.helper = None;
                         self.operation.clear();
@@ -447,10 +496,18 @@ impl Launcher {
                         break;
                     }
                     self.helper_ready = true;
-                    if let Some((username, password)) = self.login_pending.take() {
+                    if let Some((username, secret)) = self.login_pending.take() {
                         let id = self.request_id("login");
                         self.active_request = id.clone();
-                        self.send(json!({"id":id,"command":"login","username":username,"password":password}));
+                        let request = match secret {
+                            LoginSecret::Password(password) => {
+                                json!({"id":id,"command":"login","username":username,"password":password})
+                            }
+                            LoginSecret::Refresh(refresh_token) => {
+                                json!({"id":id,"command":"login_refresh","username":username,"refresh_token":refresh_token})
+                            }
+                        };
+                        self.send(request);
                     }
                 }
                 "status" => self.message = event.message,
@@ -468,6 +525,9 @@ impl Launcher {
                     self.message = event.message;
                 }
                 "error" => {
+                    if event.code == "auth_expired" && self.account_io_enabled {
+                        self.queue_vault_write(VaultCommand::Forget(self.account_epoch));
+                    }
                     self.error = Some(event.message);
                     self.operation.clear();
                     self.challenge = None;
@@ -475,12 +535,7 @@ impl Launcher {
                     self.login_pending = None;
                 }
                 "complete" if event.operation == "login" => {
-                    self.signed_in = true;
-                    self.operation.clear();
-                    self.challenge = None;
-                    self.guard.clear();
-                    self.message = "Signed in. Choose a version to install.".into();
-                    self.resume_installation();
+                    self.complete_login(event);
                 }
                 "complete" if event.operation == "download" => {
                     self.operation.clear();
@@ -511,12 +566,6 @@ impl Launcher {
             self.error = Some("Steam helper did not respond. Check its path in Settings.".into());
         }
     }
-    fn resume_installation(&mut self) {
-        if self.resume_install && self.page == Page::Steam {
-            self.page = Page::Install;
-        }
-        self.resume_install = false;
-    }
     fn install_selected(&mut self) {
         let Some(version) = self.catalog.get(self.selected_version).cloned() else {
             return;
@@ -542,9 +591,7 @@ impl Launcher {
             return;
         }
         if !self.signed_in {
-            self.resume_install = true;
-            self.page = Page::Steam;
-            self.message = "Sign in to download this version. Your selection is kept.".into();
+            self.error=Some("Sign in to Steam to download this version. Cached versions remain available offline.".into());
             return;
         }
         match self.store.prepare_download(self.game, &version.manifest_id) {
@@ -960,6 +1007,11 @@ impl Launcher {
                     self.page = Page::Library;
                 }
             });
+            if !self.signed_in {
+                ui.small(
+                    "Offline: only cached versions can be installed. Sign in for Steam downloads.",
+                );
+            }
             ui.horizontal(|ui| {
                 if ui.small_button("Refresh versions").clicked() {
                     self.busy = true;
@@ -976,7 +1028,8 @@ impl Launcher {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add(
+                        .add_enabled(
+                            self.can_install_selected(),
                             egui::Button::new(RichText::new("Install").color(Color32::WHITE))
                                 .fill(Color32::from_rgb(183, 28, 28)),
                         )
@@ -995,57 +1048,7 @@ impl Launcher {
         });
     }
     fn steam_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Steam account");
-        if self.resume_install && ui.button("Back to installation").clicked() {
-            self.resume_installation();
-        }
-        ui.label("Steam checks your game ownership before downloading historical builds.");
-        if self.signed_in {
-            ui.colored_label(
-                Color32::from_rgb(117, 215, 175),
-                "Signed in for this launcher session",
-            );
-        }
-        ui.add_enabled_ui(self.available(), |ui| {
-            self.text_field(ui, Field::Username, false);
-            self.text_field(ui, Field::Password, true);
-            if ui
-                .button(if self.signed_in {
-                    "Sign in with another account"
-                } else {
-                    "Sign in"
-                })
-                .clicked()
-            {
-                self.login();
-            }
-            if self.signed_in && ui.button("Sign out").clicked() {
-                self.helper = None;
-                self.signed_in = false;
-                self.helper_ready = false;
-                self.password.clear();
-                self.message = "Signed out.".into();
-            }
-        });
-        ui.small("Your password is not saved. Closing the launcher ends this Steam session.");
-        if let Some(challenge) = &self.challenge {
-            let id = challenge.id.clone();
-            let approval = challenge.method == "approval";
-            ui.add_space(12.);
-            ui.heading("Steam Guard");
-            ui.label(&challenge.message);
-            if approval {
-                ui.label("Approve the sign-in in your Steam mobile app.");
-            } else {
-                self.text_field(ui, Field::Guard, false);
-                if ui.button("Submit code").clicked() {
-                    let request_id = self.request_id("guard");
-                    let value = std::mem::take(&mut self.guard);
-                    self.send(json!({"id":request_id,"command":"auth_response","challenge_id":id,"value":value}));
-                    self.challenge = None;
-                }
-            }
-        }
+        self.account_form(ui);
     }
     fn settings_page(&mut self, ui: &mut egui::Ui) {
         ui.heading("Launcher Settings");
@@ -1158,29 +1161,33 @@ impl Launcher {
             self.smoke_index += 1;
             self.smoke_waiting = false;
             self.frames = 0;
+            if self.smoke_index == 1 {
+                self.proceed_offline();
+            }
             self.page = match self.smoke_index {
-                1 => Page::Library,
-                2 => Page::Install,
-                3 => Page::Steam,
-                4 => Page::Settings,
-                5 => Page::Changelog,
-                6 => Page::Resurrection,
-                7 => {
+                1 => Page::Play,
+                2 => Page::Library,
+                3 => Page::Install,
+                4 => Page::Steam,
+                5 => Page::Settings,
+                6 => Page::Changelog,
+                7 => Page::Resurrection,
+                8 => {
                     self.select_game(Game::Cmw);
                     Page::Play
                 }
                 _ => Page::Settings,
             };
-            if self.smoke_index == 8 {
+            if self.smoke_index == 9 {
                 self.keyboard.open = true;
             }
-            if self.smoke_index >= 9 {
+            if self.smoke_index >= 10 {
                 let _ = std::fs::write(output.join("report.json"), json!({"screenshots":self.smoke_index,"installations":self.installations.len(),"error":self.error,"scope":"render-only; no login, game launch or library mutation"}).to_string());
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         self.frames += 1;
-        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 9 {
+        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 10 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
             self.smoke_waiting = true;
         }
@@ -1200,6 +1207,9 @@ impl Launcher {
                 match action {
                     Action::Keyboard => self.keyboard.open = true,
                     Action::Previous | Action::Next => {
+                        if !self.signed_in && !self.offline_mode {
+                            continue;
+                        }
                         self.select_game(if self.game == Game::Cmz {
                             Game::Cmw
                         } else {
@@ -1208,7 +1218,6 @@ impl Launcher {
                     }
                     Action::Back => {
                         self.page = Page::Play;
-                        self.resume_install = false;
                         self.editing = None;
                         self.archive_confirmation = None;
                         self.close_confirmation = false;
@@ -1270,34 +1279,107 @@ mod tests {
         assert_eq!(app.name, "1");
     }
     #[test]
-    fn sign_in_detour_keeps_installation_selection() {
+    fn startup_requires_sign_in_or_explicit_offline_choice() {
         let mut app = app();
-        app.name = "My modded game".into();
-        app.selected_icon = "Lantern.png".into();
-        app.selected_version = 1.min(app.catalog.len().saturating_sub(1));
-        let version = app.selected_version;
+        assert!(!app.signed_in && !app.offline_mode);
+        let mut input = egui::RawInput {
+            focused: true,
+            ..Default::default()
+        };
+        app.controller_input(&mut input, vec![Action::Next, Action::Back]);
+        assert!(!app.signed_in && !app.offline_mode);
+        assert_eq!(app.game, Game::Cmz);
+        app.proceed_offline();
+        assert!(app.offline_mode && !app.signed_in);
+        assert!(!app.can_install_selected());
+        app.name = "Offline test".into();
         app.install_selected();
-        assert!(app.page == Page::Steam && app.resume_install);
-        app.resume_installation();
-        assert!(app.page == Page::Install && !app.resume_install);
-        assert_eq!(app.name, "My modded game");
-        assert_eq!(app.selected_version, version);
-        assert_eq!(app.selected_icon, "Lantern.png");
+        assert!(app.error.as_deref().unwrap().contains("Sign in to Steam"));
+        assert!(app.helper.is_none() && app.pending_download.is_none());
+        let manifest = app.catalog[app.selected_version].manifest_id.clone();
+        app.cached.push(manifest);
+        assert!(app.can_install_selected());
     }
     #[test]
-    fn changing_game_abandons_sign_in_return() {
+    fn offline_choice_ignores_a_late_saved_login() {
         let mut app = app();
-        app.name = "CMZ installation".into();
-        app.install_selected();
-        app.select_game(Game::Cmw);
-        app.resume_installation();
-        assert!(app.page == Page::Play && !app.resume_install);
-        assert_eq!(app.game, Game::Cmw);
+        let epoch = app.account_epoch;
+        app.proceed_offline();
+        app.vault_result(
+            epoch,
+            VaultResult::Loaded(Ok(Some(crate::account::SavedSession {
+                username: "test".into(),
+                refresh_token: "test-only".into(),
+            }))),
+        );
+        assert!(app.offline_mode && app.helper.is_none() && !app.restoring);
+    }
+    #[test]
+    fn successful_login_opens_library_and_sign_out_locks_it_again() {
+        let mut app = app();
+        let event=serde_json::from_str(r#"{"type":"complete","operation":"login","username":"test-account","steam_id":"76561198000000000","persona_name":"Test player","refresh_token":"test-only"}"#).unwrap();
+        app.complete_login(event);
+        assert!(app.signed_in && !app.offline_mode && app.page == Page::Play);
+        assert_eq!(app.persona_name, "Test player");
+        assert!(app.can_install_selected());
+        app.sign_out();
+        assert!(!app.signed_in && !app.offline_mode && app.avatar.is_none());
+        assert!(app.steam_id.is_empty() && app.password.is_empty());
+    }
+    #[test]
+    fn sign_out_orders_deletion_after_save_and_waits_for_both() {
+        let mut app = app();
+        let (tx, rx) = mpsc::channel();
+        app.vault_tx = tx;
+        app.account_io_enabled = true;
+        app.queue_vault_write(VaultCommand::Save(
+            0,
+            crate::account::SavedSession {
+                username: "test".into(),
+                refresh_token: "test-only".into(),
+            },
+        ));
+        app.sign_out();
+        assert_eq!(app.vault_pending, 2);
+        assert!(matches!(rx.try_recv().unwrap(), VaultCommand::Save(0, _)));
+        assert!(matches!(rx.try_recv().unwrap(), VaultCommand::Forget(1)));
+        app.vault_result(0, VaultResult::Saved(Ok(())));
+        assert_eq!(app.vault_pending, 1);
+        app.vault_result(1, VaultResult::Forgotten(Ok(())));
+        assert_eq!(app.vault_pending, 0);
+    }
+    #[test]
+    fn offline_choice_does_not_strand_an_outstanding_save() {
+        let mut app = app();
+        app.vault_pending = 1;
+        app.proceed_offline();
+        app.vault_result(0, VaultResult::Saved(Ok(())));
+        assert_eq!(app.vault_pending, 0);
+        assert!(app.offline_mode && app.persistence_notice.is_empty());
+    }
+    #[test]
+    fn forgotten_login_failure_is_visible_after_leaving_the_account_page() {
+        let mut app = app();
+        app.vault_pending = 1;
+        app.proceed_offline();
+        app.vault_result(
+            0,
+            VaultResult::Forgotten(Err("test storage failure".into())),
+        );
+        assert_eq!(app.vault_pending, 0);
+        assert!(app
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("previous saved login"));
     }
     #[test]
     fn cancel_before_handshake_discards_pending_credentials_and_request() {
         let mut app = app();
-        app.login_pending = Some(("test-account".into(), "not-a-real-password".into()));
+        app.login_pending = Some((
+            "test-account".into(),
+            LoginSecret::Password("not-a-real-password".into()),
+        ));
         app.active_request = "hello-1".into();
         app.operation = "Signing in".into();
         app.cancel();
@@ -1316,18 +1398,18 @@ impl eframe::App for Launcher {
         self.controller_input(input, actions);
     }
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll_jobs();
+        self.poll_jobs(ctx);
         self.poll_helper();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.keyboard.open = false;
             self.page = Page::Play;
-            self.resume_install = false;
             self.editing = None;
         }
         if self.request_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if ctx.input(|i| i.viewport().close_requested()) && !self.available() && !self.game_running
+        if ctx.input(|i| i.viewport().close_requested())
+            && (self.vault_pending > 0 || (!self.available() && !self.game_running))
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_confirmation = true;
@@ -1374,11 +1456,15 @@ impl eframe::App for Launcher {
         if let Some(edit) = self.keyboard.show(ctx, self.field.label(), &preview) {
             self.edit(edit);
         }
-        self.shell(ctx);
-        self.edit_dialog(ctx);
+        if self.signed_in || self.offline_mode {
+            self.shell(ctx);
+            self.edit_dialog(ctx);
+        } else {
+            self.sign_in_screen(ctx);
+        }
         if self.close_confirmation {
             egui::Window::new("An operation is running").collapsible(false).resizable(false).show(ctx, |ui| {
-                ui.label("Wait for file operations to finish. Steam downloads can be canceled using the Cancel button.");
+                ui.label("Wait for file operations and saved-login updates to finish. Steam downloads can be canceled using the Cancel button.");
                 if ui.button("Keep launcher open").clicked() { self.close_confirmation = false; }
             });
         }

@@ -10,7 +10,7 @@ use std::{
     thread,
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct Event {
     #[serde(default)]
     pub id: String,
@@ -30,6 +30,18 @@ pub struct Event {
     pub completed: u64,
     #[serde(default)]
     pub total: u64,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub refresh_token: String,
+    #[serde(default)]
+    pub steam_id: String,
+    #[serde(default)]
+    pub persona_name: String,
+    #[serde(default)]
+    pub avatar_hash: String,
+    #[serde(default)]
+    pub code: String,
     #[serde(default)]
     pub authenticated: Option<bool>,
 }
@@ -165,7 +177,7 @@ mod tests {
             .unwrap();
         assert_eq!(hello.id, "hello-42");
         assert_eq!(hello.kind, "hello");
-        assert_eq!(hello.protocol, Some(1));
+        assert_eq!(hello.protocol, Some(2));
         helper.send(serde_json::json!({"id":"download-43","command":"download","app_id":253430,"depot_id":253431,"manifest_id":"4451772915347819054","destination":"unused"})).unwrap();
         let error = helper
             .events

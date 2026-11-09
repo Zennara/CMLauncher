@@ -18,6 +18,11 @@ back to `~/.local/share/.castleminer`. Use `--data-dir PATH` for another library
 No saved WPF passwords are imported. Native settings use a separate
 `native-launcher-settings.json` file.
 
+At startup, sign in to Steam or choose **Proceed offline**. A saved Steam session
+is restored automatically. Offline mode allows local games, folder imports, and
+cached versions; the Install button is disabled for versions that need a Steam
+download. Open the account header to sign in later.
+
 1. Choose CastleMiner Z or Warfare from the original game sidebar.
 2. Open **Installations > New Installation**, choose an icon, name the installation, and select a historical build.
 3. Sign in through the account header if that build is not already cached. Steam
@@ -39,8 +44,22 @@ handler's behavior. Native compatibility settings remain in Launcher Settings;
 the old self-updater is not connected to this preview.
 
 Steam credentials travel through private stdin/stdout pipes, never process
-arguments. Authentication lasts only for the launcher session. Closing the app
-ends its authenticated helper. Private beta branch passwords are not supported.
+arguments. The launcher stores its refresh token in Windows Credential Manager
+or Linux Secret Service, not in settings or plaintext files. Passwords are not
+saved. Linux/Steam Deck needs a running session D-Bus and an unlocked Secret
+Service keyring (such as GNOME Keyring or a compatible KWallet). If the keyring
+is unavailable, sign-in works for the current session and a visible warning
+explains that it could not be remembered. There is no plaintext fallback.
+
+**Sign out and forget login** deletes the saved session. The launcher waits for
+pending credential writes/deletion before closing and reports deletion failures.
+Expired tokens require a fresh sign-in. Choosing offline does not delete a saved
+login. Closing the app ends the helper connection, but retains the securely saved
+session for next time.
+
+After sign-in, the account header uses the user's Steam persona name and fetched
+profile picture in a square. An empty square remains if Steam has not supplied an
+avatar or the picture cannot be downloaded. Private beta branch passwords are not supported.
 Availability of historical manifests is controlled by Steam; the catalog is not
 a guarantee that every manifest remains downloadable.
 
@@ -89,9 +108,13 @@ dotnet <build-cache>/bin/SteamHelper/debug/SteamHelper.dll --self-test
 ```
 
 Set `CM_LAUNCHER_TEST_HELPER` to a built helper and run
-`cargo test --manifest-path native/Cargo.toml -p cmlauncher -- --include-ignored`
+`cargo test --manifest-path native/Cargo.toml -p cmlauncher real_helper_pipe -- --ignored`
 for the real private-pipe handshake/pre-login rejection test. It does not contact
 Steam. Core test fixtures use `CM_LAUNCHER_TEST_ROOT` when configured.
+On Windows, the ignored `windows_vault_persists_across_reopened_entries` test
+writes, reopens, and deletes a uniquely named validation credential. It never
+reads the production Steam session. Running all tests with `--include-ignored`
+also runs that isolated OS-vault check.
 
 Package Windows with `native/scripts/build.ps1 -OutputDirectory <new-folder>
 -ArtifactsDirectory <build-cache>`, or Linux with
@@ -100,7 +123,8 @@ packages only; they do not push, publish, update the old launcher, or touch save
 Ship the helper's `third-party/` folder with it.
 
 Use `cmlauncher --data-dir <isolated-fixture> --smoke-output <new-folder>` for
-nine native screenshots and a JSON report. This mode never authenticates or
+ten native screenshots and a JSON report, starting with the sign-in gate and
+then explicitly proceeding offline. This mode never accesses the credential vault, authenticates, or
 launches a game automatically. It is render validation, not end-to-end download
 or game compatibility proof.
 

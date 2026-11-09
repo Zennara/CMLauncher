@@ -26,9 +26,49 @@ internal static class SelfTest
         await CheckProtocol(failures);
         CheckManifests(root, failures);
         CheckSessionState(failures);
+        var authChecks = CheckPersistentAuth(failures);
         foreach (var failure in failures) Console.Error.WriteLine(failure);
-        Console.WriteLine(JsonSerializer.Serialize(new { type = "self_test", passed = failures.Count == 0, checks = 37 }));
+        Console.WriteLine(JsonSerializer.Serialize(new { type = "self_test", passed = failures.Count == 0, checks = 38 + authChecks }));
         return failures.Count == 0 ? 0 : 1;
+    }
+
+    private static int CheckPersistentAuth(List<string> failures)
+    {
+        var checks = 0;
+        void Check(bool condition, string failure) { checks++; if (!condition) failures.Add(failure); }
+        foreach (var invalid in new[] { "", "contains space", "contains\nnewline", new string('x', 16385) })
+        {
+            try { AuthValidation.ValidateRefresh("account", invalid); Check(false, "Accepted invalid saved token."); }
+            catch (UserError) { Check(true, ""); }
+        }
+        try { AuthValidation.ValidateRefresh("account", "header.payload.signature"); Check(true, ""); }
+        catch (UserError) { Check(false, "Rejected well-formed nonempty token."); }
+        foreach (var status in new[] { EResult.InvalidPassword, EResult.Expired, EResult.Revoked, EResult.InvalidSignature, EResult.CachedCredentialInvalid })
+            Check(AuthValidation.IsExpired(status), "Explicit token rejection was not classified as expired.");
+        foreach (var status in new[] { EResult.NoConnection, EResult.Timeout, EResult.AccessDenied, EResult.ServiceUnavailable })
+            Check(!AuthValidation.IsExpired(status), "Transient/restricted account result was classified as token expiration.");
+        var profile = new UserProfile();
+        var avatar = Enumerable.Range(1, 20).Select(i => (byte)i).ToArray();
+        Check(!profile.Update(123, 456, "other account", avatar) && profile.Snapshot.SteamId == "", "Another user's persona changed this profile.");
+        profile.Update(123, 123, "Player\nName", avatar);
+        Check(profile.Snapshot == new ProfileSnapshot("123", "PlayerName", Convert.ToHexString(avatar).ToLowerInvariant()), "Own profile/name/hash normalization failed.");
+        profile.Update(123, 123, null, null);
+        Check(profile.Snapshot.PersonaName == "PlayerName" && profile.Snapshot.AvatarHash.Length == 40, "Partial persona callback erased cached profile.");
+        profile.Update(123, 123, null, new byte[20]);
+        Check(profile.Snapshot.AvatarHash == "", "Removed avatar retained old image hash.");
+        Check(UserProfile.NormalizeAvatar(new byte[21]) == "", "Malformed avatar hash accepted.");
+        var events = 0;
+        using var state = new SessionState(_ => { });
+        state.SignedIn();
+        state.AnnounceProfile(() => events++);
+        Check(events == 0, "Profile was announced before login completion.");
+        state.AnnounceLogin(() => { });
+        state.AnnounceProfile(() => events++);
+        Check(events == 1, "Authenticated profile update was suppressed.");
+        state.Lost("test disconnect");
+        state.AnnounceProfile(() => events++);
+        Check(events == 1, "Disconnected profile update was announced.");
+        return checks;
     }
 
     private static void CheckSessionState(List<string> failures)
@@ -94,13 +134,21 @@ internal static class SelfTest
             var lines = captured.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonDocument.Parse(line)).ToArray();
             try
             {
-                if (lines.Length != 3 || lines[0].RootElement.GetProperty("type").GetString() != "hello" || lines[0].RootElement.GetProperty("protocol").GetInt32() != 1)
+                if (lines.Length != 3 || lines[0].RootElement.GetProperty("type").GetString() != "hello" || lines[0].RootElement.GetProperty("protocol").GetInt32() != 2)
                     failures.Add("Hello or pre-login error protocol failed.");
                 if (lines[1].RootElement.GetProperty("type").GetString() != "error" || lines[2].RootElement.GetProperty("type").GetString() != "error")
                     failures.Add("Invalid login/download was not rejected.");
                 if (captured.ToString().Contains("DO_NOT_ECHO")) failures.Add("Protocol echoed a password.");
             }
             finally { foreach (var line in lines) line.Dispose(); }
+            captured.GetStringBuilder().Clear();
+            Console.SetIn(new StringReader(JsonSerializer.Serialize(new { id = "refresh-invalid", command = "login_refresh", username = "account", refresh_token = "DO_NOT_ECHO invalid" }) + "\n"));
+            await host.Run();
+            using (var rejected = JsonDocument.Parse(captured.ToString()))
+            {
+                if (rejected.RootElement.GetProperty("type").GetString() != "error" || captured.ToString().Contains("DO_NOT_ECHO"))
+                    failures.Add("Malformed refresh login was not rejected without disclosing the token.");
+            }
             captured.GetStringBuilder().Clear();
             using var cancellation = new CancellationTokenSource();
             var pending = host.Ask("challenge-test", "totp", "Test challenge", cancellation.Token);

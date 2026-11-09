@@ -25,15 +25,29 @@ impl Launcher {
                         let response =
                             ui.add_sized([188., 52.], egui::Button::new("").frame(false));
                         let rect = response.rect;
-                        ui.painter().circle_filled(
+                        let avatar_rect = egui::Rect::from_center_size(
                             egui::pos2(rect.left() + 24., rect.center().y),
-                            14.,
-                            Color32::from_gray(60),
+                            egui::vec2(28., 28.),
                         );
-                        let name = if self.signed_in {
-                            self.username.as_str()
+                        if let Some(avatar) = &self.avatar {
+                            ui.painter().image(
+                                avatar.id(),
+                                avatar_rect,
+                                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                                Color32::WHITE,
+                            );
                         } else {
-                            "Not signed in"
+                            ui.painter()
+                                .rect_filled(avatar_rect, 0., Color32::from_gray(60));
+                        }
+                        let name = if self.signed_in {
+                            if self.persona_name.is_empty() {
+                                self.username.as_str()
+                            } else {
+                                self.persona_name.as_str()
+                            }
+                        } else {
+                            "Offline"
                         };
                         let name: String = name.chars().take(19).collect();
                         ui.painter().text(

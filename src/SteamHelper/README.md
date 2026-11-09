@@ -16,7 +16,7 @@ Publish `SteamHelper` for the target OS with `dotnet publish`. The native launch
 must retain this child process between login and downloads. Closing stdin or
 sending `quit` cancels active work, logs off, and closes the process.
 
-## Protocol 1
+## Protocol 2
 
 Requests and responses are UTF-8 JSON objects, one per line. Stdout contains only
 protocol messages. Every request has an `id` string and a `command`. The helper
@@ -24,10 +24,16 @@ only sends a hello response after a hello request; it does not emit a startup
 banner. A login or download occupies the process until its complete/error event.
 The stdin loop remains available for challenge responses and cancellation.
 
-- `hello`: responds `{id,type:"hello",protocol:1,...}`.
+- `hello`: responds `{id,type:"hello",protocol:2,...}`.
 - `login`: fields `username`, `password`. Passwords travel through the private
   stdin pipe, never command-line arguments. Completion contains
-  `type:"complete",operation:"login",username`.
+  `type:"complete",operation:"login",username,refresh_token,steam_id,persona_name,avatar_hash`.
+  The username is the canonical account name from Steam authentication.
+- `login_refresh`: fields `username`, `refresh_token`. Restores the launcher's
+  saved session and returns the same login completion fields. The token is a
+  secret, bounded to 16384 characters, and travels only through private pipes.
+  A confirmed token rejection carries `code:"auth_expired"`; network errors and
+  generic access restrictions do not prove token expiration.
 - `auth_response`: fields `challenge_id`, `value`. Replies to an email or TOTP
   challenge. The challenge event contains the original login request ID,
   `type:"challenge"`, `method`, `challenge_id`, and `message`. Mobile approval
@@ -46,13 +52,22 @@ An authenticated session lost while idle or downloading emits an unsolicited
 `{id:"",type:"session",authenticated:false,message:...}` event. Handle this before
 request-ID filtering, clear the signed-in UI, and require login again. Session
 loss emits once and cancels active work; intentional shutdown/relogin emits none.
+After successful login, own-account persona changes can emit
+`{id:"",type:"profile",steam_id,persona_name,avatar_hash}`. Handle these before
+request-ID filtering, but only for the currently signed-in SteamID. Avatar hashes
+are lowercase 40-character SHA-1 hex strings or empty when unavailable. No URL or
+image bytes are accepted from a login request. Fetch the corresponding Steam
+avatar in the parent; missing profile data must not block sign-in. The initial
+own-profile lookup waits at most two seconds, with later callbacks updating it.
 
 ## Authentication and download boundaries
 
-Login sessions last only for this process. There is no credential, refresh-token,
-or Steam Guard persistence. Steam controls access through the depot key and
+The helper requests persistent authentication but does not write credentials or
+tokens to disk. The parent stores the returned refresh token in the OS credential
+vault and passes it to `login_refresh` on a later run. Passwords and Steam Guard
+codes are never persisted. Steam controls access through the depot key and
 manifest request code. Private branch-password authentication is not implemented.
-Disconnected sessions must sign in again.
+Disconnected sessions require authentication again, possibly using the saved token.
 
 The destination must be new/empty or contain this helper's matching
 `.cm-launcher-download.json` ownership marker. The marker stores `protocol`,
@@ -83,6 +98,7 @@ Official source and license: <https://github.com/SteamRE/SteamKit>.
 
 Offline self-tests exercise protocol routing, malformed challenge handling,
 cancellation of pending prompts, password non-disclosure, game/depot validation,
-manifest path rules, chunk coverage, and collision rejection. They do not prove
+manifest path rules, chunk coverage, collision rejection, refresh-token validation,
+expiration classification, own-profile filtering, and profile event ordering. They do not prove
 real Steam login, Steam Guard approval, account ownership, download availability,
 or Linux execution. Those require the corresponding live integration checks.

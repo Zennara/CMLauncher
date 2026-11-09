@@ -2,6 +2,33 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Sign-in gate, saved sessions, and profile pictures, 2026-11-09
+
+Startup now requires successful Steam sign-in or an explicit offline choice.
+Offline mode blocks uncached Steam downloads while retaining local/cached use.
+Protocol 2 adds refresh-token authentication and own-account profile metadata.
+The square avatar is fetched from a fixed Steam CDN endpoint with bounded HTTPS
+downloads and image decoding. Credentials are never stored in launcher settings.
+
+Windows: 30 Rust checks passed (17 app, 13 core), including an isolated real
+Credential Manager write/reopen/read/delete using a unique validation entry.
+That check never reads or modifies the user's production Steam credential.
+Linux: 31 Rust checks passed (16 app, 15 core). Both helper builds pass 60 offline
+checks. The suites include real helper IPC, startup/offline restrictions, mock
+vault failure handling, stale-login results, FIFO save/logout deletion, and
+bounded square-avatar decoding. Source review found no remaining findings after
+the credential-write/close and stale deletion-failure races were fixed.
+
+Real Steam password/Guard login, restoration of a real Steam token, and live
+own-account avatar delivery remain unverified. Linux Secret Service persistence
+has mock coverage but has not been exercised against a real keyring provider;
+missing or locked keyrings use an explicitly reported session-only fallback.
+Physical Steam Deck/controller and game compatibility checks remain pending.
+
+Current evidence: `E:/Odin/scratch/cmlauncher/signin-20261109/tests-final.log`,
+`release.log`, `capture-final/`, `helper/VALIDATION.txt`, and `linux/`.
+The earlier sections below describe historical implementation checks.
+
 ## Original interface restoration, 2026-11-09
 
 The UI now follows `src/CMLauncher/MainWindow.xaml` and the original installation
@@ -54,7 +81,7 @@ Linux initially lacked `libxkbcommon-x11.so` and failed at `xkbcommon-dl-0.4.2/s
 - Real Steam login, Steam Guard, depot/CDN downloads, and continued historical-manifest availability. Offline tests and real helper IPC do not establish these.
 - Actual CMZ/CMW execution, XNA/.NET prerequisites, Steam integration, audio, or saves through Proton/Wine.
 - Physical Steam Deck, SteamOS, controller hardware, touchscreen, and older glibc distributions. Linux desktop rendering is verified only in the environment above.
-- Automatic migration of Windows saves into Proton/Wine prefixes, private beta passwords, persistent Steam authentication, and a native self-update channel are not implemented.
+- Automatic migration of Windows saves into Proton/Wine prefixes, private beta passwords, and a native self-update channel are not implemented. Persistent Steam authentication was added in the later sign-in change above.
 - Rust dependency declarations and available root license texts are bundled. The collector reports 20 Windows and 21 Linux dependencies without root-level license texts; complete the notice audit before public distribution.
 - Clippy was unavailable in the installed Windows toolchain and was not run.
 

@@ -1,0 +1,311 @@
+use super::*;
+use crate::account;
+
+// One queue orders save/delete operations, including logout during an in-flight save.
+pub(super) fn run_vault(rx: Receiver<VaultCommand>, tx: Sender<Job>) {
+    for command in rx {
+        let (epoch, result) = match command {
+            VaultCommand::Load(epoch) => (
+                epoch,
+                VaultResult::Loaded(account::load().map_err(|e| e.to_string())),
+            ),
+            VaultCommand::Save(epoch, session) => (
+                epoch,
+                VaultResult::Saved(account::save(&session).map_err(|e| e.to_string())),
+            ),
+            VaultCommand::Forget(epoch) => (
+                epoch,
+                VaultResult::Forgotten(account::forget().map_err(|e| e.to_string())),
+            ),
+        };
+        if tx.send(Job::Vault(epoch, result)).is_err() {
+            break;
+        }
+    }
+}
+
+impl Launcher {
+    pub(super) fn queue_vault_write(&mut self, command: VaultCommand) {
+        if self.vault_tx.send(command).is_ok() {
+            self.vault_pending += 1;
+        } else {
+            self.error = Some(
+                "The secure login storage worker stopped. Saved login was not updated.".into(),
+            );
+        }
+    }
+    pub(super) fn vault_result(&mut self, epoch: u64, result: VaultResult) {
+        if !matches!(&result, VaultResult::Loaded(_)) {
+            self.vault_pending = self.vault_pending.saturating_sub(1);
+        }
+        if epoch != self.account_epoch {
+            if let VaultResult::Forgotten(Err(error)) = result {
+                self.error = Some(format!("Could not remove the previous saved login: {error}. It may still be restored next time."));
+            }
+            return;
+        }
+        match result {
+            VaultResult::Loaded(result) => {
+                self.restoring = false;
+                match result {
+                    Ok(Some(session)) => self.begin_login(
+                        session.username,
+                        LoginSecret::Refresh(session.refresh_token),
+                    ),
+                    Ok(None) => {}
+                    Err(error) => {
+                        self.persistence_notice = format!("Saved login unavailable: {error}")
+                    }
+                }
+            }
+            VaultResult::Saved(Ok(())) => {
+                self.persistence_notice = "Login saved securely for next time.".into()
+            }
+            VaultResult::Saved(Err(error)) => {
+                self.persistence_notice =
+                    format!("Signed in for this session, but login could not be saved: {error}");
+                self.error = Some(self.persistence_notice.clone());
+            }
+            VaultResult::Forgotten(Ok(())) => {
+                self.persistence_notice = "Saved login removed.".into()
+            }
+            VaultResult::Forgotten(Err(error)) => {
+                self.persistence_notice = format!(
+                "Could not remove the saved login: {error}. It may still be restored next time."
+            );
+                self.error = Some(self.persistence_notice.clone());
+            }
+        }
+    }
+
+    pub(super) fn begin_login(&mut self, username: String, secret: LoginSecret) {
+        self.account_epoch += 1;
+        self.restoring = false;
+        self.error = None;
+        self.signed_in = false;
+        self.helper = None;
+        self.helper_ready = false;
+        self.avatar = None;
+        self.avatar_hash.clear();
+        self.steam_id.clear();
+        self.persona_name.clear();
+        self.username = username.clone();
+        self.page = Page::Steam;
+        match Helper::start(&PathBuf::from(&self.helper_path)) {
+            Ok(helper) => {
+                self.helper = Some(helper);
+                self.login_pending = Some((username, secret));
+                self.operation = "Signing in to Steam".into();
+                self.last_operation = Instant::now();
+                let id = self.request_id("hello");
+                self.active_request = id.clone();
+                self.send(json!({"id":id,"command":"hello"}));
+            }
+            Err(e) => self.error = Some(format!("{e:#}")),
+        }
+    }
+
+    pub(super) fn complete_login(&mut self, event: helper::Event) {
+        self.signed_in = true;
+        self.offline_mode = false;
+        self.restoring = false;
+        self.operation.clear();
+        self.challenge = None;
+        self.guard.clear();
+        self.password.clear();
+        self.username = event.username.clone();
+        self.steam_id = event.steam_id.clone();
+        self.accept_profile(&event);
+        self.page = Page::Play;
+        self.persistence_notice = "Saving login securely...".into();
+        if self.account_io_enabled && !event.refresh_token.is_empty() && !event.username.is_empty()
+        {
+            self.queue_vault_write(VaultCommand::Save(
+                self.account_epoch,
+                account::SavedSession {
+                    username: event.username,
+                    refresh_token: event.refresh_token,
+                },
+            ));
+        } else {
+            self.persistence_notice = "Login is available for this session only.".into();
+        }
+    }
+
+    pub(super) fn accept_profile(&mut self, event: &helper::Event) {
+        if !event.persona_name.is_empty() {
+            self.persona_name = event.persona_name.chars().take(128).collect();
+        }
+        if event.avatar_hash.is_empty() || event.avatar_hash == self.avatar_hash {
+            return;
+        }
+        self.avatar_hash = event.avatar_hash.clone();
+        self.avatar = None;
+        if !self.account_io_enabled {
+            return;
+        }
+        let hash = self.avatar_hash.clone();
+        let epoch = self.account_epoch;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = account::fetch_avatar(&hash).map_err(|e| e.to_string());
+            let _ = tx.send(Job::Avatar(epoch, hash, result));
+        });
+    }
+
+    pub(super) fn proceed_offline(&mut self) {
+        self.account_epoch += 1; // Ignore a late saved-login lookup or avatar response.
+        self.restoring = false;
+        self.signed_in = false;
+        self.offline_mode = true;
+        self.helper = None;
+        self.helper_ready = false;
+        self.login_pending = None;
+        self.active_request.clear();
+        self.operation.clear();
+        self.challenge = None;
+        self.pending_download = None;
+        self.password.clear();
+        self.guard.clear();
+        self.avatar = None;
+        self.avatar_hash.clear();
+        self.steam_id.clear();
+        self.persona_name.clear();
+        self.page = Page::Play;
+        self.error = None;
+    }
+
+    pub(super) fn sign_out(&mut self) {
+        self.proceed_offline();
+        self.offline_mode = false;
+        self.username.clear();
+        self.persistence_notice = "Removing saved login...".into();
+        if self.account_io_enabled {
+            self.queue_vault_write(VaultCommand::Forget(self.account_epoch));
+        }
+    }
+
+    pub(super) fn can_install_selected(&self) -> bool {
+        self.available()
+            && self
+                .catalog
+                .get(self.selected_version)
+                .is_some_and(|version| self.signed_in || self.cached.contains(&version.manifest_id))
+    }
+
+    pub(super) fn account_form(&mut self, ui: &mut egui::Ui) {
+        ui.heading(if self.signed_in {
+            "Steam account"
+        } else {
+            "Sign in to Steam"
+        });
+        ui.add_space(10.);
+        if self.signed_in {
+            ui.horizontal(|ui| {
+                self.profile_picture(ui, 64.);
+                ui.vertical(|ui| {
+                    ui.strong(if self.persona_name.is_empty() {
+                        &self.username
+                    } else {
+                        &self.persona_name
+                    });
+                    ui.label(&self.steam_id);
+                });
+            });
+            if ui
+                .add_enabled(
+                    self.available(),
+                    egui::Button::new("Sign out and forget login"),
+                )
+                .clicked()
+            {
+                self.sign_out();
+            }
+        } else {
+            ui.label("Sign in to download Steam versions, or proceed offline to use local games.");
+            if self.restoring {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Restoring saved login...");
+                });
+            }
+            ui.add_enabled_ui(self.available(), |ui| {
+                self.text_field(ui, Field::Username, false);
+                self.text_field(ui, Field::Password, true);
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Sign in").color(Color32::WHITE))
+                            .fill(Color32::from_rgb(183, 28, 28)),
+                    )
+                    .clicked()
+                {
+                    self.login();
+                }
+            });
+            if let Some(challenge) = &self.challenge {
+                let id = challenge.id.clone();
+                let approval = challenge.method == "approval";
+                ui.separator();
+                ui.strong("Steam Guard");
+                ui.label(&challenge.message);
+                if !approval {
+                    self.text_field(ui, Field::Guard, false);
+                    if ui.button("Submit code").clicked() {
+                        let request_id = self.request_id("guard");
+                        let value = std::mem::take(&mut self.guard);
+                        self.send(json!({"id":request_id,"command":"auth_response","challenge_id":id,"value":value}));
+                        self.challenge = None;
+                    }
+                }
+            }
+            ui.add_space(8.);
+            if ui.button("Proceed offline").clicked() {
+                self.proceed_offline();
+            }
+            ui.small("Offline mode supports local games and cached versions. Steam downloads require sign-in.");
+            ui.small("Your login is saved in the system keyring. Your password is not saved.");
+        }
+        if !self.persistence_notice.is_empty() {
+            ui.add_space(8.);
+            ui.label(&self.persistence_notice);
+        }
+    }
+
+    pub(super) fn profile_picture(&self, ui: &mut egui::Ui, size: f32) {
+        if let Some(avatar) = &self.avatar {
+            ui.add(egui::Image::new(avatar).fit_to_exact_size(egui::vec2(size, size)));
+        } else {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+            ui.painter().rect_filled(rect, 0., Color32::from_gray(60));
+        }
+    }
+
+    pub(super) fn sign_in_screen(&mut self, ctx: &egui::Context) {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_gray(21))
+                    .inner_margin(20.),
+            )
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_space((ui.available_height() - 410.).max(0.) / 2.);
+                    ui.horizontal(|ui| {
+                        ui.add_space((ui.available_width() - 420.).max(0.) / 2.);
+                        egui::Frame::new()
+                            .fill(Color32::from_gray(27))
+                            .inner_margin(20.)
+                            .show(ui, |ui| {
+                                ui.vertical(|ui| {
+                                    ui.set_width(380.);
+                                    self.account_form(ui);
+                                    if ui.small_button("On-screen keyboard [X]").clicked() {
+                                        self.keyboard.open = !self.keyboard.open;
+                                    }
+                                });
+                            });
+                    });
+                });
+            });
+    }
+}
