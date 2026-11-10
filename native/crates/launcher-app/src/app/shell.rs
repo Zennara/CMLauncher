@@ -76,25 +76,13 @@ impl Launcher {
                         }
                     });
                 ui.add_space(5.);
-                for (index, label) in ["CASTLEMINER Z", "CM WARFARE", "CMZ RESURRECTION"]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let selected = if index == 2 {
-                        self.page == Page::Resurrection
-                    } else {
-                        !matches!(
-                            self.page,
-                            Page::Settings | Page::Changelog | Page::Steam | Page::Resurrection
-                        ) && self.game == Game::ALL[index]
-                    };
-                    if sidebar_button(ui, label, self.logos.get(index), selected).clicked() {
-                        if index == 2 {
-                            self.page = Page::Resurrection;
-                        } else {
-                            self.select_game(Game::ALL[index]);
-                            self.page = Page::Play;
-                        }
+                for entry in Entry::SIDEBAR {
+                    let selected = self.entry() == entry
+                        && !matches!(self.page, Page::Settings | Page::Changelog | Page::Steam);
+                    if sidebar_button(ui, entry.label(), self.logos.get(entry.art()), selected)
+                        .clicked()
+                    {
+                        self.open_entry(entry);
                     }
                     ui.add_space(2.);
                 }
@@ -138,19 +126,13 @@ impl Launcher {
                     ui.horizontal(|ui| {
                         ui.add_space(20.);
                         ui.label(
-                            RichText::new(if self.page == Page::Resurrection {
-                                "CMZ RESURRECTION"
-                            } else if self.game == Game::Cmz {
-                                "CASTLEMINER Z"
-                            } else {
-                                "CM WARFARE"
-                            })
+                            RichText::new(self.entry().label())
                             .size(12.)
                             .strong()
                             .color(Color32::WHITE),
                         );
                     });
-                    if self.page != Page::Resurrection {
+                    if !self.product_page() {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.;
                             for (page, text) in [
@@ -192,7 +174,7 @@ impl Launcher {
             self.play_bar(ctx);
         }
         let content_page = self.page;
-        let hero = matches!(content_page, Page::Play | Page::Resurrection);
+        let hero = matches!(content_page, Page::Play | Page::Resurrection | Page::Port(_));
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -265,7 +247,7 @@ impl Launcher {
                     ui.disable();
                 }
                 ui.horizontal(|ui| {
-                    if self.page != Page::Resurrection {
+                    if !self.product_page() {
                         let steam_present = self
                             .steam_installs
                             .iter()
@@ -318,13 +300,22 @@ impl Launcher {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let resurrection = self.page == Page::Resurrection;
-                        let can_play = self.available()
+                        // Rust rewrites cannot be installed yet.
+                        let port = matches!(self.page, Page::Port(_));
+                        let can_play = !port
+                            && self.available()
                             && !self.game_running
                             && (resurrection
                                 || self.steam_selected
                                 || self.installations.get(self.selected_install).is_some());
                         let button = egui::Button::new(
-                            RichText::new(if resurrection { "WISHLIST" } else { "PLAY" })
+                            RichText::new(if resurrection {
+                                "WISHLIST"
+                            } else if port {
+                                "COMING SOON"
+                            } else {
+                                "PLAY"
+                            })
                                 .size(16.)
                                 .strong()
                                 .color(Color32::WHITE),
@@ -358,13 +349,8 @@ impl Launcher {
 
     fn hero(&self, ui: &mut egui::Ui) {
         let rect = ui.max_rect();
-        let index = if self.page == Page::Resurrection {
-            2
-        } else if self.game == Game::Cmz {
-            0
-        } else {
-            1
-        };
+        let entry = self.entry();
+        let index = entry.art();
         if let Some(texture) = self.backdrops.get(index) {
             let aspect = texture.size_vec2().x / texture.size_vec2().y;
             let target = rect.width() / rect.height().max(1.);
@@ -396,13 +382,7 @@ impl Launcher {
             );
         }
         // The WPF launcher has five decorative news placeholders, not a live feed.
-        let prefix = if index == 0 {
-            "CMZ"
-        } else if index == 1 {
-            "CMW"
-        } else {
-            "CMZRE"
-        };
+        let prefix = entry.news_prefix();
         for index in 0..5 {
             let card = egui::Rect::from_min_size(
                 egui::pos2(

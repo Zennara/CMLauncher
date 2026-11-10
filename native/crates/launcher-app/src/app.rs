@@ -25,12 +25,64 @@ pub struct Options {
     pub fullscreen: bool,
     pub smoke_output: Option<PathBuf>,
 }
+/// Rust rewrites with their own sidebar entries. They have no Steam depot, so they are not
+/// `Game` values, and installations for them do not exist yet. Names are placeholders.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Port {
+    CmzOnline,
+    CmwRemake,
+}
+/// One sidebar product, in display order. `art` indexes the logo, backdrop and title art.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Entry {
+    Port(Port),
+    Game(Game),
+    Resurrection,
+}
+impl Entry {
+    const SIDEBAR: [Entry; 5] = [
+        Entry::Port(Port::CmzOnline),
+        Entry::Port(Port::CmwRemake),
+        Entry::Game(Game::Cmz),
+        Entry::Game(Game::Cmw),
+        Entry::Resurrection,
+    ];
+    fn label(self) -> &'static str {
+        match self {
+            Entry::Port(Port::CmzOnline) => "CMZ ONLINE",
+            Entry::Port(Port::CmwRemake) => "CMW REMAKE",
+            Entry::Game(Game::Cmz) => "CASTLEMINER Z",
+            Entry::Game(Game::Cmw) => "CM WARFARE",
+            Entry::Resurrection => "CMZ RESURRECTION",
+        }
+    }
+    fn art(self) -> usize {
+        match self {
+            Entry::Game(Game::Cmz) => 0,
+            Entry::Game(Game::Cmw) => 1,
+            Entry::Resurrection => 2,
+            Entry::Port(Port::CmzOnline) => 3,
+            Entry::Port(Port::CmwRemake) => 4,
+        }
+    }
+    /// Prefix for the decorative news placeholders on the hero page.
+    fn news_prefix(self) -> &'static str {
+        match self {
+            Entry::Game(Game::Cmz) => "CMZ",
+            Entry::Game(Game::Cmw) => "CMW",
+            Entry::Resurrection => "CMZRE",
+            Entry::Port(Port::CmzOnline) => "CMZO",
+            Entry::Port(Port::CmwRemake) => "CMWR",
+        }
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Play,
     PatchNotes,
     Changelog,
     Resurrection,
+    Port(Port),
     Library,
     Install,
     Steam,
@@ -335,6 +387,28 @@ impl Launcher {
         match self.store.list_archived(self.game) {
             Ok(v) => self.archived = v,
             Err(e) => self.error = Some(format!("Read archived installations: {e:#}")),
+        }
+    }
+    /// The sidebar entry the current page belongs to.
+    fn entry(&self) -> Entry {
+        match self.page {
+            Page::Resurrection => Entry::Resurrection,
+            Page::Port(port) => Entry::Port(port),
+            _ => Entry::Game(self.game),
+        }
+    }
+    /// Pages without Steam installations: a hero and one store or status button.
+    fn product_page(&self) -> bool {
+        matches!(self.page, Page::Resurrection | Page::Port(_))
+    }
+    fn open_entry(&mut self, entry: Entry) {
+        match entry {
+            Entry::Game(game) => {
+                self.select_game(game);
+                self.page = Page::Play;
+            }
+            Entry::Resurrection => self.page = Page::Resurrection,
+            Entry::Port(port) => self.page = Page::Port(port),
         }
     }
     fn select_game(&mut self, game: Game) {
@@ -1200,6 +1274,8 @@ impl Launcher {
                 5 => Page::Settings,
                 6 => Page::Changelog,
                 7 => Page::Resurrection,
+                12 => Page::Port(Port::CmzOnline),
+                13 => Page::Port(Port::CmwRemake),
                 8 => {
                     self.select_game(Game::Cmw);
                     Page::Play
@@ -1228,13 +1304,13 @@ impl Launcher {
                 self.select_game(Game::Cmz);
                 self.page = Page::PatchNotes;
             }
-            if self.smoke_index >= 12 {
+            if self.smoke_index >= 14 {
                 let _ = std::fs::write(output.join("report.json"), json!({"screenshots":self.smoke_index,"installations":self.installations.len(),"error":self.error,"scope":"render-only; no login, game launch or library mutation"}).to_string());
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         self.frames += 1;
-        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 12 {
+        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 14 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
             self.smoke_waiting = true;
         }
@@ -1257,11 +1333,17 @@ impl Launcher {
                         if !self.signed_in && !self.offline_mode {
                             continue;
                         }
-                        self.select_game(if self.game == Game::Cmz {
-                            Game::Cmw
+                        let current = Entry::SIDEBAR
+                            .iter()
+                            .position(|&entry| entry == self.entry())
+                            .unwrap_or(0);
+                        let count = Entry::SIDEBAR.len();
+                        let next = if action == Action::Previous {
+                            (current + count - 1) % count
                         } else {
-                            Game::Cmz
-                        })
+                            (current + 1) % count
+                        };
+                        self.open_entry(Entry::SIDEBAR[next]);
                     }
                     Action::Back => {
                         self.page = Page::Play;
