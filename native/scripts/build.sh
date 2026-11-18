@@ -13,11 +13,11 @@ if [[ -e "$output" ]]; then
     exit 2
 fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$artifacts/rust}"
-cargo build --locked --release --manifest-path "$native_root/Cargo.toml" -p cmlauncher
+cargo build --locked --release --manifest-path "$native_root/Cargo.toml" -p catapult
 mkdir -p -- "$output"
-cp -- "$CARGO_TARGET_DIR/release/cmlauncher" "$output/"
+cp -- "$CARGO_TARGET_DIR/release/catapult" "$output/"
 dotnet publish "$repo_root/src/SteamHelper/SteamHelper.csproj" -c Release -r linux-x64 --self-contained true --artifacts-path "$artifacts/dotnet" -o "$output/steam-helper"
-chmod +x -- "$output/cmlauncher" "$output/steam-helper/SteamHelper"
+chmod +x -- "$output/catapult" "$output/steam-helper/SteamHelper"
 cp -- "$native_root/README.md" "$native_root/THIRD-PARTY.md" "$native_root/VALIDATION.md" "$output/"
 python3 "$native_root/scripts/collect-licenses.py" "$output/third-party-rust" --target x86_64-unknown-linux-gnu
-echo "Built $output. Add cmlauncher as a non-Steam game with --fullscreen for Gaming Mode."
+echo "Built $output. Add catapult as a non-Steam game with --fullscreen for Gaming Mode."

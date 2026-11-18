@@ -7,7 +7,7 @@ mod keyboard;
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("CMLauncher: {error:#}");
+        eprintln!("Catapult: {error:#}");
         std::process::exit(1);
     }
 }
@@ -42,7 +42,7 @@ fn run() -> anyhow::Result<()> {
                 )
             }
             "--help" | "-h" => {
-                println!("CMLauncher [--data-dir PATH] [--helper PATH] [--fullscreen] [--opengl]\nValidation: --data-dir ISOLATED_PATH --smoke-output NEW_DIRECTORY");
+                println!("catapult [--data-dir PATH] [--helper PATH] [--fullscreen] [--opengl]\nValidation: --data-dir ISOLATED_PATH --smoke-output NEW_DIRECTORY");
                 return Ok(());
             }
             _ => anyhow::bail!("Unknown argument: {arg}"),
@@ -59,7 +59,7 @@ fn run() -> anyhow::Result<()> {
     }
     let native = native_options(&options, opengl);
     eframe::run_native(
-        "CastleMiner Launcher",
+        "Catapult",
         native,
         Box::new(move |cc| Ok(Box::new(app::Launcher::new(cc, options)))),
     )

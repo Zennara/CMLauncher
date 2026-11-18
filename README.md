@@ -1,9 +1,12 @@
-# CMLauncher.NET
+# Catapult
 
-The native Rust replacement is in [`native/`](native/README.md), with its C#
+Catapult is the launcher for CastleMiner Z, CastleMiner Warfare and their
+community rewrites. It is an unofficial fan project, not affiliated with DigitalDNA.
+
+The native Rust launcher is in [`native/`](native/README.md), with its C#
 SteamKit2 helper in [`src/SteamHelper/`](src/SteamHelper/README.md). It targets
 Windows, desktop Linux, and Steam Deck without the DepotDownloader executable.
-The WPF code below is retained during validation; see the native documentation
+The legacy WPF launcher (CMLauncher.NET) described below is retained during validation; see the native documentation
 for build instructions and remaining live-account/game compatibility checks.
 
 ## Overview
@@ -52,15 +55,15 @@ The project is organized as a single WPF application (`CMLauncher.csproj`) with 
 
 ### Running a Release Build
 
-1. Download the latest `CMLauncher-*.zip` from the [Releases](https://github.com/Zennara/CMLauncher.NET/releases) page.
+1. Download the latest `CMLauncher-*.zip` from the [Releases](https://github.com/Zennara/Catapult/releases) page.
 2. Extract the archive to any folder. The `depot-downloader/` subdirectory must remain alongside `CMLauncher.exe`.
 3. Run `CMLauncher.exe`. On first launch, the application will prompt for Steam credentials.
 
 ### Building from Source
 
 ```bash
-git clone https://github.com/Zennara/CMLauncher.NET.git
-cd CMLauncher.NET
+git clone https://github.com/Zennara/Catapult.git
+cd Catapult
 dotnet build CMLauncher.NET.sln
 ```
 

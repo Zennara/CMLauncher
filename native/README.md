@@ -1,4 +1,4 @@
-# Native CastleMiner Launcher
+# Catapult (native launcher)
 
 Rust/egui launcher with a private C# SteamKit2 helper for CastleMiner Z and
 CastleMiner Warfare. It does not invoke or link the old DepotDownloader project.
@@ -7,12 +7,12 @@ reserved for a future CMZ client, not included in this implementation.
 
 ## Run
 
-Windows: extract the complete package and run `cmlauncher.exe`.
+Windows: extract the complete package and run `catapult.exe`.
 Windows uses Direct3D 12 with synchronized presentation. Use `--opengl` to
 compare the previous renderer if troubleshooting display behavior. Linux retains
 the OpenGL renderer. Physical display flicker still requires device validation.
-Linux: extract the complete package, keep `steam-helper/` beside `cmlauncher`, and
-run `./cmlauncher`. Linux packages target x86-64 glibc systems. The .NET helper is
+Linux: extract the complete package, keep `steam-helper/` beside `catapult`, and
+run `./catapult`. Linux packages target x86-64 glibc systems. The .NET helper is
 self-contained; users do not need to install the .NET runtime.
 
 The launcher uses the existing `.castleminer` data format. On Windows the default
@@ -82,7 +82,7 @@ can override the Steam folder and Proton/Wine executable. Proton must point to i
 `proton` script, not the Steam executable. Per-installation compatibility prefixes
 live in `Data/proton` or `Data/wine`.
 
-For Gaming Mode, add `cmlauncher` as a non-Steam game and set launch options to
+For Gaming Mode, add `catapult` as a non-Steam game and set launch options to
 `--fullscreen`. Do not force the launcher itself through Proton: it is a Linux
 executable. Select a Gamepad layout for native controller input. Alternatively,
 Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
@@ -119,7 +119,7 @@ dotnet <build-cache>/bin/SteamHelper/debug/SteamHelper.dll --self-test
 ```
 
 Set `CM_LAUNCHER_TEST_HELPER` to a built helper and run
-`cargo test --manifest-path native/Cargo.toml -p cmlauncher real_helper_pipe -- --ignored`
+`cargo test --manifest-path native/Cargo.toml -p catapult real_helper_pipe -- --ignored`
 for the real private-pipe handshake/pre-login rejection test. It does not contact
 Steam. Core test fixtures use `CM_LAUNCHER_TEST_ROOT` when configured.
 On Windows, the ignored `windows_vault_persists_across_reopened_entries` test
@@ -133,7 +133,7 @@ Package Windows with `native/scripts/build.ps1 -OutputDirectory <new-folder>
 packages only; they do not push, publish, update the old launcher, or touch saves.
 Ship the helper's `third-party/` folder with it.
 
-Use `cmlauncher --data-dir <isolated-fixture> --smoke-output <new-folder>` for
+Use `catapult --data-dir <isolated-fixture> --smoke-output <new-folder>` for
 twelve native screenshots and a JSON report, including progress and patch notes,
 starting with the sign-in gate and
 then explicitly proceeding offline. This mode never accesses the credential vault, authenticates, or

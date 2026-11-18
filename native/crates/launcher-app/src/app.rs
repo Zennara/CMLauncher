@@ -1368,7 +1368,7 @@ mod tests {
     fn app() -> Launcher {
         let base = std::env::var_os("CM_LAUNCHER_TEST_ROOT")
             .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("cmlauncher-app-tests"));
+            .unwrap_or_else(|| std::env::temp_dir().join("catapult-app-tests"));
         let path = base.join(format!(
             "ui-{}-{}",
             std::process::id(),
