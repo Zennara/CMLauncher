@@ -1,27 +1,27 @@
 """Validate build-note identities, chronological baselines and retained evidence."""
 import argparse
-from datetime import datetime
 import json
 from pathlib import Path
 
+from history_baselines import comparison_pairs
+
 
 def validate(notes, catalog, evidence_root):
-    chronological = sorted(catalog, key=lambda b: datetime.fromisoformat(b["timestamp"]))
-    positions = {b["manifest_id"]: i for i, b in enumerate(chronological)}
+    comparisons = {current["manifest_id"]: (previous, current)
+                   for previous, current in comparison_pairs(catalog)}
     seen = set()
     for note in notes["builds"]:
         manifest = note["manifest_id"]
-        if manifest not in positions or manifest in seen:
+        if manifest not in comparisons or manifest in seen:
             raise ValueError("Unknown or duplicate note manifest: " + manifest)
         seen.add(manifest)
-        index = positions[manifest]
-        if note["version"] != chronological[index]["version"]:
+        previous, current = comparisons[manifest]
+        if note["version"] != current["version"]:
             raise ValueError("Version label does not match manifest: " + manifest)
-        if index == 0:
+        if previous is None:
             if note["assessment"] != "baseline" or note["previous_manifest_id"] is not None or note["previous_version"] is not None:
-                raise ValueError("Oldest build must be a comparison baseline")
+                raise ValueError("Build without an eligible predecessor must be a comparison baseline")
         else:
-            previous = chronological[index - 1]
             if note["assessment"] != "source-reviewed" or note["previous_manifest_id"] != previous["manifest_id"] or note["previous_version"] != previous["version"]:
                 raise ValueError("Incorrect predecessor: " + manifest)
             if not note["changes"] or not all(isinstance(change, str) and change.strip() for change in note["changes"]):
@@ -29,6 +29,9 @@ def validate(notes, catalog, evidence_root):
             if not note["evidence"]:
                 raise ValueError("Missing evidence: " + manifest)
             summary_path = evidence_root / "analysis/diffs" / f"{manifest}-from-{previous['manifest_id']}" / "summary.json"
+            if not any((evidence_root / reference.split(": ", 1)[0]).resolve().is_relative_to(summary_path.parent.resolve())
+                       for reference in note["evidence"]):
+                raise ValueError("Missing direct comparison evidence: " + manifest)
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
             if summary["manifest_id"] != manifest or summary["previous_manifest_id"] != previous["manifest_id"]:
                 raise ValueError("Comparison identity mismatch: " + manifest)
@@ -39,7 +42,7 @@ def validate(notes, catalog, evidence_root):
             target = (evidence_root / relative).resolve()
             if not target.is_relative_to(evidence_root.resolve()) or not target.is_file():
                 raise ValueError("Missing or out-of-scope evidence: " + reference)
-    return [b["version"] for b in reversed(chronological) if b["manifest_id"] not in seen]
+    return [current["version"] for _, current in reversed(comparisons.values()) if current["manifest_id"] not in seen]
 
 
 if __name__ == "__main__":

@@ -2,6 +2,23 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Stable release comparisons, 2026-11-30
+
+The 39 public builds use the previous public manifest as their baseline. The
+oldest public build has no predecessor. Each of the 35 beta builds uses the
+immediately preceding catalog build. The Steam branch identifies a beta.
+Some public version labels also contain a numbered `b` suffix.
+
+Fourteen public releases immediately followed a beta. Their notes were reviewed
+against direct public-to-public source and file diffs. For example, the
+1.9.6.0 loot table grew from two entries in 1.9.5.0 to 48 at release.
+The catalog, original release notes, and individual beta notes are unchanged.
+
+Reproduce the comparisons with `native/scripts/compare-history.py` and the
+verified snapshots under `E:/Odin/scratch/cmlauncher/history-20261109/`.
+Run `native/scripts/validate-build-notes.py --evidence-root <research-root> --require-complete`
+to check the bundled records against those comparisons.
+
 ## Reconstructed build notes, 2026-11-09
 
 `native/data/build-notes.json` covers the 74-build CMZ catalog: 73 adjacent source

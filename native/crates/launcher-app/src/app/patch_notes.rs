@@ -51,23 +51,26 @@ fn parse_build_notes(bytes: &[u8]) -> Result<BuildNotes, &'static str> {
             .iter()
             .position(|build| build.manifest_id == note.manifest_id)
             .ok_or("The bundled build notes name an unknown build.")?;
-        if note.version != chronological[index].version || !manifests.insert(&note.manifest_id) {
+        let build = chronological[index];
+        if note.version != build.version || !manifests.insert(&note.manifest_id) {
             return Err("The bundled build notes have inconsistent or duplicate build identities.");
         }
+        let previous = chronological[..index]
+            .iter()
+            .rev()
+            .find(|candidate| build.branch == "beta" || candidate.branch != "beta");
         match note.assessment {
             Assessment::Baseline => {
-                if index != 0
+                if previous.is_some()
                     || note.previous_manifest_id.is_some()
                     || note.previous_version.is_some()
                 {
-                    return Err("Only the earliest catalog build can be a comparison baseline.");
+                    return Err("A comparison baseline cannot have an eligible predecessor.");
                 }
             }
             Assessment::SourceReviewed => {
-                let previous = index
-                    .checked_sub(1)
-                    .map(|index| chronological[index])
-                    .ok_or("The earliest catalog build has no comparison predecessor.")?;
+                let previous =
+                    previous.ok_or("This build has no eligible comparison predecessor.")?;
                 if note.previous_manifest_id.as_deref() != Some(previous.manifest_id.as_str())
                     || note.previous_version.as_deref() != Some(previous.version.as_str())
                     || note.changes.is_empty()
@@ -143,7 +146,11 @@ fn ordered_builds(catalog: &[CatalogEntry]) -> Vec<&CatalogEntry> {
     let mut builds: Vec<_> = catalog.iter().collect();
     // Catalog timestamps are normalized ISO-8601 UTC strings. Sorting the
     // actual build timestamps preserves branch/beta chronology and identities.
-    builds.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+    builds.sort_by(|a, b| {
+        b.timestamp
+            .cmp(&a.timestamp)
+            .then_with(|| b.manifest_id.cmp(&a.manifest_id))
+    });
     builds
 }
 
@@ -196,13 +203,21 @@ impl Launcher {
                             if let Some(note) = note {
                                 match note.assessment {
                                     Assessment::SourceReviewed => {
-                                        ui.small("Reconstructed from source comparison.");
                                         if let Some(previous) = &note.previous_version {
-                                            ui.small(format!("Compared with {previous}."));
+                                            let baseline = if build.branch == "beta" {
+                                                "previous build"
+                                            } else {
+                                                "previous stable release"
+                                            };
+                                            ui.small(format!("Source changes since {baseline} {previous}."));
                                         }
                                     }
                                     Assessment::Baseline => {
-                                        ui.label("Earliest available build. No earlier build is available for comparison.");
+                                        ui.label(if build.branch == "beta" {
+                                            "First available build. No earlier build to compare."
+                                        } else {
+                                            "First available stable release. No earlier stable release to compare."
+                                        });
                                     }
                                 }
                                 change_list(ui, &note.changes);
@@ -237,6 +252,24 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stable_release_skips_betas_but_beta_uses_adjacent_build() {
+        let catalog = bundled_catalog(Game::Cmz).unwrap();
+        let accepts = |version: &str, previous_version: &str| {
+            let find = |name: &str| catalog.iter().find(|entry| entry.version == name).unwrap();
+            let doc = json!({"builds": [{
+                "version": version, "manifest_id": find(version).manifest_id,
+                "previous_version": previous_version, "previous_manifest_id": find(previous_version).manifest_id,
+                "changes": ["Reviewed change"], "evidence": ["Source diff"], "assessment": "source-reviewed"
+            }]});
+            parse_build_notes(&serde_json::to_vec(&doc).unwrap()).is_ok()
+        };
+        assert!(accepts("1.9.9.8b1", "1.9.9.7"));
+        assert!(!accepts("1.9.9.8b1", "1.9.9.8b3-beta"));
+        assert!(accepts("1.9.9.8b3-beta", "1.9.9.8b2-beta"));
+        assert!(!accepts("1.9.9.8b3-beta", "1.9.9.7"));
+    }
 
     #[test]
     fn build_notes_use_manifest_identity_and_require_review_evidence() {

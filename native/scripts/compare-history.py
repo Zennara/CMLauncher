@@ -2,11 +2,11 @@
 
 Read-only inputs; research outputs are resumable. No authentication or network.
 Run again as download-history.py adds records to snapshots.json. Comparisons use
-the immediate chronological catalog predecessor, never the nearest cached build.
+the preceding stable release for non-beta builds and the preceding catalog build
+for beta builds. Missing snapshots never change the comparison baseline.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
 import difflib
 import hashlib
 import json
@@ -15,6 +15,8 @@ from pathlib import Path
 import struct
 import subprocess
 import time
+
+from history_baselines import comparison_pairs
 
 SCHEMA = 1
 TOOL_VERSION = "8.2.0.7535"
@@ -235,7 +237,8 @@ def analyze(args):
     output, tool = safe_path(args.output), safe_path(args.ilspy)
     output.mkdir(parents=True, exist_ok=True)
     catalog = json.loads((Path(__file__).resolve().parents[2] / "data/cmz-manifests.json").read_text(encoding="utf-8"))
-    catalog.sort(key=lambda build: (datetime.fromisoformat(build["timestamp"]), build["manifest_id"]))
+    comparisons = list(comparison_pairs(catalog))
+    catalog = [build for _, build in comparisons]
     available = {}
     if args.snapshots.is_file():
         for build in json.loads(args.snapshots.read_text(encoding="utf-8")):
@@ -277,7 +280,9 @@ def analyze(args):
             sources[key] = source
             print(f"Source ready {len(sources)}/{len(work)}: {Path(source['input']).name}", flush=True)
     summaries = []
-    for previous, current in reversed(list(zip(catalog, catalog[1:]))):
+    for previous, current in reversed(comparisons):
+        if previous is None:
+            continue
         old, new = inventories.get(previous["manifest_id"]), inventories.get(current["manifest_id"])
         if old and new:
             report = compare(old, new, sources, output)

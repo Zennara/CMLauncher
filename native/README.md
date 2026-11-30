@@ -47,8 +47,9 @@ Play/Installations/Patch Notes tabs, original artwork, and bottom play bar. The
 Resurrection entry remains the original artwork/wishlist page, not another managed
 client. News cards remain placeholders. Patch Notes includes the game's original
 29 CMZ release-note sections and all 74 cataloged CMZ builds, including 35 betas,
-ordered newest first. Reconstructed notes compare each build with its immediate
-chronological predecessor; the oldest build is the comparison baseline. Original
+ordered newest first. Reconstructed public release notes compare the shipped build
+with the previous public release. Beta notes compare with the immediately preceding
+catalog build. The earliest release serves as the baseline. Original
 release summaries retain their original labels instead of being assigned to betas.
 The comparisons establish source changes, not runtime or compiled-asset behavior.
 Native compatibility settings remain in Launcher Settings;

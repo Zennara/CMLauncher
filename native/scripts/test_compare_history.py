@@ -12,6 +12,9 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("compare_history", Path(__file__).with_name("compare-history.py"))
 history = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(history)
+spec = importlib.util.spec_from_file_location("validate_build_notes", Path(__file__).with_name("validate-build-notes.py"))
+validator = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(validator)
 
 
 class ComparisonTests(unittest.TestCase):
@@ -19,6 +22,32 @@ class ComparisonTests(unittest.TestCase):
         root = Path(os.environ.get("CM_HISTORY_TEST_ROOT", "E:/Odin/scratch/cmlauncher/history-20261109/tests"))
         self.root = root / str(uuid.uuid4())
         self.root.mkdir(parents=True)
+
+    def test_beta_uses_adjacent_build_and_public_uses_last_public(self):
+        branches = ["beta", "public", "beta", "beta", "public", "public"]
+        catalog = [dict(manifest_id=str(i), version=f"1.0b{i}", branch=branch,
+                        timestamp=f"2025-01-0{i + 1}T00:00:00+00:00")
+                   for i, branch in enumerate(branches)]
+        pairs = list(history.comparison_pairs(reversed(catalog)))
+        self.assertEqual([(previous and previous["manifest_id"], build["manifest_id"])
+                          for previous, build in pairs],
+                         [(None, "0"), (None, "1"), ("1", "2"), ("2", "3"), ("1", "4"), ("4", "5")])
+
+        baseline, stable = pairs[4]
+        evidence = Path("analysis/diffs/4-from-1/summary.json")
+        summary = dict(manifest_id="4", previous_manifest_id="1", verification_status="downloaded-verified",
+                       previous_verification_status="downloaded-verified")
+        history.write_json(self.root / evidence, summary)
+        note = dict(manifest_id="4", version=stable["version"], assessment="source-reviewed",
+                    previous_manifest_id="1", previous_version=baseline["version"], changes=["Stable change"],
+                    evidence=[evidence.as_posix()])
+        self.assertEqual(len(validator.validate({"builds": [note]}, catalog, self.root)), 5)
+        with self.assertRaisesRegex(ValueError, "Incorrect predecessor"):
+            validator.validate({"builds": [dict(note, previous_manifest_id="3", previous_version=catalog[3]["version"])]},
+                               catalog, self.root)
+        with self.assertRaisesRegex(ValueError, "Missing direct comparison evidence"):
+            validator.validate({"builds": [dict(note, evidence=["analysis/diffs/4-from-3/summary.json"])]},
+                               catalog, self.root)
 
     def test_inventory_detects_changes_and_excludes_helper_metadata(self):
         build = self.root / "build"
