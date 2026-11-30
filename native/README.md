@@ -28,9 +28,10 @@ download. Open the account header to sign in later.
 
 ### Launcher artwork
 
-Catapult ships its own app icon and draws a neutral background, title text and
-picker badges on a fresh installation. All launcher actions work with these
-defaults. Artwork discovery runs in the background and uses local files only.
+The original Catapult app icon is approved for distribution. On a fresh
+installation Catapult draws a neutral background, title text and picker badges.
+All launcher actions work with these defaults. Artwork discovery runs in the
+background and uses local files only.
 
 For CastleMiner Z and Warfare the launcher reads the named `Logo` sprite from
 the installed game's `Content/UI/SpriteSheet.xnb`. It loads the title's menu

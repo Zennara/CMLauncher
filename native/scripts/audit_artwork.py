@@ -11,9 +11,10 @@ import struct
 
 
 BRAND = Path(__file__).resolve().parents[1] / "crates/launcher-app/assets"
-# Reviewed, original Catapult artwork. The second PNG is bundled by eframe 0.33.3.
-WINDOW_PNG = "ea86dab00f0e4bccc331c6a8538c2d0919a08d431c744e9870f10231cee6170f"
-WINDOWS_ICO = "84be7ef06f0352196129239ea65aa56f27b17c8b224cab60a23b5e091fd93020"
+# The project owner approved the original Catapult icon from commit 6237140.
+WINDOW_PNG = "a6740d50dad7d08ec40aabe87b112ab8fc7bbdfe5f82c88e10b3be29a6e5fe0b"
+WINDOWS_ICO = "25674fffbf8f5f185a7d0bade209db3ebf202158fdefaff4dd314c2b19a3ca5a"
+# Bundled by eframe 0.33.3.
 EFRAME_PNG = "31bbc7de655ccdf16efb6adb9959b5c6b9318befa0cdae88499b072549a55e3f"
 PNG = b"\x89PNG\r\n\x1a\n"
 JPEG = b"\xff\xd8\xff"
