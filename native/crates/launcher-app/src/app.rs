@@ -26,11 +26,12 @@ pub struct Options {
     pub smoke_output: Option<PathBuf>,
 }
 /// Rust rewrites with their own sidebar entries. They have no Steam depot, so they are not
-/// `Game` values, and installations for them do not exist yet. Names are placeholders.
+/// `Game` values, and installations for them do not exist yet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Port {
-    CmzOnline,
-    CmwRemake,
+    Siege,
+    Ballista,
+    Cornerstone,
 }
 /// One sidebar product, in display order. `art` indexes the logo, backdrop and title art.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,20 +41,22 @@ enum Entry {
     Resurrection,
 }
 impl Entry {
-    const SIDEBAR: [Entry; 5] = [
-        Entry::Port(Port::CmzOnline),
-        Entry::Port(Port::CmwRemake),
+    const SIDEBAR: [Entry; 6] = [
+        Entry::Port(Port::Siege),
+        Entry::Port(Port::Ballista),
+        Entry::Port(Port::Cornerstone),
         Entry::Game(Game::Cmz),
         Entry::Game(Game::Cmw),
         Entry::Resurrection,
     ];
     fn label(self) -> &'static str {
         match self {
-            Entry::Port(Port::CmzOnline) => "CMZ ONLINE",
-            Entry::Port(Port::CmwRemake) => "CMW REMAKE",
-            Entry::Game(Game::Cmz) => "CASTLEMINER Z",
-            Entry::Game(Game::Cmw) => "CM WARFARE",
-            Entry::Resurrection => "CMZ RESURRECTION",
+            Entry::Port(Port::Siege) => "CMZ: Siege",
+            Entry::Port(Port::Ballista) => "CMW: Ballista",
+            Entry::Port(Port::Cornerstone) => "CM: Cornerstone",
+            Entry::Game(Game::Cmz) => "CastleMiner Z",
+            Entry::Game(Game::Cmw) => "CastleMiner Warfare",
+            Entry::Resurrection => "CMZ Resurrection",
         }
     }
     fn art(self) -> usize {
@@ -61,8 +64,9 @@ impl Entry {
             Entry::Game(Game::Cmz) => 0,
             Entry::Game(Game::Cmw) => 1,
             Entry::Resurrection => 2,
-            Entry::Port(Port::CmzOnline) => 3,
-            Entry::Port(Port::CmwRemake) => 4,
+            Entry::Port(Port::Siege) => 3,
+            Entry::Port(Port::Ballista) => 4,
+            Entry::Port(Port::Cornerstone) => 5,
         }
     }
     /// Prefix for the decorative news placeholders on the hero page.
@@ -71,8 +75,9 @@ impl Entry {
             Entry::Game(Game::Cmz) => "CMZ",
             Entry::Game(Game::Cmw) => "CMW",
             Entry::Resurrection => "CMZRE",
-            Entry::Port(Port::CmzOnline) => "CMZO",
-            Entry::Port(Port::CmwRemake) => "CMWR",
+            Entry::Port(Port::Siege) => "Siege",
+            Entry::Port(Port::Ballista) => "Ballista",
+            Entry::Port(Port::Cornerstone) => "Cornerstone",
         }
     }
 }
@@ -1274,8 +1279,9 @@ impl Launcher {
                 5 => Page::Settings,
                 6 => Page::Changelog,
                 7 => Page::Resurrection,
-                12 => Page::Port(Port::CmzOnline),
-                13 => Page::Port(Port::CmwRemake),
+                12 => Page::Port(Port::Siege),
+                13 => Page::Port(Port::Ballista),
+                14 => Page::Port(Port::Cornerstone),
                 8 => {
                     self.select_game(Game::Cmw);
                     Page::Play
@@ -1304,13 +1310,13 @@ impl Launcher {
                 self.select_game(Game::Cmz);
                 self.page = Page::PatchNotes;
             }
-            if self.smoke_index >= 14 {
+            if self.smoke_index >= 15 {
                 let _ = std::fs::write(output.join("report.json"), json!({"screenshots":self.smoke_index,"installations":self.installations.len(),"error":self.error,"scope":"render-only; no login, game launch or library mutation"}).to_string());
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         self.frames += 1;
-        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 14 {
+        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 15 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
             self.smoke_waiting = true;
         }

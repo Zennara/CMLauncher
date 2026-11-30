@@ -370,15 +370,23 @@ impl Launcher {
             ui.painter()
                 .image(texture.id(), rect, uv, Color32::from_white_alpha(230));
         }
+        let center = egui::pos2(rect.center().x, rect.center().y - 65.);
         if let Some(texture) = self.wordarts.get(index) {
             let width = 520f32.min(rect.width() - 40.);
             let size = texture.size_vec2() * (width / texture.size_vec2().x);
-            let center = egui::pos2(rect.center().x, rect.center().y - 65.);
             ui.painter().image(
                 texture.id(),
                 egui::Rect::from_center_size(center, size),
                 egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
                 Color32::from_white_alpha(242),
+            );
+        } else {
+            ui.painter().text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                entry.label(),
+                egui::FontId::proportional(42.),
+                Color32::WHITE,
             );
         }
         // The WPF launcher has five decorative news placeholders, not a live feed.

@@ -3,8 +3,9 @@ pub const LOGOS: &[&[u8]] = &[
     include_bytes!("../../../../../src/CMLauncher/assets/logos/cmz.png"),
     include_bytes!("../../../../../src/CMLauncher/assets/logos/cmw.png"),
     include_bytes!("../../../../../src/CMLauncher/assets/logos/cmzre.jpg"),
-    include_bytes!("../../../../../src/CMLauncher/assets/logos/cmzonline.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/logos/cmwremake.png"),
+    include_bytes!("../../../../../src/CMLauncher/assets/blocks/Bloodstone.png"),
+    include_bytes!("../../../../../src/CMLauncher/assets/blocks/StoneCrate.png"),
+    include_bytes!("../../../../../src/CMLauncher/assets/blocks/Grass.png"),
 ];
 pub const BACKDROPS: &[&[u8]] = &[
     include_bytes!("../../../../../src/CMLauncher/assets/backdrops/cmz-backdrop.png"),
@@ -17,8 +18,6 @@ pub const WORDARTS: &[&[u8]] = &[
     include_bytes!("../../../../../src/CMLauncher/assets/wordarts/castleminerz.png"),
     include_bytes!("../../../../../src/CMLauncher/assets/wordarts/castleminerwarfare.png"),
     include_bytes!("../../../../../src/CMLauncher/assets/wordarts/castleminerzresurrection.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/wordarts/cmzonline.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/wordarts/cmwremake.png"),
 ];
 pub const BLOCKS: &[(&str, &[u8])] = &[
     (
