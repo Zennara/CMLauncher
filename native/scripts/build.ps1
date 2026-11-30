@@ -19,4 +19,6 @@ Copy-Item -LiteralPath (Join-Path $nativeRoot 'THIRD-PARTY.md') -Destination $ou
 Copy-Item -LiteralPath (Join-Path $nativeRoot 'VALIDATION.md') -Destination $output
 & python (Join-Path $PSScriptRoot 'collect-licenses.py') (Join-Path $output 'third-party-rust') --target x86_64-pc-windows-msvc
 if ($LASTEXITCODE -ne 0) { throw 'License collection failed; package is incomplete.' }
+& python (Join-Path $PSScriptRoot 'audit_artwork.py') $output
+if ($LASTEXITCODE -ne 0) { throw 'Package artwork audit failed.' }
 Write-Output "Built $output. Run catapult.exe. No installation or user-data migration was performed."

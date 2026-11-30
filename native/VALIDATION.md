@@ -2,6 +2,29 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## Local launcher artwork, 2026-11-30
+
+The Windows and Linux release packages are built with the legacy artwork
+directory absent. Both native packaging scripts run `scripts/audit_artwork.py`
+on the completed staging directory. Temporary game files, rendered screens and
+the user's thumbnail cache belong outside it.
+
+The owned-game regression tests exercise the actual Steam content. Set
+`CATAPULT_TEST_ART_STEAM` to a Steam client with both originals installed,
+`CM_TEST_BLOCK_CONTENT` to the CastleMiner Z Content directory, and
+`CM_TEST_BLOCK_ASSETS` to the matching prepared Redux assets directory. Run:
+
+```
+cargo test --locked -p catapult reads_owned_game_menu_art -- --ignored
+cargo test --locked -p catapult owned_content_matches_prepared_terrain -- --ignored
+```
+
+CastleMiner Z and Warfare supplied their original 1280×720 backgrounds and
+named title sprites. Both matched an independent decode pixel for pixel, and
+all 44 block thumbnails matched between original terrain and prepared terrain.
+On Linux under WSL2 the 17-screen render check also ran on an empty profile
+without Steam content. Physical Steam Deck rendering still needs verification.
+
 ## CMZ Redux installer, 2026-11-30
 
 The Windows and Linux integration tests used a packaged release and independently

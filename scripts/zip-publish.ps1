@@ -12,6 +12,8 @@ if (-not (Test-Path -LiteralPath $root -PathType Container)) {
 }
 
 $zipPath = Join-Path $root $ZipName
+& python (Join-Path $PSScriptRoot '../native/scripts/audit_artwork.py') $root --legacy --replacing-zip $ZipName
+if ($LASTEXITCODE -ne 0) { throw 'Package artwork audit failed.' }
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 
 $zipLeaf = Split-Path -Leaf $zipPath

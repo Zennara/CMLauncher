@@ -20,4 +20,5 @@ dotnet publish "$repo_root/src/SteamHelper/SteamHelper.csproj" -c Release -r lin
 chmod +x -- "$output/catapult" "$output/steam-helper/SteamHelper"
 cp -- "$native_root/README.md" "$native_root/THIRD-PARTY.md" "$native_root/VALIDATION.md" "$output/"
 python3 "$native_root/scripts/collect-licenses.py" "$output/third-party-rust" --target x86_64-unknown-linux-gnu
+python3 "$native_root/scripts/audit_artwork.py" "$output"
 echo "Built $output. Add catapult as a non-Steam game with --fullscreen for Gaming Mode."

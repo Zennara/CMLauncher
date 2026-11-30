@@ -1,2 +1,8 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Keep private local game artwork out of Git source archives.
+src/CMLauncher/assets/** export-ignore
+src/CMLauncher/icon.ico export-ignore
+**/.castleminer/** export-ignore
+**/block-thumbnails.bin export-ignore

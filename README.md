@@ -67,10 +67,10 @@ cd Catapult
 dotnet build CMLauncher.NET.sln
 ```
 
-To publish a self-contained release zip, use the included PowerShell script:
+Publishing the legacy WPF launcher requires Python 3 on PATH for the artwork check. Use a new staging directory for the self-contained ZIP.
 
 ```powershell
-./scripts/zip-publish.ps1
+dotnet publish src/CMLauncher/CMLauncher.csproj -c Release -r win-x64 -p:PublishDir="$PWD/publish-wpf"
 ```
 
 The launcher expects `depot-downloader/DepotDownloader.exe` to exist relative to its own executable. Ensure the DepotDownloader project is built and placed in that location before running.
