@@ -1,6 +1,6 @@
 use super::*;
 
-const ACCENT: Color32 = Color32::from_rgb(183, 28, 28);
+pub(super) const ACCENT: Color32 = Color32::from_rgb(183, 28, 28);
 const SIDEBAR: Color32 = Color32::from_rgb(26, 26, 26);
 const HEADER: Color32 = Color32::from_rgb(27, 27, 27);
 
@@ -127,26 +127,35 @@ impl Launcher {
                         ui.add_space(20.);
                         ui.label(
                             RichText::new(self.entry().label())
-                            .size(12.)
-                            .strong()
-                            .color(Color32::WHITE),
+                                .size(12.)
+                                .strong()
+                                .color(Color32::WHITE),
                         );
                     });
-                    if !self.product_page() {
+                    let redux = self.entry() == Entry::Port(Port::CmzRedux);
+                    if redux || !self.product_page() {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.;
-                            for (page, text) in [
-                                (Page::Play, "Play"),
-                                (Page::Library, "Installations"),
-                                (Page::PatchNotes, "Patch Notes"),
-                            ] {
+                            let tabs: &[(Page, &str)] = if redux {
+                                &[
+                                    (Page::Port(Port::CmzRedux), "Play"),
+                                    (Page::ReduxLibrary, "Installations"),
+                                ]
+                            } else {
+                                &[
+                                    (Page::Play, "Play"),
+                                    (Page::Library, "Installations"),
+                                    (Page::PatchNotes, "Patch Notes"),
+                                ]
+                            };
+                            for &(page, text) in tabs {
                                 let active = self.page == page
                                     || (page == Page::Library && self.page == Page::Install);
                                 let response = ui.add_sized(
                                     [
-                                        if page == Page::Library {
+                                        if matches!(page, Page::Library | Page::ReduxLibrary) {
                                             118.
-                                        } else if page == Page::Play {
+                                        } else if matches!(page, Page::Play | Page::Port(_)) {
                                             66.
                                         } else {
                                             114.
@@ -174,7 +183,10 @@ impl Launcher {
             self.play_bar(ctx);
         }
         let content_page = self.page;
-        let hero = matches!(content_page, Page::Play | Page::Resurrection | Page::Port(_));
+        let hero = matches!(
+            content_page,
+            Page::Play | Page::Resurrection | Page::Port(_)
+        );
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -194,6 +206,7 @@ impl Launcher {
                 } else {
                     egui::ScrollArea::vertical().show(ui, |ui| match content_page {
                         Page::Library | Page::Install => self.library(ui),
+                        Page::ReduxLibrary => self.redux_library(ui),
                         Page::Steam => self.steam_page(ui),
                         Page::Settings => self.settings_page(ui),
                         Page::PatchNotes => self.patch_notes(ui),
@@ -299,8 +312,11 @@ impl Launcher {
                             });
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.entry() == Entry::Port(Port::CmzRedux) {
+                            self.redux_button(ui);
+                            return;
+                        }
                         let resurrection = self.page == Page::Resurrection;
-                        // Rust rewrites cannot be installed yet.
                         let port = matches!(self.page, Page::Port(_));
                         let can_play = !port
                             && self.available()
@@ -316,9 +332,9 @@ impl Launcher {
                             } else {
                                 "PLAY"
                             })
-                                .size(16.)
-                                .strong()
-                                .color(Color32::WHITE),
+                            .size(16.)
+                            .strong()
+                            .color(Color32::WHITE),
                         )
                         .fill(ACCENT)
                         .corner_radius(4.);

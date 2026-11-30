@@ -2,6 +2,31 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+## CMZ Redux installer, 2026-11-30
+
+The Windows and Linux integration tests used a packaged release and independently
+found the actual CastleMiner Z Steam installation. Both completed the native
+conversion, registered the game in an isolated application menu, preserved a
+test save, and restored **Launch** after reopening Catapult. The source verifier
+matched all 916 files in Steam manifest `4451772915347819054`. Release acquisition
+tests cover digest mismatches, failed HTTP requests, timeouts, and retries.
+
+The fallback test used the 916 original files from a previously downloaded Steam
+depot and a local helper completion receipt. It used the final `v0.1.0-preview.1`
+package, reopened the resulting installation, and launched the real Windows game
+through Catapult. It rendered 90 frames on an RTX 4070 using DX12, exercised save
+and graphics recovery, and exited successfully.
+
+The launcher suites include an isolated check for missing Windows DirectX audio libraries.
+The packaged Steam helper passed 82 Windows checks and 81 Linux checks, plus
+its real-process protocol test on each platform. The 17-screen render check
+includes the Redux bottom progress bar and installed state.
+
+Linux validation used Ubuntu 24.04 under WSL2, Xvfb, and Vulkan software rendering.
+The game completed its 90-frame smoke run, and the native audio tests exercised
+80 authored cues and all 12 streaming tracks. The test release is x86-64.
+Physical Steam Deck play and an authenticated Steam CDN transfer remain untested.
+
 ## Stable release comparisons, 2026-11-30
 
 The 39 public builds use the previous public manifest as their baseline. The

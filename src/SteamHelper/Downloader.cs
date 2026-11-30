@@ -13,7 +13,8 @@ internal static class Downloader
         progress(0, 0, "Requesting access to the Steam depot.");
         // Steam grants the depot key and manifest request code only for authorized content.
         var key = await steam.Apps.GetDepotDecryptionKey(spec.DepotId, spec.AppId).ToTask().WaitAsync(TimeSpan.FromSeconds(30), token);
-        if (key.Result != EResult.OK) throw new UserError($"Steam denied depot access: {key.Result}. This account must own the game.");
+        if (key.Result == EResult.AccessDenied) throw new DepotAccessDeniedError();
+        if (key.Result != EResult.OK) throw new UserError($"Steam could not supply the depot key: {key.Result}.");
         var code = await steam.Content.GetManifestRequestCode(spec.DepotId, spec.AppId, spec.ManifestId, spec.Branch).WaitAsync(TimeSpan.FromSeconds(30), token);
         if (code == 0) throw new UserError("Steam did not authorize this historical manifest. Check ownership and branch access.");
         var available = await steam.Content.GetServersForSteamPipe().WaitAsync(TimeSpan.FromSeconds(30), token);

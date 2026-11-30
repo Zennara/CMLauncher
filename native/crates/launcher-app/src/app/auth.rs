@@ -157,6 +157,12 @@ impl Launcher {
         } else {
             self.persistence_notice = "Login is available for this session only.".into();
         }
+        if std::mem::take(&mut self.redux.resume_install) {
+            self.open_entry(Entry::Port(Port::CmzRedux));
+            if self.redux.status.action == crate::redux_install::Action::Install {
+                self.redux_primary();
+            }
+        }
     }
 
     pub(super) fn accept_profile(&mut self, event: &helper::Event) {
@@ -192,6 +198,8 @@ impl Launcher {
         self.operation.clear();
         self.challenge = None;
         self.pending_download = None;
+        self.redux.clear_depot();
+        self.redux.resume_install = false;
         self.password.clear();
         self.guard.clear();
         self.avatar = None;

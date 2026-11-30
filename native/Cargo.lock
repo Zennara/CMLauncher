@@ -574,14 +574,18 @@ dependencies = [
  "anyhow",
  "eframe",
  "embed-resource",
+ "fs2",
  "gilrs",
  "image",
  "keyring",
  "launcher-core",
+ "libloading",
  "open",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
  "wgpu",
 ]
 

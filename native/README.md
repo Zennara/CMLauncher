@@ -2,8 +2,8 @@
 
 Rust/egui launcher with a private C# SteamKit2 helper for CastleMiner Z and
 CastleMiner Warfare. It does not invoke or link the old DepotDownloader project.
-The WPF implementation remains alongside it during development. CMZ-Online is
-reserved for a future CMZ client, not included in this implementation.
+Catapult also installs CMZ Redux from its native Windows and Linux releases.
+The WPF implementation remains alongside it during development.
 
 ## Run
 
@@ -25,6 +25,26 @@ At startup, sign in to Steam or choose **Proceed offline**. A saved Steam sessio
 is restored automatically. Offline mode allows local games, folder imports, and
 cached versions; the Install button is disabled for versions that need a Steam
 download. Open the account header to sign in later.
+
+### CMZ Redux
+
+1. Choose **CMZ Redux** in the sidebar and select **Download**. Catapult fetches
+   the native release for Windows or Linux x86-64. This step works without a Steam login.
+2. Select **Install**. Catapult checks CastleMiner Z in your Steam libraries,
+   your Catapult installations, and the compatible depot cache. If the 916 original
+   files match the release, installation can finish offline. Otherwise, sign in
+   with a Steam account that owns CastleMiner Z to fetch the compatible depot.
+   The bottom bar shows download and conversion progress.
+3. Select **Launch**, or open **CMZ Redux** from the Windows Start menu or Linux
+   applications menu. Both open the same installation and save directory.
+
+Catapult lists the game under **CMZ Redux > Installations**. Program files come
+from the public [CMZ Redux releases](https://github.com/Zennara/CMZ-Redux-Releases/releases).
+On Windows, Install checks for the two legacy DirectX audio libraries used by the game.
+If they are missing, follow Catapult's **Get the DirectX runtime** link and run Microsoft's
+setup. Select **Install** again to finish registering the already-prepared files.
+
+### Original CastleMiner games
 
 1. Choose CastleMiner Z or Warfare from the original game sidebar.
 2. Open **Installations > New Installation**, choose an icon, name the installation, and select a historical build.
@@ -135,7 +155,7 @@ packages only; they do not push, publish, update the old launcher, or touch save
 Ship the helper's `third-party/` folder with it.
 
 Use `catapult --data-dir <isolated-fixture> --smoke-output <new-folder>` for
-twelve native screenshots and a JSON report, including progress and patch notes,
+seventeen native screenshots and a JSON report, including Redux installation progress and patch notes,
 starting with the sign-in gate and
 then explicitly proceeding offline. This mode never accesses the credential vault, authenticates, or
 launches a game automatically. It is render validation, not end-to-end download

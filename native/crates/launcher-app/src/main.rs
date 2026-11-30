@@ -4,6 +4,9 @@ mod app;
 mod controller;
 mod helper;
 mod keyboard;
+mod redux_app;
+mod redux_install;
+mod redux_package;
 
 fn main() {
     if let Err(error) = run() {

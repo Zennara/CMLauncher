@@ -898,7 +898,7 @@ impl LauncherStore {
     }
 }
 
-pub(crate) fn atomic_json(path: &Path, value: &impl Serialize) -> Result<()> {
+pub fn atomic_json(path: &Path, value: &impl Serialize) -> Result<()> {
     ensure_no_links(path)?;
     let parent = path.parent().context("File has no parent directory")?;
     create_safe_dir(parent)?;
@@ -952,7 +952,7 @@ fn unique_directory(parent: &Path, prefix: &str) -> Result<PathBuf> {
     bail!("Could not allocate a unique staging directory")
 }
 
-pub(crate) fn create_safe_dir(path: &Path) -> Result<()> {
+pub fn create_safe_dir(path: &Path) -> Result<()> {
     ensure_no_links(path)?;
     fs::create_dir_all(path)?;
     ensure_no_links(path)

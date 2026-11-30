@@ -2,6 +2,7 @@ mod assets;
 mod auth;
 mod patch_notes;
 mod progress;
+mod redux;
 mod shell;
 use crate::{
     controller::{navigation_event, Action, Controller},
@@ -25,8 +26,7 @@ pub struct Options {
     pub fullscreen: bool,
     pub smoke_output: Option<PathBuf>,
 }
-/// Rust rewrites with their own sidebar entries. They have no Steam depot, so they are not
-/// `Game` values, and installations for them do not exist yet.
+/// Standalone Rust games with their own sidebar entries and release distribution.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Port {
     CmzRedux,
@@ -87,6 +87,7 @@ enum Page {
     Resurrection,
     Port(Port),
     Library,
+    ReduxLibrary,
     Install,
     Steam,
     Settings,
@@ -140,6 +141,8 @@ enum Job {
     Scan(Vec<SteamInstall>),
     GameStarted,
     Progress(StoreProgress),
+    ReduxProgress(crate::redux_install::Progress),
+    ReduxDone(Result<redux::Outcome, redux::Failure>),
 }
 struct PendingDownload {
     stage: DownloadStage,
@@ -193,6 +196,7 @@ pub struct Launcher {
     operation: String,
     challenge: Option<Challenge>,
     pending_download: Option<PendingDownload>,
+    redux: redux::State,
     progress: (u64, u64),
     file_progress: Option<StoreProgress>,
     progress_log: std::collections::VecDeque<String>,
@@ -324,6 +328,7 @@ impl Launcher {
             operation: String::new(),
             challenge: None,
             pending_download: None,
+            redux: Default::default(),
             progress: (0, 0),
             file_progress: None,
             progress_log: Default::default(),
@@ -397,12 +402,16 @@ impl Launcher {
         match self.page {
             Page::Resurrection => Entry::Resurrection,
             Page::Port(port) => Entry::Port(port),
+            Page::ReduxLibrary => Entry::Port(Port::CmzRedux),
             _ => Entry::Game(self.game),
         }
     }
     /// Pages without Steam installations: a hero and one store or status button.
     fn product_page(&self) -> bool {
-        matches!(self.page, Page::Resurrection | Page::Port(_))
+        matches!(
+            self.page,
+            Page::Resurrection | Page::Port(_) | Page::ReduxLibrary
+        )
     }
     fn open_entry(&mut self, entry: Entry) {
         match entry {
@@ -411,6 +420,10 @@ impl Launcher {
                 self.page = Page::Play;
             }
             Entry::Resurrection => self.page = Page::Resurrection,
+            Entry::Port(Port::CmzRedux) => {
+                self.page = Page::Port(Port::CmzRedux);
+                self.refresh_redux();
+            }
             Entry::Port(port) => self.page = Page::Port(port),
         }
     }
@@ -445,6 +458,8 @@ impl Launcher {
     fn poll_jobs(&mut self, ctx: &egui::Context) {
         while let Ok(job) = self.rx.try_recv() {
             match job {
+                Job::ReduxProgress(p) => self.redux.progress = Some(p),
+                Job::ReduxDone(r) => self.redux_done(r),
                 Job::Progress(progress) => {
                     if self.busy {
                         self.push_progress_log(format!(
@@ -493,6 +508,7 @@ impl Launcher {
                 Job::Scan(items) => self.steam_installs = items,
                 Job::GameStarted => {
                     self.game_running = true;
+                    self.redux.progress = None;
                     self.request_close = self.settings.close_on_launch;
                 }
             }
@@ -528,7 +544,9 @@ impl Launcher {
         self.begin_login(username, LoginSecret::Password(password));
     }
     fn cancel(&mut self) {
-        if self.login_pending.is_some() || (!self.signed_in && self.pending_download.is_none()) {
+        if self.login_pending.is_some()
+            || (!self.signed_in && self.pending_download.is_none() && self.redux.depot.is_none())
+        {
             self.account_epoch += 1;
             self.login_pending = None;
             self.helper = None;
@@ -557,6 +575,7 @@ impl Launcher {
                     self.operation.clear();
                     self.signed_in = false;
                     self.helper = None;
+                    self.redux.clear_depot();
                     self.login_pending = None;
                     self.challenge = None;
                     self.pending_download = None;
@@ -619,6 +638,13 @@ impl Launcher {
                 }
                 "progress" => {
                     self.progress = (event.completed, event.total);
+                    if self.redux.depot.is_some() {
+                        self.redux.progress = Some(crate::redux_install::Progress::bytes(
+                            "Downloading CastleMiner Z from Steam".into(),
+                            event.completed,
+                            event.total,
+                        ));
+                    }
                     self.push_progress_log(event.message.clone());
                     self.message = event.message;
                 }
@@ -626,7 +652,7 @@ impl Launcher {
                     if event.code == "auth_expired" && self.account_io_enabled {
                         self.queue_vault_write(VaultCommand::Forget(self.account_epoch));
                     }
-                    self.error = Some(event.message);
+                    self.error = Some(self.redux.steam_error(&event.code, event.message));
                     self.operation.clear();
                     self.challenge = None;
                     self.pending_download = None;
@@ -637,7 +663,9 @@ impl Launcher {
                 }
                 "complete" if event.operation == "download" => {
                     self.operation.clear();
-                    if let Some(pending) = self.pending_download.take() {
+                    if let Some(depot) = self.redux.depot.take() {
+                        self.finish_redux_depot(depot);
+                    } else if let Some(pending) = self.pending_download.take() {
                         let store = self.progress_store();
                         self.job("Finishing installation…", move || {
                             store.finish_download(&pending.stage)?;
@@ -1280,6 +1308,7 @@ impl Launcher {
                 12 => Page::Port(Port::CmzRedux),
                 13 => Page::Port(Port::CmwRedux),
                 14 => Page::Port(Port::CmRedux),
+                15 | 16 => Page::ReduxLibrary,
                 8 => {
                     self.select_game(Game::Cmw);
                     Page::Play
@@ -1308,13 +1337,26 @@ impl Launcher {
                 self.select_game(Game::Cmz);
                 self.page = Page::PatchNotes;
             }
-            if self.smoke_index >= 15 {
+            if self.smoke_index == 15 {
+                self.busy = true;
+                self.redux.status.action = crate::redux_install::Action::Install;
+                self.redux.progress = Some(crate::redux_install::Progress {
+                    label: "Preparing item icons (11/12)".into(),
+                    fraction: Some(0.85),
+                });
+            }
+            if self.smoke_index == 16 {
+                self.busy = false;
+                self.redux.progress = None;
+                self.redux.status.action = crate::redux_install::Action::Launch;
+            }
+            if self.smoke_index >= 17 {
                 let _ = std::fs::write(output.join("report.json"), json!({"screenshots":self.smoke_index,"installations":self.installations.len(),"error":self.error,"scope":"render-only; no login, game launch or library mutation"}).to_string());
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         self.frames += 1;
-        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 15 {
+        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 17 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
             self.smoke_waiting = true;
         }
@@ -1388,6 +1430,162 @@ mod tests {
                 ..Default::default()
             },
         )
+    }
+    #[test]
+    fn redux_starts_with_download_and_keeps_its_own_library() {
+        let mut app = app();
+        app.proceed_offline();
+        app.open_entry(Entry::Port(Port::CmzRedux));
+        assert_eq!(
+            app.redux.status.action,
+            crate::redux_install::Action::Download
+        );
+        app.page = Page::ReduxLibrary;
+        assert_eq!(app.entry(), Entry::Port(Port::CmzRedux));
+        app.open_entry(Entry::Game(Game::Cmz));
+        assert_eq!(app.entry(), Entry::Game(Game::Cmz));
+    }
+
+    #[test]
+    #[ignore = "requires a locally packaged native Redux release and an owned CastleMiner Z installation"]
+    fn redux_release_round_trip() {
+        use crate::redux_install::{Action as Phase, InstallOutcome, Installer};
+        use std::{fs, path::Path};
+        assert!(std::env::var_os("CM_REDUX_RELEASE_FIXTURE").is_some());
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let root = app.store.root().to_owned();
+        println!("Isolated Redux installation: {}", root.display());
+        let settle = |app: &mut Launcher| {
+            let start = Instant::now();
+            let mut saw_measured_progress = false;
+            while app.busy || !app.operation.is_empty() {
+                app.poll_jobs(&ctx);
+                saw_measured_progress |= app
+                    .redux
+                    .progress
+                    .as_ref()
+                    .is_some_and(|p| p.fraction.is_some());
+                assert!(
+                    start.elapsed() < Duration::from_secs(1800),
+                    "Timed out: {}",
+                    app.message
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(app.error.is_none(), "{:?}", app.error);
+            saw_measured_progress
+        };
+        app.proceed_offline();
+        app.open_entry(Entry::Port(Port::CmzRedux));
+        assert_eq!(app.redux.status.action, Phase::Download);
+        app.redux_primary();
+        settle(&mut app);
+        assert_eq!(app.redux.status.action, Phase::Install);
+        let installer = Installer::new(&app.store).unwrap();
+        let legacy = app
+            .store
+            .installations_path(Game::Cmz)
+            .join("Damaged metadata");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("installation-info.json"), b"{").unwrap();
+
+        // An empty source must leave Install available and explain the Steam requirement.
+        let InstallOutcome::NeedsSteam(depot) =
+            installer.install_from(vec![], &mut |_| {}).unwrap()
+        else {
+            panic!("empty source accepted")
+        };
+        assert!(!depot.manifest().is_empty());
+        assert!(
+            installer.install_from(vec![], &mut |_| {}).is_err(),
+            "second installer acquired the same stage"
+        );
+        app.redux_done(Ok(redux::Outcome::Install(InstallOutcome::NeedsSteam(
+            depot,
+        ))));
+        assert!(app.error.as_deref().unwrap().contains("owns it"));
+        assert_eq!(app.redux.status.action, Phase::Install);
+
+        let InstallOutcome::NeedsSteam(depot) =
+            installer.install_from(vec![], &mut |_| {}).unwrap()
+        else {
+            panic!("missing depot")
+        };
+        app.redux.depot = Some(depot);
+        let message = app
+            .redux
+            .steam_error("depot_access_denied", "Access denied".into());
+        assert!(message.contains("CastleMiner Z") && app.redux.depot.is_none());
+        app.error = None;
+        let saw_progress = if let Some(owned) = std::env::var_os("CM_REDUX_TEST_DEPOT_CONTENT") {
+            let InstallOutcome::NeedsSteam(depot) =
+                installer.install_from(vec![], &mut |_| {}).unwrap()
+            else {
+                panic!("missing depot")
+            };
+            fn copy_tree(source: &Path, dest: &Path) {
+                fs::create_dir(dest).unwrap();
+                for item in fs::read_dir(source).unwrap() {
+                    let item = item.unwrap();
+                    let to = dest.join(item.file_name());
+                    if item.file_type().unwrap().is_dir() {
+                        copy_tree(&item.path(), &to)
+                    } else {
+                        fs::copy(item.path(), to).unwrap();
+                    }
+                }
+            }
+            let content = depot.destination().join("Content");
+            copy_tree(Path::new(&owned), &content);
+            launcher_core::atomic_json(&depot.destination().join(".cm-launcher-download.json"),&json!({
+                "protocol":1,"complete":true,"app_id":253430,"depot_id":253431,"manifest_id":depot.manifest()
+            })).unwrap();
+            app.finish_redux_depot(depot);
+            settle(&mut app)
+        } else {
+            app.settings.steam_root =
+                std::env::var_os("CM_REDUX_TEST_STEAM_ROOT").map(PathBuf::from);
+            app.redux_primary();
+            settle(&mut app)
+        };
+        assert!(
+            saw_progress,
+            "no measured background conversion progress reached Catapult"
+        );
+        assert_eq!(app.redux.status.action, Phase::Launch);
+        fs::write(installer.data().join("keep-test-save"), b"saved game").unwrap();
+        drop(app);
+        let mut reopened = Launcher::from_context(
+            &ctx,
+            Options {
+                data_dir: Some(root.clone()),
+                ..Default::default()
+            },
+        );
+        reopened.proceed_offline();
+        reopened.open_entry(Entry::Port(Port::CmzRedux));
+        assert_eq!(reopened.redux.status.action, Phase::Launch);
+        assert_eq!(
+            fs::read(installer.data().join("keep-test-save")).unwrap(),
+            b"saved game"
+        );
+        assert!(fs::read_dir(root.join("cmz-redux/test-applications"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|f| f
+                .path()
+                .extension()
+                .is_some_and(|e| e == "lnk" || e == "desktop")));
+        if let Some(output) = std::env::var_os("CM_REDUX_TEST_GAME_SMOKE_DIR") {
+            reopened.redux_primary();
+            settle(&mut reopened);
+            assert_eq!(reopened.message, "CMZ Redux closed.");
+            let report: serde_json::Value =
+                serde_json::from_slice(&fs::read(Path::new(&output).join("report.json")).unwrap())
+                    .unwrap();
+            assert!(report["ready_frames"].as_u64().unwrap() > 0);
+        }
     }
     #[test]
     fn background_controller_cannot_navigate_activate_or_type() {
@@ -1547,7 +1745,10 @@ impl eframe::App for Launcher {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_confirmation = true;
         }
-        if self.error.is_some() || self.busy || !self.operation.is_empty() {
+        self.redux_progress_bar(ctx);
+        if self.error.is_some()
+            || (self.redux.progress.is_none() && (self.busy || !self.operation.is_empty()))
+        {
             egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
                 if let Some(error) = &self.error {
                     ui.colored_label(Color32::from_rgb(255, 158, 137), error);

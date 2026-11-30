@@ -23,6 +23,7 @@ internal static class Program
 
 internal class UserError(string message) : Exception(message);
 internal sealed class AuthExpiredError() : UserError("Saved Steam sign-in expired. Sign in again.");
+internal sealed class DepotAccessDeniedError() : UserError("Steam denied this account access to the game's depot.");
 
 internal static class Wire
 {
@@ -153,6 +154,7 @@ internal sealed class Host : IAsyncDisposable
         }
         catch (OperationCanceledException) { Wire.Send(new { id, type = "error", message = "Operation canceled." }); }
         catch (AuthExpiredError error) { Wire.Send(new { id, type = "error", code = "auth_expired", message = error.Message }); }
+        catch (DepotAccessDeniedError error) { Wire.Send(new { id, type = "error", code = "depot_access_denied", message = error.Message }); }
         catch (UserError error) { Wire.Send(new { id, type = "error", message = error.Message }); }
         catch (Exception error)
         {
