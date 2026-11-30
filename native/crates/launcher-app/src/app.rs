@@ -29,9 +29,9 @@ pub struct Options {
 /// `Game` values, and installations for them do not exist yet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Port {
-    Siege,
-    Ballista,
-    Cornerstone,
+    CmzRedux,
+    CmwRedux,
+    CmRedux,
 }
 /// One sidebar product, in display order. `art` indexes the logo, backdrop and title art.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -42,18 +42,18 @@ enum Entry {
 }
 impl Entry {
     const SIDEBAR: [Entry; 6] = [
-        Entry::Port(Port::Siege),
-        Entry::Port(Port::Ballista),
-        Entry::Port(Port::Cornerstone),
+        Entry::Port(Port::CmzRedux),
+        Entry::Port(Port::CmwRedux),
+        Entry::Port(Port::CmRedux),
         Entry::Game(Game::Cmz),
         Entry::Game(Game::Cmw),
         Entry::Resurrection,
     ];
     fn label(self) -> &'static str {
         match self {
-            Entry::Port(Port::Siege) => "CMZ: Siege",
-            Entry::Port(Port::Ballista) => "CMW: Ballista",
-            Entry::Port(Port::Cornerstone) => "CM: Cornerstone",
+            Entry::Port(Port::CmzRedux) => "CMZ Redux",
+            Entry::Port(Port::CmwRedux) => "CMW Redux",
+            Entry::Port(Port::CmRedux) => "CM Redux",
             Entry::Game(Game::Cmz) => "CastleMiner Z",
             Entry::Game(Game::Cmw) => "CastleMiner Warfare",
             Entry::Resurrection => "CMZ Resurrection",
@@ -64,9 +64,9 @@ impl Entry {
             Entry::Game(Game::Cmz) => 0,
             Entry::Game(Game::Cmw) => 1,
             Entry::Resurrection => 2,
-            Entry::Port(Port::Siege) => 3,
-            Entry::Port(Port::Ballista) => 4,
-            Entry::Port(Port::Cornerstone) => 5,
+            Entry::Port(Port::CmzRedux) => 3,
+            Entry::Port(Port::CmwRedux) => 4,
+            Entry::Port(Port::CmRedux) => 5,
         }
     }
     /// Prefix for the decorative news placeholders on the hero page.
@@ -75,9 +75,7 @@ impl Entry {
             Entry::Game(Game::Cmz) => "CMZ",
             Entry::Game(Game::Cmw) => "CMW",
             Entry::Resurrection => "CMZRE",
-            Entry::Port(Port::Siege) => "Siege",
-            Entry::Port(Port::Ballista) => "Ballista",
-            Entry::Port(Port::Cornerstone) => "Cornerstone",
+            Entry::Port(_) => self.label(),
         }
     }
 }
@@ -1279,9 +1277,9 @@ impl Launcher {
                 5 => Page::Settings,
                 6 => Page::Changelog,
                 7 => Page::Resurrection,
-                12 => Page::Port(Port::Siege),
-                13 => Page::Port(Port::Ballista),
-                14 => Page::Port(Port::Cornerstone),
+                12 => Page::Port(Port::CmzRedux),
+                13 => Page::Port(Port::CmwRedux),
+                14 => Page::Port(Port::CmRedux),
                 8 => {
                     self.select_game(Game::Cmw);
                     Page::Play
