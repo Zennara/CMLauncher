@@ -69,6 +69,10 @@ fn run() -> anyhow::Result<()> {
 fn native_options(options: &app::Options, _opengl: bool) -> eframe::NativeOptions {
     let native = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/catapult.png"))
+                    .expect("embedded Catapult icon must decode"),
+            )
             .with_inner_size([1000., 600.])
             .with_min_inner_size([800., 600.])
             .with_fullscreen(options.fullscreen),
