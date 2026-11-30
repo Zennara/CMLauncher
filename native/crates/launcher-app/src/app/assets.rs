@@ -1,211 +1,106 @@
-use eframe::egui;
-pub const LOGOS: &[&[u8]] = &[
-    include_bytes!("../../../../../src/CMLauncher/assets/logos/cmz.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/logos/cmw.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/logos/cmzre.jpg"),
-    include_bytes!("../../../../../src/CMLauncher/assets/blocks/Bloodstone.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/blocks/StoneCrate.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/blocks/Grass.png"),
-];
-pub const BACKDROPS: &[&[u8]] = &[
-    include_bytes!("../../../../../src/CMLauncher/assets/backdrops/cmz-backdrop.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/backdrops/cmw-backdrop.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/backdrops/cmzre-backdrop.jpg"),
-    include_bytes!("../../../../../src/CMLauncher/assets/backdrops/cmzonline-backdrop.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/backdrops/cmwremake-backdrop.png"),
-];
-pub const WORDARTS: &[&[u8]] = &[
-    include_bytes!("../../../../../src/CMLauncher/assets/wordarts/castleminerz.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/wordarts/castleminerwarfare.png"),
-    include_bytes!("../../../../../src/CMLauncher/assets/wordarts/castleminerzresurrection.png"),
-];
-pub const BLOCKS: &[(&str, &[u8])] = &[
-    (
-        "Bedrock.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Bedrock.png"),
-    ),
-    (
-        "Bloodstone.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Bloodstone.png"),
-    ),
-    (
-        "BloodstoneCrate.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/BloodstoneCrate.png"),
-    ),
-    (
-        "C4.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/C4.png"),
-    ),
-    (
-        "CoalOre.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/CoalOre.png"),
-    ),
-    (
-        "CopperCrate.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/CopperCrate.png"),
-    ),
-    (
-        "CopperOre.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/CopperOre.png"),
-    ),
-    (
-        "CopperWall.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/CopperWall.png"),
-    ),
-    (
-        "Crate.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Crate.png"),
-    ),
-    (
-        "DiamondCrate.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/DiamondCrate.png"),
-    ),
-    (
-        "DiamondOre.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/DiamondOre.png"),
-    ),
-    (
-        "DiamondWall.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/DiamondWall.png"),
-    ),
-    (
-        "Dirt.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Dirt.png"),
-    ),
-    (
-        "GoldCrate.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/GoldCrate.png"),
-    ),
-    (
-        "GoldOre.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/GoldOre.png"),
-    ),
-    (
-        "GoldWall.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/GoldWall.png"),
-    ),
-    (
-        "Grass.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Grass.png"),
-    ),
-    (
-        "Ice.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Ice.png"),
-    ),
-    (
-        "IronCrate.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/IronCrate.png"),
-    ),
-    (
-        "IronOre.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/IronOre.png"),
-    ),
-    (
-        "IronWall.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/IronWall.png"),
-    ),
-    (
-        "IronWindow.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/IronWindow.png"),
-    ),
-    (
-        "Lantern.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Lantern.png"),
-    ),
-    (
-        "LanternFancy.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/LanternFancy.png"),
-    ),
-    (
-        "Lava.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Lava.png"),
-    ),
-    (
-        "Leaves.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Leaves.png"),
-    ),
-    (
-        "Log.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Log.png"),
-    ),
-    (
-        "LootBlock.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/LootBlock.png"),
-    ),
-    (
-        "LuckyLootBlock.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/LuckyLootBlock.png"),
-    ),
-    (
-        "RespawnBeacon.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/RespawnBeacon.png"),
-    ),
-    (
-        "Rock.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Rock.png"),
-    ),
-    (
-        "Sand.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Sand.png"),
-    ),
-    (
-        "Snow.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Snow.png"),
-    ),
-    (
-        "SpaceGoo.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/SpaceGoo.png"),
-    ),
-    (
-        "SpaceRock.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/SpaceRock.png"),
-    ),
-    (
-        "SpawnerAlien.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/SpawnerAlien.png"),
-    ),
-    (
-        "SpawnerBoss.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/SpawnerBoss.png"),
-    ),
-    (
-        "SpawnerMonster.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/SpawnerMonster.png"),
-    ),
-    (
-        "StickWindow.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/StickWindow.png"),
-    ),
-    (
-        "StoneCrate.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/StoneCrate.png"),
-    ),
-    (
-        "TeleportStation.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/TeleportStation.png"),
-    ),
-    (
-        "TNT.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/TNT.png"),
-    ),
-    (
-        "Window.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Window.png"),
-    ),
-    (
-        "Wood.png",
-        include_bytes!("../../../../../src/CMLauncher/assets/blocks/Wood.png"),
-    ),
-];
-pub fn texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> egui::TextureHandle {
-    let image = image::load_from_memory(bytes).expect("embedded original launcher asset");
-    let limit = ctx.input(|input| input.max_texture_side) as u32;
-    let image = if image.width() > limit || image.height() > limit {
-        image.resize(limit, limit, image::imageops::FilterType::Triangle)
+use super::{Entry, Game, Job, Launcher, Port};
+use crate::{block_art, local_art, redux_install::Installer};
+use eframe::egui::{self, TextureHandle};
+use image::RgbaImage;
+use launcher_core::LauncherStore;
+use std::path::Path;
+
+#[derive(Default)]
+pub(super) struct TitleArt {
+    icon: Option<TextureHandle>,
+    pub(super) wordmark: Option<TextureHandle>,
+    pub(super) backdrop: Option<TextureHandle>,
+}
+
+pub(super) struct Artwork {
+    originals: [TitleArt; 3],
+    has_local_blocks: bool,
+    pub(super) blocks: Vec<(String, TextureHandle)>,
+}
+
+impl Artwork {
+    pub(super) fn fallback(ctx: &egui::Context) -> Self {
+        Self {
+            originals: Default::default(),
+            has_local_blocks: false,
+            blocks: block_textures(ctx, block_art::fallbacks()),
+        }
+    }
+
+    fn load(ctx: &egui::Context, store: &LauncherStore, steam: Option<&Path>) -> Self {
+        let sources = local_art::Sources::discover(store, steam);
+        let originals = [
+            sources.load(Game::Cmz),
+            sources.load(Game::Cmw),
+            sources.load_resurrection(),
+        ]
+        .map(|art| TitleArt {
+            icon: art.icon.map(|im| texture(ctx, "game icon", im)),
+            wordmark: art.wordmark.map(|im| texture(ctx, "game title", im)),
+            backdrop: art.backdrop.map(|im| texture(ctx, "game background", im)),
+        });
+        let prepared: Vec<_> = Installer::new(store)
+            .ok()
+            .and_then(|i| i.prepared_art_directory())
+            .into_iter()
+            .collect();
+        let icons = block_art::load(
+            sources.content(Game::Cmz),
+            &prepared,
+            &store.root().join("artwork"),
+        );
+        Self {
+            originals,
+            has_local_blocks: icons.is_some(),
+            blocks: block_textures(ctx, icons.unwrap_or_else(block_art::fallbacks)),
+        }
+    }
+
+    pub(super) fn title(&self, entry: Entry) -> Option<&TitleArt> {
+        match entry {
+            Entry::Game(Game::Cmz) => Some(&self.originals[0]),
+            Entry::Game(Game::Cmw) => Some(&self.originals[1]),
+            Entry::Resurrection => Some(&self.originals[2]),
+            Entry::Port(_) => None,
+        }
+    }
+
+    pub(super) fn sidebar_icon(&self, entry: Entry) -> Option<&TextureHandle> {
+        if matches!(entry, Entry::Port(_)) && !self.has_local_blocks {
+            return None;
+        }
+        let key = match entry {
+            Entry::Port(Port::CmzRedux) => "Bloodstone.png",
+            Entry::Port(Port::CmwRedux) => "StoneCrate.png",
+            Entry::Port(Port::CmRedux) => "Grass.png",
+            _ => return self.title(entry)?.icon.as_ref(),
+        };
+        self.blocks
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, t)| t)
+    }
+}
+
+fn block_textures(
+    ctx: &egui::Context,
+    images: Vec<(&'static str, RgbaImage)>,
+) -> Vec<(String, TextureHandle)> {
+    images
+        .into_iter()
+        .map(|(key, image)| (key.to_owned(), texture(ctx, key, image)))
+        .collect()
+}
+
+fn texture(ctx: &egui::Context, name: &str, image: RgbaImage) -> TextureHandle {
+    let limit = ctx.input(|input| input.max_texture_side).clamp(1, 2048) as u32;
+    let image = if image.width().max(image.height()) > limit {
+        image::DynamicImage::ImageRgba8(image)
+            .resize(limit, limit, image::imageops::FilterType::Triangle)
+            .into_rgba8()
     } else {
         image
-    }
-    .into_rgba8();
+    };
     ctx.load_texture(
         name,
         egui::ColorImage::from_rgba_unmultiplied(
@@ -215,10 +110,22 @@ pub fn texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> egui::TextureHa
         egui::TextureOptions::LINEAR,
     )
 }
-pub fn textures(ctx: &egui::Context, prefix: &str, sources: &[&[u8]]) -> Vec<egui::TextureHandle> {
-    sources
-        .iter()
-        .enumerate()
-        .map(|(i, b)| texture(ctx, &format!("{prefix}-{i}"), b))
-        .collect()
+
+impl Launcher {
+    pub(super) fn poll_artwork(&mut self, ctx: &egui::Context) {
+        if !self.artwork_dirty || self.artwork_loading {
+            return;
+        }
+        self.artwork_dirty = false;
+        self.artwork_loading = true;
+        let store = self.store.clone();
+        let steam = self.settings.steam_root.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let art = Artwork::load(&ctx, &store, steam.as_deref());
+            let _ = tx.send(Job::Artwork(Box::new(art)));
+            ctx.request_repaint();
+        });
+    }
 }

@@ -93,26 +93,7 @@ namespace CMLauncher
 			return item?.ToString() ?? string.Empty;
 		}
 
-		private static void SetIconImage(Image img, string? iconName)
-		{
-			try
-			{
-				if (string.IsNullOrWhiteSpace(iconName)) { img.Source = null; return; }
-				var path = System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "assets", "blocks", iconName);
-				if (!System.IO.File.Exists(path)) { img.Source = null; return; }
-				var bmp = new BitmapImage();
-				bmp.BeginInit();
-				bmp.UriSource = new System.Uri(path, System.UriKind.Absolute);
-				bmp.CacheOption = BitmapCacheOption.OnLoad;
-				bmp.EndInit();
-				bmp.Freeze();
-				img.Source = bmp;
-			}
-			catch
-			{
-				img.Source = null;
-			}
-		}
+		private static void SetIconImage(Image img, string? iconName) => img.Source = InstallationArtwork.For(iconName);
 
 		private void RefreshList()
 		{
@@ -160,24 +141,7 @@ namespace CMLauncher
 			// Icon
 			var iconHost = new Border { Width = 48, Height = 48, Background = Brushes.Transparent, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
 			var img = new Image { Stretch = Stretch.Uniform };
-			if (!string.IsNullOrWhiteSpace(info.IconName))
-			{
-				try
-				{
-					var path = System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "assets", "blocks", info.IconName);
-					if (System.IO.File.Exists(path))
-					{
-						var bmp = new BitmapImage();
-						bmp.BeginInit();
-						bmp.UriSource = new System.Uri(path, System.UriKind.Absolute);
-						bmp.CacheOption = BitmapCacheOption.OnLoad;
-						bmp.EndInit();
-						bmp.Freeze();
-						img.Source = bmp;
-					}
-				}
-				catch { }
-			}
+			SetIconImage(img, info.IconName);
 			iconHost.Child = img;
 			Grid.SetColumn(iconHost, 0);
 			grid.Children.Add(iconHost);

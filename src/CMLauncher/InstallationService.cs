@@ -522,7 +522,7 @@ namespace CMLauncher
 		public static List<string> LoadAvailableIcons()
 		{
 			var blocksPath = GetBlocksAssetsPath();
-			if (!Directory.Exists(blocksPath)) return new List<string>();
+			if (!Directory.Exists(blocksPath)) return new List<string> { InstallationArtwork.DefaultKey };
 			var names = Directory.GetFiles(blocksPath)
 				.Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
 				.Select(Path.GetFileName)
@@ -530,6 +530,7 @@ namespace CMLauncher
 				.Cast<string>()
 				.ToList();
 			names.Sort(StringComparer.OrdinalIgnoreCase);
+			if (names.Count == 0) names.Add(InstallationArtwork.DefaultKey);
 			return names;
 		}
 

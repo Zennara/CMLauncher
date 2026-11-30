@@ -160,6 +160,7 @@ impl Launcher {
                     "CMZ Redux downloaded. Select Install to prepare your game files.".into()
             }
             Ok(Outcome::Install(InstallOutcome::Ready)) => {
+                self.artwork_dirty = true;
                 self.message = "CMZ Redux is installed and ready to launch.".into()
             }
             Ok(Outcome::Closed) => self.message = "CMZ Redux closed.".into(),

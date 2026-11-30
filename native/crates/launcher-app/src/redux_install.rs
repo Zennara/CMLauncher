@@ -255,6 +255,24 @@ impl Installer {
         Ok(Some(r))
     }
 
+    pub(crate) fn prepared_art_directory(&self) -> Option<PathBuf> {
+        let package = redux_package::installed(&self.package_cache()).ok()??;
+        let record = self.prepared(&package).ok()??;
+        Some(self.installation().join(record.assets))
+    }
+
+    pub(crate) fn cached_art_content(&self) -> Option<PathBuf> {
+        let package = redux_package::installed(&self.package_cache()).ok()??;
+        let cache = self.source_cache(&package);
+        let receipt = read_record::<SourceReceipt>(&cache.join("current.json")).ok()??;
+        if !slot_name(&receipt.slot, "depot-") {
+            return None;
+        }
+        let content = cache.join(receipt.slot).join("Content");
+        ensure_no_links(&content).ok()?;
+        content.is_dir().then_some(content)
+    }
+
     pub fn download(&self, progress: &mut dyn FnMut(Progress)) -> Result<()> {
         let _guard = self.lock()?;
         let report = |p: redux_package::PackageProgress| {

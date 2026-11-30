@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod account;
 mod app;
+mod block_art;
 mod controller;
 mod helper;
 mod keyboard;
+mod local_art;
 mod redux_app;
 mod redux_install;
 mod redux_package;

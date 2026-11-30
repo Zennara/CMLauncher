@@ -321,7 +321,7 @@
                 <StackPanel Grid.Row="0" Margin="0,5,0,0" x:Name="SidebarPanel">
                     <Button Style="{StaticResource SidebarButtonStyle}" Click="SidebarButton_Click" Tag="CMZ" Name="btnCMZ">
                         <StackPanel Orientation="Horizontal">
-                            <Image Source="pack://application:,,,/assets/logos/cmz.png" Width="18" Height="18" Margin="0,0,10,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <TextBlock Text="Z" Width="18" Margin="0,0,10,0" TextAlignment="Center" Foreground="#DE9595" FontWeight="Bold"/>
                             <StackPanel>
                                 <TextBlock Text="CASTLEMINER Z" FontWeight="SemiBold"/>
                             </StackPanel>
@@ -330,7 +330,7 @@
                     
                     <Button Style="{StaticResource SidebarButtonStyle}" Click="SidebarButton_Click" Tag="CMW" Name="btnCMW">
                         <StackPanel Orientation="Horizontal">
-                            <Image Source="pack://application:,,,/assets/logos/cmw.png" Width="18" Height="18" Margin="0,0,10,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <TextBlock Text="W" Width="18" Margin="0,0,10,0" TextAlignment="Center" Foreground="#ABBD97" FontWeight="Bold"/>
                             <StackPanel>
                                 <TextBlock Text="CM WARFARE" FontWeight="SemiBold"/>
                             </StackPanel>
@@ -340,7 +340,7 @@
                     <!-- New: CMZ Resurrection -->
                     <Button Style="{StaticResource SidebarButtonStyle}" Click="SidebarButton_Click" Tag="CMZRE" Name="btnCMZRE">
                         <StackPanel Orientation="Horizontal">
-                            <Image Source="pack://application:,,,/assets/logos/cmzre.jpg" Width="18" Height="18" Margin="0,0,10,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <TextBlock Text="R" Width="18" Margin="0,0,10,0" TextAlignment="Center" Foreground="#AAD1CA" FontWeight="Bold"/>
                             <StackPanel>
                                 <TextBlock Text="CMZ RESURRECTION" FontWeight="SemiBold"/>
                             </StackPanel>
@@ -385,7 +385,10 @@
             <!-- Content host with backdrop and wordart overlay -->
             <Grid Grid.Row="0">
                 <Image x:Name="BackdropImage" Stretch="UniformToFill" Opacity="0.9"/>
-                <Image x:Name="WordartImage" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Opacity="0.95" MaxWidth="520" Margin="0,-130,0,0"/>
+                <Grid x:Name="GameTitle" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" MaxWidth="520" Margin="0,-130,0,0">
+                    <TextBlock x:Name="FallbackTitle" FontSize="34" FontWeight="SemiBold" Foreground="White" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <Image x:Name="WordartImage" Stretch="Uniform" Opacity="0.95"/>
+                </Grid>
                 <Frame x:Name="MainContentFrame" NavigationUIVisibility="Hidden" Background="Transparent" BorderThickness="0" BorderBrush="Transparent"/>
             </Grid>
 

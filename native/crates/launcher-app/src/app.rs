@@ -33,7 +33,7 @@ enum Port {
     CmwRedux,
     CmRedux,
 }
-/// One sidebar product, in display order. `art` indexes the logo, backdrop and title art.
+/// One sidebar product, in display order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Entry {
     Port(Port),
@@ -57,16 +57,6 @@ impl Entry {
             Entry::Game(Game::Cmz) => "CastleMiner Z",
             Entry::Game(Game::Cmw) => "CastleMiner Warfare",
             Entry::Resurrection => "CMZ Resurrection",
-        }
-    }
-    fn art(self) -> usize {
-        match self {
-            Entry::Game(Game::Cmz) => 0,
-            Entry::Game(Game::Cmw) => 1,
-            Entry::Resurrection => 2,
-            Entry::Port(Port::CmzRedux) => 3,
-            Entry::Port(Port::CmwRedux) => 4,
-            Entry::Port(Port::CmRedux) => 5,
         }
     }
     /// Prefix for the decorative news placeholders on the hero page.
@@ -134,6 +124,7 @@ enum LoginSecret {
     Refresh(String),
 }
 enum Job {
+    Artwork(Box<assets::Artwork>),
     Vault(u64, VaultResult),
     Avatar(u64, String, Result<egui::ColorImage, String>),
     Done(Result<String, String>),
@@ -216,10 +207,9 @@ pub struct Launcher {
     smoke_waiting: bool,
     frames: usize,
     close_confirmation: bool,
-    logos: Vec<egui::TextureHandle>,
-    backdrops: Vec<egui::TextureHandle>,
-    wordarts: Vec<egui::TextureHandle>,
-    block_icons: Vec<(String, egui::TextureHandle)>,
+    artwork: assets::Artwork,
+    artwork_dirty: bool,
+    artwork_loading: bool,
     selected_icon: String,
     steam_selected: bool,
     editing: Option<Installation>,
@@ -275,13 +265,6 @@ impl Launcher {
             let tx = tx.clone();
             std::thread::spawn(move || auth::run_vault(vault_rx, tx));
         }
-        let logos = assets::textures(ctx, "logo", assets::LOGOS);
-        let backdrops = assets::textures(ctx, "backdrop", assets::BACKDROPS);
-        let wordarts = assets::textures(ctx, "wordart", assets::WORDARTS);
-        let block_icons = assets::BLOCKS
-            .iter()
-            .map(|(name, bytes)| ((*name).to_owned(), assets::texture(ctx, name, bytes)))
-            .collect();
         let mut app = Self {
             store,
             game: Game::Cmz,
@@ -348,10 +331,9 @@ impl Launcher {
             smoke_waiting: false,
             frames: 0,
             close_confirmation: false,
-            logos,
-            backdrops,
-            wordarts,
-            block_icons,
+            artwork: assets::Artwork::fallback(ctx),
+            artwork_dirty: true,
+            artwork_loading: false,
             selected_icon: "Grass.png".into(),
             steam_selected: false,
             editing: None,
@@ -458,6 +440,12 @@ impl Launcher {
     fn poll_jobs(&mut self, ctx: &egui::Context) {
         while let Ok(job) = self.rx.try_recv() {
             match job {
+                Job::Artwork(art) => {
+                    self.artwork_loading = false;
+                    if !self.artwork_dirty {
+                        self.artwork = *art;
+                    }
+                }
                 Job::ReduxProgress(p) => self.redux.progress = Some(p),
                 Job::ReduxDone(r) => self.redux_done(r),
                 Job::Progress(progress) => {
@@ -488,6 +476,7 @@ impl Launcher {
                         Ok(message) => {
                             self.message = message;
                             self.refresh();
+                            self.artwork_dirty = true;
                         }
                         Err(e) => self.error = Some(e),
                     }
@@ -812,6 +801,7 @@ impl Launcher {
                 }
                 if ui.button("Refresh").clicked() {
                     self.refresh();
+                    self.artwork_dirty = true;
                 }
             });
         });
@@ -834,7 +824,8 @@ impl Launcher {
                     ui.set_min_width(ui.available_width());
                     ui.horizontal(|ui| {
                         if let Some((_, image)) = self
-                            .block_icons
+                            .artwork
+                            .blocks
                             .iter()
                             .find(|(name, _)| name == "Lantern.png")
                         {
@@ -899,7 +890,7 @@ impl Launcher {
                     ui.horizontal(|ui| {
                         let icon = installation.metadata.icon.as_deref().unwrap_or("Grass.png");
                         if let Some((_, image)) =
-                            self.block_icons.iter().find(|(name, _)| name == icon)
+                            self.artwork.blocks.iter().find(|(name, _)| name == icon)
                         {
                             ui.add(egui::Image::new(image).fit_to_exact_size(egui::vec2(48., 48.)));
                         } else {
@@ -1005,7 +996,8 @@ impl Launcher {
     fn icon_picker(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             if let Some((_, image)) = self
-                .block_icons
+                .artwork
+                .blocks
                 .iter()
                 .find(|(name, _)| name == &self.selected_icon)
             {
@@ -1018,7 +1010,8 @@ impl Launcher {
                         egui::Grid::new("block-icons")
                             .num_columns(7)
                             .show(ui, |ui| {
-                                for (index, (name, image)) in self.block_icons.iter().enumerate() {
+                                for (index, (name, image)) in self.artwork.blocks.iter().enumerate()
+                                {
                                     if ui
                                         .add(egui::Button::image(
                                             egui::Image::new(image)
@@ -1253,7 +1246,9 @@ impl Launcher {
         };
         self.settings.proton_path = path(&self.proton_path);
         self.settings.wine_path = path(&self.wine_path);
-        self.settings.steam_root = path(&self.steam_root);
+        let steam_root = path(&self.steam_root);
+        self.artwork_dirty |= self.settings.steam_root != steam_root;
+        self.settings.steam_root = steam_root;
         self.settings.helper_path = helper::saved_override(
             std::path::Path::new(&self.helper_path),
             &helper::default_path(),
@@ -1730,6 +1725,7 @@ impl eframe::App for Launcher {
     }
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_jobs(ctx);
+        self.poll_artwork(ctx);
         self.poll_helper();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.keyboard.open = false;

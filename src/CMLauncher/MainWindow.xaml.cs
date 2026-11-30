@@ -240,10 +240,7 @@ namespace CMLauncher
 			grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
 			var img = new Image { Width = 24, Height = 24, Stretch = Stretch.Uniform, Margin = new Thickness(0) };
-			if (!string.IsNullOrWhiteSpace(iconName))
-			{
-				TryLoadBlockIcon(img, iconName);
-			}
+			img.Source = InstallationArtwork.For(iconName);
 			Grid.SetColumn(img, 0);
 			grid.Children.Add(img);
 
@@ -267,27 +264,6 @@ namespace CMLauncher
 			return CreateInstallMenuButton(info.Name, displayVersion ?? info.Version, info.IconName);
 		}
 
-		private bool TryLoadBlockIcon(Image target, string iconName)
-		{
-			try
-			{
-				var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "blocks", iconName);
-				if (!File.Exists(path)) return false;
-				var bmp = new BitmapImage();
-				bmp.BeginInit();
-				bmp.UriSource = new Uri(path, UriKind.Absolute);
-				bmp.CacheOption = BitmapCacheOption.OnLoad;
-				bmp.EndInit();
-				bmp.Freeze();
-				target.Source = bmp;
-				return true;
-			}
-			catch
-			{
-				return false;
-			}
-		}
-
 		private Brush GetAccentBrush()
 		{
 			return (Brush)FindResource("AccentBrush");
@@ -302,12 +278,7 @@ namespace CMLauncher
 				return;
 			}
 
-			if (string.IsNullOrWhiteSpace(iconName))
-			{
-				img.Source = null;
-				return;
-			}
-			TryLoadBlockIcon(img, iconName);
+			img.Source = InstallationArtwork.For(iconName);
 		}
 
 		private void TabButton_Click(object sender, RoutedEventArgs e)
@@ -388,13 +359,23 @@ namespace CMLauncher
 
 		private void SetBackdropFor(string tag)
 		{
-			// Backdrop stays the same
+			GameTitle.Visibility = Visibility.Visible;
+			FallbackTitle.Text = tag switch
+			{
+				"CMW" => "CastleMiner Warfare",
+				"CMZRE" => "CastleMiner Z Resurrection",
+				_ => "CastleMiner Z"
+			};
 			string fileName;
 			if (tag == "CMW") fileName = "cmw-backdrop.png";
 			else if (tag == "CMZRE") fileName = "cmzre-backdrop.jpg";
 			else fileName = "cmz-backdrop.png";
 			var relPath = $"assets/backdrops/{fileName}";
-			LoadImageWithFallback(BackdropImage, relPath, 0.9);
+			if (!LoadLocalImage(BackdropImage, relPath, 0.9))
+			{
+				BackdropImage.Source = null;
+				BackdropImage.Visibility = Visibility.Collapsed;
+			}
 
 			// Wordart: try multiple candidate filenames
 			string[] candidates = tag switch
@@ -419,50 +400,41 @@ namespace CMLauncher
 				}
 			};
 			LoadFirstAvailable(WordartImage, candidates, 0.95);
+			FallbackTitle.Visibility = WordartImage.Source == null ? Visibility.Visible : Visibility.Collapsed;
 		}
 
 		private void LoadFirstAvailable(System.Windows.Controls.Image target, string[] relCandidates, double opacity)
 		{
 			foreach (var rel in relCandidates)
 			{
-				if (LoadImageWithFallback(target, rel, opacity)) return;
+				if (LoadLocalImage(target, rel, opacity)) return;
 			}
 			target.Source = null;
 			target.Visibility = Visibility.Collapsed;
 		}
 
-		private bool LoadImageWithFallback(System.Windows.Controls.Image target, string relPath, double opacity)
+		private static bool LoadLocalImage(System.Windows.Controls.Image target, string relPath, double opacity)
 		{
-			bool SetFromUri(string uriString)
+			var diskPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, relPath);
+			if (!File.Exists(diskPath)) return false;
+			try
 			{
-				try
-				{
-					var bmp = new BitmapImage();
-					bmp.BeginInit();
-					bmp.UriSource = new Uri(uriString, UriKind.RelativeOrAbsolute);
-					bmp.CacheOption = BitmapCacheOption.OnLoad;
-					bmp.EndInit();
-					bmp.Freeze();
-					target.Source = bmp;
-					target.Visibility = Visibility.Visible;
-					target.Opacity = opacity;
-					return true;
-				}
-				catch (Exception ex)
-				{
-					Debug.WriteLine($"Image try failed for '{uriString}': {ex.Message}");
-					return false;
-				}
+				var bmp = new BitmapImage();
+				bmp.BeginInit();
+				bmp.UriSource = new Uri(diskPath, UriKind.Absolute);
+				bmp.CacheOption = BitmapCacheOption.OnLoad;
+				bmp.EndInit();
+				bmp.Freeze();
+				target.Source = bmp;
+				target.Visibility = Visibility.Visible;
+				target.Opacity = opacity;
+				return true;
 			}
-
-			// 1) Application resource
-			if (SetFromUri($"pack://application:,,,/{relPath}")) return true;
-			// 2) Site of origin
-			if (SetFromUri($"pack://siteoforigin:,,,/{relPath}")) return true;
-			// 3) Local disk
-			var diskPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, relPath.Replace('/', Path.DirectorySeparatorChar));
-			if (File.Exists(diskPath) && SetFromUri(diskPath)) return true;
-			return false;
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"Could not load local image '{diskPath}': {ex.Message}");
+				return false;
+			}
 		}
 
 		private void NavigateToContent(string contentTag)
@@ -471,7 +443,7 @@ namespace CMLauncher
 			{
 				case "Home":
 					BackdropImage.Visibility = Visibility.Collapsed;
-					WordartImage.Visibility = Visibility.Collapsed;
+					GameTitle.Visibility = Visibility.Collapsed;
 					MainContentFrame.Navigate(new HomePage());
 					SetBottomPlayBarVisibility(true);
 					TabsPanel.Visibility = Visibility.Hidden;
@@ -516,7 +488,7 @@ namespace CMLauncher
 					break;
 				case "Settings":
 					BackdropImage.Visibility = Visibility.Collapsed;
-					WordartImage.Visibility = Visibility.Collapsed;
+					GameTitle.Visibility = Visibility.Collapsed;
 					MainContentFrame.Navigate(new SettingsPage());
 					SetBottomPlayBarVisibility(false);
 					TabsPanel.Visibility = Visibility.Hidden;
@@ -527,7 +499,7 @@ namespace CMLauncher
 					break;
 				case "Changelog":
 					BackdropImage.Visibility = Visibility.Collapsed;
-					WordartImage.Visibility = Visibility.Collapsed;
+					GameTitle.Visibility = Visibility.Collapsed;
 					MainContentFrame.Navigate(new ChangelogPage());
 					SetBottomPlayBarVisibility(false);
 					TabsPanel.Visibility = Visibility.Hidden;

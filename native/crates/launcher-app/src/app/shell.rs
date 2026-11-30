@@ -79,8 +79,22 @@ impl Launcher {
                 for entry in Entry::SIDEBAR {
                     let selected = self.entry() == entry
                         && !matches!(self.page, Page::Settings | Page::Changelog | Page::Steam);
-                    if sidebar_button(ui, entry.label(), self.logos.get(entry.art()), selected)
-                        .clicked()
+                    let initial = match entry {
+                        Entry::Game(Game::Cmw) => "W",
+                        Entry::Port(Port::CmwRedux) => "WR",
+                        Entry::Port(Port::CmzRedux) => "ZR",
+                        Entry::Resurrection => "R",
+                        Entry::Port(Port::CmRedux) => "CR",
+                        _ => "Z",
+                    };
+                    if sidebar_button(
+                        ui,
+                        entry.label(),
+                        self.artwork.sidebar_icon(entry),
+                        initial,
+                        selected,
+                    )
+                    .clicked()
                     {
                         self.open_entry(entry);
                     }
@@ -97,12 +111,12 @@ impl Launcher {
                                     .color(Color32::from_gray(119)),
                             );
                         });
-                        if sidebar_button(ui, "SETTINGS", None, self.page == Page::Settings)
+                        if sidebar_button(ui, "SETTINGS", None, "⚙", self.page == Page::Settings)
                             .clicked()
                         {
                             self.page = Page::Settings;
                         }
-                        if sidebar_button(ui, "WHAT'S NEW", None, self.page == Page::Changelog)
+                        if sidebar_button(ui, "WHAT'S NEW", None, "=", self.page == Page::Changelog)
                             .clicked()
                         {
                             self.page = Page::Changelog;
@@ -366,8 +380,8 @@ impl Launcher {
     fn hero(&self, ui: &mut egui::Ui) {
         let rect = ui.max_rect();
         let entry = self.entry();
-        let index = entry.art();
-        if let Some(texture) = self.backdrops.get(index) {
+        let artwork = self.artwork.title(entry);
+        if let Some(texture) = artwork.and_then(|art| art.backdrop.as_ref()) {
             let aspect = texture.size_vec2().x / texture.size_vec2().y;
             let target = rect.width() / rect.height().max(1.);
             let uv = if target > aspect {
@@ -385,11 +399,24 @@ impl Launcher {
             };
             ui.painter()
                 .image(texture.id(), rect, uv, Color32::from_white_alpha(230));
+        } else {
+            let mut panel = egui::Mesh::default();
+            let top = Color32::from_rgb(55, 48, 55);
+            let bottom = Color32::from_rgb(24, 25, 30);
+            panel.colored_vertex(rect.left_top(), top);
+            panel.colored_vertex(rect.right_top(), Color32::from_rgb(45, 43, 48));
+            panel.colored_vertex(rect.right_bottom(), bottom);
+            panel.colored_vertex(rect.left_bottom(), bottom);
+            panel.add_triangle(0, 1, 2);
+            panel.add_triangle(0, 2, 3);
+            ui.painter().add(panel);
         }
         let center = egui::pos2(rect.center().x, rect.center().y - 65.);
-        if let Some(texture) = self.wordarts.get(index) {
-            let width = 520f32.min(rect.width() - 40.);
-            let size = texture.size_vec2() * (width / texture.size_vec2().x);
+        if let Some(texture) = artwork.and_then(|art| art.wordmark.as_ref()) {
+            let original = texture.size_vec2();
+            let width = 520f32.min((rect.width() - 40.).max(1.));
+            let scale = (width / original.x).min((rect.height() * 0.50).max(1.) / original.y);
+            let size = original * scale;
             ui.painter().image(
                 texture.id(),
                 egui::Rect::from_center_size(center, size),
@@ -438,6 +465,7 @@ fn sidebar_button(
     ui: &mut egui::Ui,
     text: &str,
     texture: Option<&egui::TextureHandle>,
+    glyph: &str,
     selected: bool,
 ) -> egui::Response {
     let response = ui.add_sized(
@@ -481,7 +509,7 @@ fn sidebar_button(
         ui.painter().text(
             egui::pos2(rect.left() + 24., rect.center().y),
             egui::Align2::CENTER_CENTER,
-            if text == "SETTINGS" { "⚙" } else { "=" },
+            glyph,
             egui::FontId::proportional(14.),
             Color32::from_gray(204),
         );

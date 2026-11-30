@@ -26,6 +26,24 @@ is restored automatically. Offline mode allows local games, folder imports, and
 cached versions; the Install button is disabled for versions that need a Steam
 download. Open the account header to sign in later.
 
+### Launcher artwork
+
+Catapult ships its own app icon and draws a neutral background, title text and
+picker badges on a fresh installation. All launcher actions work with these
+defaults. Artwork discovery runs in the background and uses local files only.
+
+For CastleMiner Z and Warfare the launcher reads the named `Logo` sprite from
+the installed game's `Content/UI/SpriteSheet.xnb`. It loads the title's menu
+background and looks in Steam's library artwork cache for missing images,
+including sidebar icons. Catapult game installations and cached versions are
+also searched. On Linux this includes Steam Deck and Flatpak Steam locations.
+
+The installation picker renders block thumbnails using local CastleMiner Z
+terrain or prepared Redux terrain. It caches the results in the library's
+`artwork/` folder and preserves the saved icon names. **Refresh** on the
+Installations tab checks artwork again after an external Steam installation.
+Catapult also refreshes it after its own installation work.
+
 ### CMZ Redux
 
 1. Choose **CMZ Redux** in the sidebar and select **Download**. Catapult fetches

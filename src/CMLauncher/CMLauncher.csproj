@@ -39,35 +39,6 @@
 		<DebugSymbols>false</DebugSymbols>
 	</PropertyGroup>
 
-	<!-- Resource images -->
-	<ItemGroup>
-		<Resource Include="assets\logos\cmz.png" Condition="Exists('assets\logos\cmz.png')" />
-		<Resource Include="assets\logos\cmw.png" Condition="Exists('assets\logos\cmw.png')" />
-		<Resource Include="assets\logos\cmzre.jpg" Condition="Exists('assets\logos\cmzre.jpg')" />
-		<Resource Include="assets\backdrops\cmz-backdrop.png" Condition="Exists('assets\backdrops\cmz-backdrop.png')" />
-		<Resource Include="assets\backdrops\cmw-backdrop.png" Condition="Exists('assets\backdrops\cmw-backdrop.png')" />
-		<Resource Include="assets\backdrops\cmzre-backdrop.jpg" Condition="Exists('assets\backdrops\cmzre-backdrop.jpg')" />
-		<Resource Include="assets\wordarts\castleminerz.png" Condition="Exists('assets\wordarts\castleminerz.png')" />
-		<Resource Include="assets\wordarts\castleminerwarfare.png" Condition="Exists('assets\wordarts\castleminerwarfare.png')" />
-		<Resource Include="assets\wordarts\castleminerzresurrection.png" Condition="Exists('assets\wordarts\castleminerzresurrection.png')" />
-	</ItemGroup>
-
-	<!-- Copy external content to output folder -->
-	<ItemGroup>
-		<Content Include="assets\backdrops\**\*.*">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-		</Content>
-		<Content Include="assets\wordarts\**\*.*">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-		</Content>
-		<Content Include="assets\blocks\**\*.*">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-		</Content>
-	</ItemGroup>
-	<ItemGroup>
-	  <Content Include="icon.ico" />
-	</ItemGroup>
-
 	<!-- NuGet dependencies -->
 	<ItemGroup>
 		<PackageReference Include="Ookii.Dialogs.Wpf" Version="5.0.1" />
@@ -87,7 +58,7 @@
 		<!-- Strip any SemVer build metadata (+...) from InformationalVersion for artifacts -->
 		<InformationalVersionNoMetadata>$([System.String]::Copy('$(InformationalVersion)').Split('+')[0])</InformationalVersionNoMetadata>
 		<ZipFileName>CMLauncher_$(InformationalVersionNoMetadata).zip</ZipFileName>
-		<ApplicationIcon>icon.ico</ApplicationIcon>
+		<ApplicationIcon>..\..\native\crates\launcher-app\assets\catapult.ico</ApplicationIcon>
 	</PropertyGroup>
 
 	<!-- Generate manifest.json after publish using PowerShell script, then zip and clean using a dedicated script -->
