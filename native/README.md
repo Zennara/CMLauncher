@@ -31,7 +31,9 @@ download. Open the account header to sign in later.
 The original Catapult app icon is approved for distribution. On a fresh
 installation Catapult draws a neutral background, title text and picker badges.
 All launcher actions work with these defaults. Artwork discovery runs in the
-background and uses local files only.
+background. For Resurrection, Catapult first uses Steam's local artwork. After
+sign-in it downloads a missing logo from DigitalDNA and a missing background
+from Steam. It caches both under `artwork/resurrection/` for offline play.
 
 For CastleMiner Z and Warfare the launcher reads the named `Logo` sprite from
 the installed game's `Content/UI/SpriteSheet.xnb`. It loads the title's menu

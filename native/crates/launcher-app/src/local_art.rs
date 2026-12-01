@@ -1,4 +1,5 @@
 //! Local artwork for the original titles. The caller runs discovery and decoding off the UI thread.
+pub(crate) mod resurrection;
 pub(crate) mod xnb;
 
 use crate::redux_install::Installer;
@@ -12,7 +13,7 @@ use std::{
     time::SystemTime,
 };
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct GameArt {
     pub icon: Option<RgbaImage>,
     pub wordmark: Option<RgbaImage>,

@@ -125,6 +125,7 @@ enum LoginSecret {
 }
 enum Job {
     Artwork(Box<assets::Artwork>),
+    ResurrectionReady(Option<assets::TitleArt>),
     Vault(u64, VaultResult),
     Avatar(u64, String, Result<egui::ColorImage, String>),
     Done(Result<String, String>),
@@ -171,6 +172,7 @@ pub struct Launcher {
     controller: Controller,
     helper: Option<Helper>,
     helper_ready: bool,
+    artwork_session: Option<std::sync::Arc<()>>,
     signed_in: bool,
     offline_mode: bool,
     restoring: bool,
@@ -295,6 +297,7 @@ impl Launcher {
             controller: Controller::new(),
             helper: None,
             helper_ready: false,
+            artwork_session: None,
             signed_in: false,
             offline_mode: false,
             restoring: account_io_enabled,
@@ -441,9 +444,16 @@ impl Launcher {
         while let Ok(job) = self.rx.try_recv() {
             match job {
                 Job::Artwork(art) => {
-                    self.artwork_loading = false;
                     if !self.artwork_dirty {
                         self.artwork = *art;
+                    }
+                }
+                Job::ResurrectionReady(art) => {
+                    self.artwork_loading = false;
+                    if !self.artwork_dirty && self.signed_in {
+                        if let Some(art) = art {
+                            self.artwork.set_resurrection(art);
+                        }
                     }
                 }
                 Job::ReduxProgress(p) => self.redux.progress = Some(p),
@@ -562,6 +572,7 @@ impl Launcher {
                 Err(error) => {
                     self.error = Some(error);
                     self.operation.clear();
+                    self.artwork_session = None;
                     self.signed_in = false;
                     self.helper = None;
                     self.redux.clear_depot();
@@ -578,6 +589,7 @@ impl Launcher {
                 continue;
             }
             if event.kind == "session" && event.authenticated == Some(false) {
+                self.artwork_session = None;
                 self.signed_in = false;
                 self.message = event.message;
                 continue;

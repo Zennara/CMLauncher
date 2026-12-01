@@ -27,18 +27,28 @@ impl Artwork {
         }
     }
 
-    fn load(ctx: &egui::Context, store: &LauncherStore, steam: Option<&Path>) -> Self {
+    fn load(
+        ctx: &egui::Context,
+        store: &LauncherStore,
+        steam: Option<&Path>,
+        online: bool,
+    ) -> (Self, Option<local_art::GameArt>) {
         let sources = local_art::Sources::discover(store, steam);
+        let mut resurrection = sources.load_resurrection();
+        local_art::resurrection::fill(
+            &mut resurrection,
+            &store.root().join("artwork/resurrection"),
+            &Default::default(),
+        );
+        let missing = (online
+            && (resurrection.wordmark.is_none() || resurrection.backdrop.is_none()))
+        .then(|| resurrection.clone());
         let originals = [
             sources.load(Game::Cmz),
             sources.load(Game::Cmw),
-            sources.load_resurrection(),
+            resurrection,
         ]
-        .map(|art| TitleArt {
-            icon: art.icon.map(|im| texture(ctx, "game icon", im)),
-            wordmark: art.wordmark.map(|im| texture(ctx, "game title", im)),
-            backdrop: art.backdrop.map(|im| texture(ctx, "game background", im)),
-        });
+        .map(|art| title_texture(ctx, art));
         let prepared: Vec<_> = Installer::new(store)
             .ok()
             .and_then(|i| i.prepared_art_directory())
@@ -49,11 +59,18 @@ impl Artwork {
             &prepared,
             &store.root().join("artwork"),
         );
-        Self {
-            originals,
-            has_local_blocks: icons.is_some(),
-            blocks: block_textures(ctx, icons.unwrap_or_else(block_art::fallbacks)),
-        }
+        (
+            Self {
+                originals,
+                has_local_blocks: icons.is_some(),
+                blocks: block_textures(ctx, icons.unwrap_or_else(block_art::fallbacks)),
+            },
+            missing,
+        )
+    }
+
+    pub(super) fn set_resurrection(&mut self, art: TitleArt) {
+        self.originals[2] = art;
     }
 
     pub(super) fn title(&self, entry: Entry) -> Option<&TitleArt> {
@@ -79,6 +96,14 @@ impl Artwork {
             .iter()
             .find(|(name, _)| name == key)
             .map(|(_, t)| t)
+    }
+}
+
+fn title_texture(ctx: &egui::Context, art: local_art::GameArt) -> TitleArt {
+    TitleArt {
+        icon: art.icon.map(|im| texture(ctx, "game icon", im)),
+        wordmark: art.wordmark.map(|im| texture(ctx, "game title", im)),
+        backdrop: art.backdrop.map(|im| texture(ctx, "game background", im)),
     }
 }
 
@@ -120,11 +145,29 @@ impl Launcher {
         self.artwork_loading = true;
         let store = self.store.clone();
         let steam = self.settings.steam_root.clone();
+        let online = self
+            .artwork_session
+            .as_ref()
+            .map(std::sync::Arc::downgrade)
+            .unwrap_or_default();
         let tx = self.tx.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let art = Artwork::load(&ctx, &store, steam.as_deref());
-            let _ = tx.send(Job::Artwork(Box::new(art)));
+            let (art, missing) =
+                Artwork::load(&ctx, &store, steam.as_deref(), online.strong_count() > 0);
+            if tx.send(Job::Artwork(Box::new(art))).is_err() {
+                return;
+            }
+            ctx.request_repaint();
+            let result = missing.map(|mut art| {
+                local_art::resurrection::fill(
+                    &mut art,
+                    &store.root().join("artwork/resurrection"),
+                    &online,
+                );
+                title_texture(&ctx, art)
+            });
+            let _ = tx.send(Job::ResurrectionReady(result));
             ctx.request_repaint();
         });
     }

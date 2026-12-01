@@ -109,6 +109,7 @@ impl Launcher {
         self.account_epoch += 1;
         self.restoring = false;
         self.error = None;
+        self.artwork_session = None;
         self.signed_in = false;
         self.helper = None;
         self.helper_ready = false;
@@ -133,7 +134,9 @@ impl Launcher {
     }
 
     pub(super) fn complete_login(&mut self, event: helper::Event) {
+        self.artwork_session = Some(std::sync::Arc::new(()));
         self.signed_in = true;
+        self.artwork_dirty = true;
         self.offline_mode = false;
         self.restoring = false;
         self.operation.clear();
@@ -189,6 +192,7 @@ impl Launcher {
     pub(super) fn proceed_offline(&mut self) {
         self.account_epoch += 1; // Ignore a late saved-login lookup or avatar response.
         self.restoring = false;
+        self.artwork_session = None;
         self.signed_in = false;
         self.offline_mode = true;
         self.helper = None;
