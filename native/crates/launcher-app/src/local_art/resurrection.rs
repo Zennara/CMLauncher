@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 
+const ICON: &str = "https://cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/3631230/8ba96b322709cc1688a1cc5a730bd0172701e67a.jpg";
 const LOGO: &str = "https://www.castleminerz.com/assets/images/CMZ_RE_logo_trim.png";
 const STORE: &str = "https://store.steampowered.com/api/appdetails?appids=3631230&l=en";
 const LIMIT: usize = 16 * 1024 * 1024;
@@ -86,21 +87,8 @@ pub(crate) fn fill(art: &mut GameArt, dir: &Path, online: &Weak<()>) {
         });
     }
     if art.icon.is_none() {
-        art.icon = art.wordmark.as_ref().map(|logo| {
-            let side = logo.width().max(logo.height()).max(1);
-            let thumb = image::imageops::thumbnail(
-                logo,
-                (64 * logo.width() / side).max(1),
-                (64 * logo.height() / side).max(1),
-            );
-            let mut square = RgbaImage::new(64, 64);
-            image::imageops::overlay(
-                &mut square,
-                &thumb,
-                ((64 - thumb.width()) / 2).into(),
-                ((64 - thumb.height()) / 2).into(),
-            );
-            square
+        art.icon = load(dir, "icon.jpg", Slot::Icon, || {
+            get(client()?, online, ICON, 128 * 1024)
         });
     }
 }
@@ -118,6 +106,16 @@ fn official_online_and_offline() {
     assert!(art.wordmark.is_some() && art.backdrop.is_some() && art.icon.is_some());
     let mut offline = GameArt::default();
     fill(&mut offline, dir.path(), &Weak::new());
+    assert_eq!(art.icon.as_ref().unwrap().dimensions(), (32, 32));
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        format!(
+            "{:x}",
+            Sha256::digest(std::fs::read(dir.path().join("icon.jpg")).unwrap())
+        ),
+        "5319bdd41e2d4e66da2c3f74c7a576153219a5cf8e219755a290565feacd83ca"
+    );
+    assert_eq!(offline.icon, art.icon);
     assert_eq!(offline.wordmark, art.wordmark);
     assert_eq!(offline.backdrop, art.backdrop);
 }

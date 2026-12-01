@@ -41,7 +41,9 @@ impl Artwork {
             &Default::default(),
         );
         let missing = (online
-            && (resurrection.wordmark.is_none() || resurrection.backdrop.is_none()))
+            && (resurrection.icon.is_none()
+                || resurrection.wordmark.is_none()
+                || resurrection.backdrop.is_none()))
         .then(|| resurrection.clone());
         let originals = [
             sources.load(Game::Cmz),
