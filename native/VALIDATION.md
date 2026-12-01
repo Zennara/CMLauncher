@@ -2,6 +2,15 @@
 
 Verified 2026-11-09. This is a local development preview, not a public release.
 
+### 2026-12-01 native release updates
+
+The launcher popup render test checks the release version, GitHub link, changelog,
+and update and dismissal actions. Platform fixtures cover digest and size checks,
+archive paths, legacy package exclusion, version ordering, and damaged receipts.
+Windows and Linux validation packages were compared against their built files.
+Testing used local packages. The public Catapult feed currently has only the legacy
+.NET release.
+
 ## Local launcher artwork, 2026-11-30
 
 The Windows and Linux release packages are built with the legacy artwork

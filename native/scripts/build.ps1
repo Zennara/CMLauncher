@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
-    [string]$ArtifactsDirectory = "$env:LOCALAPPDATA/Catapult/build"
+    [string]$ArtifactsDirectory = "$env:LOCALAPPDATA/Catapult/build",
+    [string]$UpdateArchiveDirectory
 )
 $ErrorActionPreference = 'Stop'
 $nativeRoot = Split-Path $PSScriptRoot -Parent
@@ -21,4 +22,8 @@ Copy-Item -LiteralPath (Join-Path $nativeRoot 'VALIDATION.md') -Destination $out
 if ($LASTEXITCODE -ne 0) { throw 'License collection failed; package is incomplete.' }
 & python (Join-Path $PSScriptRoot 'audit_artwork.py') $output
 if ($LASTEXITCODE -ne 0) { throw 'Package artwork audit failed.' }
+if ($UpdateArchiveDirectory) {
+    & python (Join-Path $PSScriptRoot 'package-update.py') $output windows-x64 $UpdateArchiveDirectory
+    if ($LASTEXITCODE -ne 0) { throw 'Native update package failed.' }
+}
 Write-Output "Built $output. Run catapult.exe. No installation or user-data migration was performed."

@@ -4,6 +4,7 @@ mod patch_notes;
 mod progress;
 mod redux;
 mod shell;
+mod updates;
 use crate::{
     controller::{navigation_event, Action, Controller},
     helper::{self, Helper},
@@ -18,6 +19,8 @@ use std::{
     sync::mpsc::{self, Receiver, Sender},
     time::{Duration, Instant},
 };
+
+pub(crate) use updates::restart_requested;
 
 #[derive(Default)]
 pub struct Options {
@@ -133,6 +136,7 @@ enum Job {
     Scan(Vec<SteamInstall>),
     GameStarted,
     Progress(StoreProgress),
+    LauncherUpdate(updates::Event),
     ReduxProgress(crate::redux_install::Progress),
     ReduxDone(Result<redux::Outcome, redux::Failure>),
 }
@@ -190,6 +194,7 @@ pub struct Launcher {
     challenge: Option<Challenge>,
     pending_download: Option<PendingDownload>,
     redux: redux::State,
+    updates: updates::State,
     progress: (u64, u64),
     file_progress: Option<StoreProgress>,
     progress_log: std::collections::VecDeque<String>,
@@ -315,6 +320,7 @@ impl Launcher {
             challenge: None,
             pending_download: None,
             redux: Default::default(),
+            updates: Default::default(),
             progress: (0, 0),
             file_progress: None,
             progress_log: Default::default(),
@@ -345,6 +351,7 @@ impl Launcher {
         };
         if account_io_enabled {
             let _ = app.vault_tx.send(VaultCommand::Load(0));
+            app.check_launcher_update();
         }
         app.load_setting_fields();
         app.refresh();
@@ -356,7 +363,7 @@ impl Launcher {
     }
 
     fn available(&self) -> bool {
-        !self.busy && self.operation.is_empty() && !self.restoring
+        !self.updates.installing() && !self.busy && self.operation.is_empty() && !self.restoring
     }
     fn refresh(&mut self) {
         match self.store.list_installations(self.game) {
@@ -456,6 +463,7 @@ impl Launcher {
                         }
                     }
                 }
+                Job::LauncherUpdate(event) => self.launcher_update_event(event),
                 Job::ReduxProgress(p) => self.redux.progress = Some(p),
                 Job::ReduxDone(r) => self.redux_done(r),
                 Job::Progress(progress) => {
@@ -1187,6 +1195,7 @@ impl Launcher {
     }
     fn settings_page(&mut self, ui: &mut egui::Ui) {
         ui.heading("Launcher Settings");
+        self.launcher_update_settings(ui);
         ui.add_space(8.);
         if ui
             .checkbox(
@@ -1368,6 +1377,11 @@ impl Launcher {
             self.smoke_waiting = true;
         }
         ctx.request_repaint_after(Duration::from_millis(40));
+    }
+    fn dismiss_release_dialog(&mut self) {
+        if !self.updates.installing() {
+            self.updates.show_offer = false;
+        }
     }
     fn controller_input(&mut self, input: &mut egui::RawInput, actions: Vec<Action>) {
         if !input.focused {
@@ -1595,6 +1609,43 @@ mod tests {
         }
     }
     #[test]
+    fn update_popup_renders_release_details_and_dismisses_without_installing() {
+        let mut app = app();
+        let update = crate::self_update::Update::popup_fixture();
+        app.launcher_update_event(updates::Event::Checked(Ok(Some(update))));
+        let ctx = egui::Context::default();
+        let draw =
+            |app: &mut Launcher| ctx.run(Default::default(), |ctx| app.launcher_update_dialog(ctx));
+        draw(&mut app);
+        let frame = draw(&mut app);
+        let labels: Vec<_> = frame
+            .shapes
+            .iter()
+            .filter_map(|s| {
+                if let egui::Shape::Text(text) = &s.shape {
+                    Some(text.galley.text())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for expected in [
+            "Catapult v1.0.1 is available",
+            "Added Linux support.",
+            "View release on GitHub",
+            "Later",
+            "Update and restart",
+        ] {
+            assert!(
+                labels.contains(&expected),
+                "Missing {expected} in {labels:?}"
+            );
+        }
+        app.dismiss_release_dialog();
+        assert!(!app.updates.show_offer && !app.updates.installing());
+    }
+
+    #[test]
     fn background_controller_cannot_navigate_activate_or_type() {
         let mut app = app();
         let mut input = egui::RawInput {
@@ -1740,9 +1791,13 @@ impl eframe::App for Launcher {
         self.poll_artwork(ctx);
         self.poll_helper();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.keyboard.open = false;
-            self.page = Page::Play;
-            self.editing = None;
+            if self.updates.show_offer {
+                self.dismiss_release_dialog();
+            } else {
+                self.keyboard.open = false;
+                self.page = Page::Play;
+                self.editing = None;
+            }
         }
         if self.request_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1800,6 +1855,7 @@ impl eframe::App for Launcher {
             });
         }
         self.operation_progress(ctx);
+        self.launcher_update_dialog(ctx);
         self.smoke(ctx);
         ctx.request_repaint_after(Duration::from_millis(if self.available() {
             100

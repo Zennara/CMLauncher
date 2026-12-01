@@ -9,6 +9,8 @@ mod local_art;
 mod redux_app;
 mod redux_install;
 mod redux_package;
+mod release_version;
+mod self_update;
 
 fn main() {
     if let Err(error) = run() {
@@ -18,6 +20,9 @@ fn main() {
 }
 
 fn run() -> anyhow::Result<()> {
+    if self_update::run_pending()? {
+        return Ok(());
+    }
     let mut options = app::Options::default();
     let mut opengl = false;
     let mut args = std::env::args().skip(1);
@@ -68,7 +73,14 @@ fn run() -> anyhow::Result<()> {
         native,
         Box::new(move |cc| Ok(Box::new(app::Launcher::new(cc, options)))),
     )
-    .map_err(|e| anyhow::anyhow!("Open launcher window: {e}"))
+    .map_err(|e| anyhow::anyhow!("Open launcher window: {e}"))?;
+    if app::restart_requested() {
+        anyhow::ensure!(
+            self_update::run_pending()?,
+            "Could not restart the updated Catapult."
+        );
+    }
+    Ok(())
 }
 
 fn native_options(options: &app::Options, _opengl: bool) -> eframe::NativeOptions {

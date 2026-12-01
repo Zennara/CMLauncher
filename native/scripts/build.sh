@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ $# != 2 ]]; then
-    echo 'Usage: build.sh NEW_OUTPUT_DIRECTORY BUILD_CACHE_DIRECTORY' >&2
+if (( $# < 2 || $# > 3 )); then
+    echo 'Usage: build.sh NEW_OUTPUT_DIRECTORY BUILD_CACHE_DIRECTORY [UPDATE_ARCHIVE_DIRECTORY]' >&2
     exit 2
 fi
 native_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,4 +21,7 @@ chmod +x -- "$output/catapult" "$output/steam-helper/SteamHelper"
 cp -- "$native_root/README.md" "$native_root/THIRD-PARTY.md" "$native_root/VALIDATION.md" "$output/"
 python3 "$native_root/scripts/collect-licenses.py" "$output/third-party-rust" --target x86_64-unknown-linux-gnu
 python3 "$native_root/scripts/audit_artwork.py" "$output"
+if [[ $# == 3 ]]; then
+    python3 "$native_root/scripts/package-update.py" "$output" linux-x64 "$3"
+fi
 echo "Built $output. Add catapult as a non-Steam game with --fullscreen for Gaming Mode."

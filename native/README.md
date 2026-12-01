@@ -93,8 +93,15 @@ with the previous public release. Beta notes compare with the immediately preced
 catalog build. The earliest release serves as the baseline. Original
 release summaries retain their original labels instead of being assigned to betas.
 The comparisons establish source changes, not runtime or compiled-asset behavior.
-Native compatibility settings remain in Launcher Settings;
-the old self-updater is not connected to this preview.
+Native compatibility settings remain in Launcher Settings.
+
+### Catapult updates
+
+At startup Catapult checks its public GitHub releases in the background. A newer
+native package for this platform opens a popup with the version, changelog, and
+GitHub release link. Select **Update and restart** to verify and activate it, or
+**Later** to keep using the current version. Reopen the offer or check again in
+**Launcher Settings**. Updating Catapult preserves the game library and saves.
 
 Steam credentials travel through private stdin/stdout pipes, never process
 arguments. The launcher stores its refresh token in Windows Credential Manager
@@ -182,6 +189,9 @@ then explicitly proceeding offline. This mode never accesses the credential vaul
 launches a game automatically. It is render validation, not end-to-end download
 or game compatibility proof.
 
-Automatic replacement of the old launcher and a native self-update release
-channel are not configured. Keep the existing launcher available while validating
-real accounts, historical builds, and Linux game compatibility.
+For a native update release, set `native/VERSION` to the intended release version
+before building. Pass `-UpdateArchiveDirectory <release-dir>` to the Windows build
+or pass `<release-dir>` as the Linux build's third argument. Attach the generated
+`catapult-native-windows-x64.tar.gz` and `catapult-native-linux-x64.tar.gz` to
+the corresponding Catapult GitHub release and put the user-facing changelog in
+the release body. The existing .NET alpha package does not trigger this updater.
