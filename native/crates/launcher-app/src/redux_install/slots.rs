@@ -1,12 +1,14 @@
-use super::{read_record, Installer, Receipt};
+use super::{read_record, Action, Installer, Receipt};
 use crate::redux_package::ReleaseTarget;
 use anyhow::{ensure, Context, Result};
 use launcher_core::{atomic_json, create_safe_dir, ensure_no_links, LauncherStore};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
+    fmt::Write,
     fs,
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -14,8 +16,20 @@ pub struct Slot {
     pub id: String,
     pub name: String,
     pub target: ReleaseTarget,
+    #[serde(default = "default_icon")]
+    pub icon: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_played: Option<String>,
+    #[serde(skip)]
+    pub has_folder: bool,
+    #[serde(skip)]
+    pub action: Action,
     #[serde(skip)]
     pub version: Option<String>,
+}
+
+fn default_icon() -> String {
+    "Grass.png".to_owned()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -32,6 +46,10 @@ impl Default for Library {
                 id: "default".into(),
                 name: "CMZ Redux".into(),
                 target: ReleaseTarget::Preview,
+                icon: default_icon(),
+                last_played: None,
+                has_folder: false,
+                action: Action::Download,
                 version: None,
             }],
         }
@@ -155,12 +173,29 @@ impl Installer {
         &self.slot
     }
 
+    pub(super) fn slot_installers(&self) -> Result<impl Iterator<Item = Self> + '_> {
+        Ok(Library::load(&self.root)?
+            .slots
+            .into_iter()
+            .map(|slot| Self {
+                slot,
+                store: self.store.clone(),
+                root: self.root.clone(),
+            }))
+    }
+
     pub fn slots(&self) -> Result<Vec<Slot>> {
-        let mut slots = Library::load(&self.root)?.slots;
-        for slot in &mut slots {
-            Self::read_committed_target(&self.root, slot)?;
-        }
-        Ok(slots)
+        self.slot_installers()?
+            .map(|view| {
+                let status = view.status()?;
+                let has_folder = view.installation_folder().is_ok();
+                let mut slot = view.slot;
+                Self::read_committed_target(&self.root, &mut slot)?;
+                slot.action = status.action;
+                slot.has_folder = has_folder;
+                Ok(slot)
+            })
+            .collect()
     }
 
     pub fn select(&self, id: &str) -> Result<()> {
@@ -174,7 +209,36 @@ impl Installer {
         library.save(&self.root)
     }
 
-    pub fn create(&self, name: &str, target: ReleaseTarget) -> Result<()> {
+    pub fn installation_folder(&self) -> Result<PathBuf> {
+        let folder = self.installation();
+        ensure_no_links(&folder)?;
+        ensure!(
+            folder.is_dir(),
+            "The Redux installation folder does not exist yet."
+        );
+        Ok(folder)
+    }
+
+    // The caller holds the installation lock through spawning the game and updating this slot.
+    pub(super) fn record_last_played(&self, time: SystemTime) -> Result<()> {
+        time.duration_since(UNIX_EPOCH)?;
+        let mut timestamp = String::new();
+        write!(
+            &mut timestamp,
+            "{}",
+            humantime::format_rfc3339_seconds(time)
+        )?;
+        let mut library = Library::load(&self.root)?;
+        let slot = library
+            .slots
+            .iter_mut()
+            .find(|s| s.id == self.slot.id)
+            .context("Redux installation does not exist")?;
+        slot.last_played = Some(timestamp);
+        library.save(&self.root)
+    }
+
+    pub fn create_with_icon(&self, name: &str, target: ReleaseTarget, icon: &str) -> Result<()> {
         let name = name.trim();
         validate_name(name)?;
         let _guard = self.lock()?;
@@ -197,6 +261,10 @@ impl Installer {
             id,
             name: name.into(),
             target,
+            icon: icon.to_owned(),
+            last_played: None,
+            has_folder: false,
+            action: Action::Download,
             version: None,
         });
         library.save(&self.root)?;
@@ -220,16 +288,20 @@ mod tests {
         create_safe_dir(&legacy).unwrap();
         fs::write(legacy.join("world"), b"legacy save").unwrap();
         original
-            .create("My pinned world", ReleaseTarget::Pinned("v0.3.0".into()))
+            .create_with_icon(
+                "My pinned world",
+                ReleaseTarget::Pinned("v0.3.0".into()),
+                "Lava.png",
+            )
             .unwrap();
         let pinned = Installer::new(&store).unwrap();
         assert_ne!(pinned.data(), original.data());
         assert_eq!(pinned.slot.target, ReleaseTarget::Pinned("v0.3.0".into()));
         assert!(original
-            .create("my pinned WORLD", ReleaseTarget::Stable)
+            .create_with_icon("my pinned WORLD", ReleaseTarget::Stable, "Grass.png")
             .is_err());
         assert!(original
-            .create("../outside", ReleaseTarget::Stable)
+            .create_with_icon("../outside", ReleaseTarget::Stable, "Grass.png")
             .is_err());
         let id = pinned.slot.id.clone();
         pinned.select("default").unwrap();
@@ -240,6 +312,47 @@ mod tests {
         );
         assert!(pinned.select("../outside").is_err());
         assert_eq!(fs::read(legacy.join("world")).unwrap(), b"legacy save");
+    }
+
+    #[test]
+    fn old_slot_files_default_icons_and_record_play_only_for_the_launched_slot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = LauncherStore::new(tmp.path().into());
+        let file = tmp.path().join("cmz-redux/slots.json");
+        atomic_json(
+            &file,
+            &serde_json::json!({
+                "selected": "default",
+                "slots": [{"id":"default","name":"CMZ Redux","target":"Preview"}]
+            }),
+        )
+        .unwrap();
+        let default = Installer::new(&store).unwrap();
+        assert_eq!(default.slot.icon, "Grass.png");
+        assert!(default.slot.last_played.is_none());
+        default
+            .create_with_icon("Lava world", ReleaseTarget::Preview, "Lava.png")
+            .unwrap();
+        let played = Installer::new(&store).unwrap();
+        played.select("default").unwrap();
+        {
+            let _guard = played.lock().unwrap();
+            played
+                .record_last_played(UNIX_EPOCH + std::time::Duration::from_secs(86_400))
+                .unwrap();
+        }
+        let reopened = Installer::new(&store).unwrap();
+        assert_eq!(reopened.slot.id, "default");
+        let slots = reopened.slots().unwrap();
+        assert!(slots[0].last_played.is_none());
+        assert!(!slots[0].has_folder);
+        assert_eq!(slots[1].icon, "Lava.png");
+        assert_eq!(
+            slots[1].last_played.as_deref(),
+            Some("1970-01-02T00:00:00Z")
+        );
+        assert_eq!(slots[1].action, Action::Download);
+        assert!(slots[1].has_folder);
     }
 
     #[test]

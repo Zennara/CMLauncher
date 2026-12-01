@@ -1,0 +1,253 @@
+use super::{assets::Artwork, shell::ACCENT};
+use eframe::egui::{self, Color32, RichText};
+
+pub(super) enum LibraryAction {
+    New,
+    Refresh,
+}
+
+pub(super) fn library_header(ui: &mut egui::Ui, enabled: bool) -> Option<LibraryAction> {
+    let mut action = None;
+    ui.horizontal(|ui| {
+        ui.heading("Installations");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_enabled_ui(enabled, |ui| {
+                if ui.add(primary_button("New Installation")).clicked() {
+                    action = Some(LibraryAction::New);
+                }
+                if ui.button("Refresh").clicked() {
+                    action = Some(LibraryAction::Refresh);
+                }
+            });
+        });
+    });
+    ui.add_space(12.);
+    action
+}
+
+pub(super) fn installation_picker(id: &'static str, selected: String) -> egui::ComboBox {
+    egui::ComboBox::from_id_salt(id)
+        .width(200.)
+        .selected_text(RichText::new(selected).size(12.))
+}
+
+fn primary_button(label: &str) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(ACCENT)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CardKind {
+    Steam,
+    Original,
+    Redux,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CardAction {
+    Select,
+    Primary,
+    Folder,
+    Edit,
+    Copy,
+    Duplicate,
+    Delete,
+}
+
+pub(super) struct InstallationCard<'a> {
+    pub kind: CardKind,
+    pub name: &'a str,
+    pub version: &'a str,
+    pub icon: &'a str,
+    pub last_played: Option<&'a str>,
+    pub selected: bool,
+    pub folder_available: bool,
+    pub primary: &'a str,
+    pub enabled: bool,
+}
+
+impl InstallationCard<'_> {
+    pub fn show(&self, ui: &mut egui::Ui, artwork: &Artwork) -> Option<CardAction> {
+        let mut action = None;
+        egui::Frame::new()
+            .fill(Color32::from_gray(if self.selected { 60 } else { 45 }))
+            .corner_radius(3)
+            .inner_margin(15.)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                // Reserve the controls first. A long installation name truncates before them.
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), 48.),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        let tools_enabled = self.enabled || matches!(self.kind, CardKind::Steam);
+                        ui.add_enabled_ui(tools_enabled, |ui| {
+                            if matches!(self.kind, CardKind::Steam) {
+                                if ui
+                                    .button("Copy")
+                                    .on_hover_text(
+                                        "Create a separate installation from this game folder",
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(CardAction::Copy);
+                                }
+                            } else {
+                                ui.menu_button("...", |ui| {
+                                    if ui.button("Edit").clicked() {
+                                        action = Some(CardAction::Edit);
+                                        ui.close();
+                                    }
+                                    if matches!(self.kind, CardKind::Original) {
+                                        if ui.button("Duplicate").clicked() {
+                                            action = Some(CardAction::Duplicate);
+                                            ui.close();
+                                        }
+                                        if ui.button("Delete installation").clicked() {
+                                            action = Some(CardAction::Delete);
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                            }
+                            let tooltip = match self.kind {
+                                CardKind::Redux => "Open installation folder",
+                                _ => "Open game files / mods",
+                            };
+                            if ui
+                                .add_enabled(self.folder_available, egui::Button::new("Folder"))
+                                .on_hover_text(tooltip)
+                                .clicked()
+                            {
+                                action = Some(CardAction::Folder);
+                            }
+                            if ui
+                                .add_enabled(self.enabled, primary_button(self.primary))
+                                .clicked()
+                            {
+                                action = Some(CardAction::Primary);
+                            }
+                        });
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            let image = artwork
+                                .blocks
+                                .iter()
+                                .find(|(name, _)| name == self.icon)
+                                .or_else(|| {
+                                    artwork.blocks.iter().find(|(name, _)| name == "Grass.png")
+                                });
+                            if let Some((_, image)) = image {
+                                ui.add(
+                                    egui::Image::new(image).fit_to_exact_size(egui::vec2(48., 48.)),
+                                );
+                            } else {
+                                ui.allocate_space(egui::vec2(48., 48.));
+                            }
+                            ui.add_space(4.);
+                            ui.vertical(|ui| {
+                                let name = RichText::new(self.name).size(16.).color(Color32::WHITE);
+                                let selectable =
+                                    self.enabled || !matches!(self.kind, CardKind::Redux);
+                                if ui
+                                    .add_enabled(
+                                        selectable,
+                                        egui::Button::selectable(false, name).truncate(),
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(CardAction::Select);
+                                }
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!("Version: {}", self.version))
+                                            .size(12.),
+                                    )
+                                    .truncate(),
+                                );
+                                if let Some(last_played) = self.last_played {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(format!("Last played: {last_played}"))
+                                                .size(11.)
+                                                .color(Color32::GRAY),
+                                        )
+                                        .truncate(),
+                                    );
+                                }
+                            });
+                        });
+                    },
+                );
+            });
+        ui.add_space(2.);
+        action
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn managed_cards_align_at_the_minimum_library_width() {
+        let ctx = egui::Context::default();
+        let art = Artwork::fallback(&ctx);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(554., 400.),
+            )),
+            ..Default::default()
+        };
+        let frame = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    library_header(ui, true);
+                    for (kind, name) in
+                        [(CardKind::Original, "Original"), (CardKind::Redux, "Redux")]
+                    {
+                        InstallationCard {
+                            kind,
+                            name,
+                            version: "v1.0.0",
+                            icon: "Grass.png",
+                            last_played: Some("never"),
+                            selected: false,
+                            folder_available: true,
+                            primary: "Play",
+                            enabled: true,
+                        }
+                        .show(ui, &art);
+                    }
+                });
+            });
+        });
+        let label_positions = |label: &str| -> Vec<_> {
+            frame
+                .shapes
+                .iter()
+                .filter_map(|shape| {
+                    if let egui::Shape::Text(text) = &shape.shape {
+                        if text.galley.text() == label {
+                            return Some(text.pos);
+                        }
+                    }
+                    None
+                })
+                .collect()
+        };
+        let original = label_positions("Original")[0];
+        let redux = label_positions("Redux")[0];
+        assert_eq!(original.x, redux.x);
+        assert!(original.y < redux.y && redux.y < 300.);
+        let mut x = original.x;
+        for label in ["Play", "Folder", "..."] {
+            let positions = label_positions(label);
+            assert_eq!(positions.len(), 2);
+            assert_eq!(positions[0].x, positions[1].x);
+            assert!(x < positions[0].x && positions[0].x < 540.);
+            x = positions[0].x;
+        }
+        assert_eq!(label_positions("Version: v1.0.0").len(), 2);
+        assert_eq!(label_positions("Last played: never").len(), 2);
+    }
+}

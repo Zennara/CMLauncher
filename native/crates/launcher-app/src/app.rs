@@ -1,5 +1,7 @@
 mod assets;
 mod auth;
+mod installation_cards;
+mod installation_form;
 mod patch_notes;
 mod progress;
 mod redux;
@@ -815,192 +817,97 @@ impl Launcher {
     }
 
     fn library(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.heading("Installations");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("New Installation").color(Color32::WHITE))
-                            .fill(Color32::from_rgb(183, 28, 28)),
-                    )
-                    .clicked()
-                {
-                    self.name = "Unnamed installation".into();
-                    self.page = Page::Install;
-                }
-                if ui.button("Refresh").clicked() {
-                    self.refresh();
-                    self.artwork_dirty = true;
-                }
-            });
-        });
-        ui.add_space(12.);
+        use installation_cards::{
+            library_header, CardAction, CardKind, InstallationCard, LibraryAction,
+        };
+
+        match library_header(ui, true) {
+            Some(LibraryAction::New) => {
+                self.field = Field::Name;
+                self.name = "Unnamed installation".into();
+                self.page = Page::Install;
+            }
+            Some(LibraryAction::Refresh) => {
+                self.refresh();
+                self.artwork_dirty = true;
+            }
+            None => {}
+        }
         if let Some(steam) = self
             .steam_installs
             .iter()
             .find(|s| s.game == self.game)
             .cloned()
         {
-            egui::Frame::new()
-                .fill(Color32::from_gray(if self.steam_selected {
-                    60
-                } else {
-                    45
-                }))
-                .corner_radius(3)
-                .inner_margin(15.)
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        if let Some((_, image)) = self
-                            .artwork
-                            .blocks
-                            .iter()
-                            .find(|(name, _)| name == "Lantern.png")
-                        {
-                            ui.add(egui::Image::new(image).fit_to_exact_size(egui::vec2(48., 48.)));
-                        }
-                        ui.vertical(|ui| {
-                            if ui
-                                .selectable_label(
-                                    false,
-                                    RichText::new("Steam Installation")
-                                        .size(16.)
-                                        .color(Color32::WHITE),
-                                )
-                                .clicked()
-                            {
-                                self.steam_selected = true;
-                            }
-                            ui.label(RichText::new("Version: Steam Version").size(12.));
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .button("Copy")
-                                .on_hover_text(
-                                    "Create a separate installation from this game folder",
-                                )
-                                .clicked()
-                            {
-                                self.source = steam.game_path.display().to_string();
-                                self.name = "Unnamed installation".into();
-                                self.page = Page::Install;
-                            }
-                            if ui.button("Folder").clicked() {
-                                self.open_folder(steam.game_path);
-                            }
-                            if ui
-                                .add_enabled(
-                                    self.available(),
-                                    egui::Button::new(RichText::new("Play").color(Color32::WHITE))
-                                        .fill(Color32::from_rgb(183, 28, 28)),
-                                )
-                                .clicked()
-                            {
-                                if let Err(e) =
-                                    open::that(format!("steam://rungameid/{}", self.game.app_id()))
-                                {
-                                    self.error = Some(format!("Open Steam: {e}"));
-                                }
-                            }
-                        });
-                    });
-                });
-            ui.add_space(2.);
+            let card = InstallationCard {
+                kind: CardKind::Steam,
+                name: "Steam Installation",
+                version: "Steam Version",
+                icon: "Lantern.png",
+                last_played: None,
+                selected: self.steam_selected,
+                folder_available: true,
+                primary: "Play",
+                enabled: self.available(),
+            };
+            match card.show(ui, &self.artwork) {
+                Some(CardAction::Select) => self.steam_selected = true,
+                Some(CardAction::Copy) => {
+                    self.source = steam.game_path.display().to_string();
+                    self.field = Field::Name;
+                    self.name = "Unnamed installation".into();
+                    self.page = Page::Install;
+                }
+                Some(CardAction::Folder) => self.open_folder(steam.game_path),
+                Some(CardAction::Primary) => {
+                    if let Err(e) = open::that(format!("steam://rungameid/{}", self.game.app_id()))
+                    {
+                        self.error = Some(format!("Open Steam: {e}"));
+                    }
+                }
+                _ => {}
+            }
         }
         for (index, installation) in self.installations.clone().into_iter().enumerate() {
-            let selected = index == self.selected_install && !self.steam_selected;
-            egui::Frame::new()
-                .fill(Color32::from_gray(if selected { 60 } else { 45 }))
-                .corner_radius(3)
-                .inner_margin(15.)
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let icon = installation.metadata.icon.as_deref().unwrap_or("Grass.png");
-                        if let Some((_, image)) =
-                            self.artwork.blocks.iter().find(|(name, _)| name == icon)
-                        {
-                            ui.add(egui::Image::new(image).fit_to_exact_size(egui::vec2(48., 48.)));
-                        } else {
-                            ui.add_space(48.);
-                        }
-                        ui.add_space(4.);
-                        ui.vertical(|ui| {
-                            if ui
-                                .selectable_label(
-                                    false,
-                                    RichText::new(&installation.name)
-                                        .size(16.)
-                                        .color(Color32::WHITE),
-                                )
-                                .clicked()
-                            {
-                                self.selected_install = index;
-                                self.steam_selected = false;
-                            }
-                            ui.label(
-                                RichText::new(format!(
-                                    "Version: {}",
-                                    installation.metadata.version
-                                ))
-                                .size(12.),
-                            );
-                            ui.label(
-                                RichText::new(format!(
-                                    "Last played: {}",
-                                    installation
-                                        .metadata
-                                        .timestamp
-                                        .as_deref()
-                                        .unwrap_or("never")
-                                ))
-                                .size(11.)
-                                .color(Color32::GRAY),
-                            );
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_enabled_ui(self.available(), |ui| {
-                                ui.menu_button("...", |ui| {
-                                    if ui.button("Edit").clicked() {
-                                        self.name = installation.name.clone();
-                                        self.editing = Some(installation.clone());
-                                        ui.close();
-                                    }
-                                    if ui.button("Duplicate").clicked() {
-                                        self.name = format!("{} copy", installation.name);
-                                        self.editing = Some(installation.clone());
-                                        ui.close();
-                                    }
-                                    if ui.button("Delete installation").clicked() {
-                                        self.editing = None;
-                                        self.delete_confirmation = Some(installation.clone());
-                                        ui.close();
-                                    }
-                                });
-                                if ui
-                                    .button("Folder")
-                                    .on_hover_text("Open game files / mods")
-                                    .clicked()
-                                {
-                                    self.open_folder(installation.game_path());
-                                }
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new("Play").color(Color32::WHITE),
-                                        )
-                                        .fill(Color32::from_rgb(183, 28, 28)),
-                                    )
-                                    .clicked()
-                                {
-                                    self.launch(installation.clone());
-                                }
-                            });
-                        });
-                    });
-                });
-            ui.add_space(2.);
+            let card = InstallationCard {
+                kind: CardKind::Original,
+                name: &installation.name,
+                version: &installation.metadata.version,
+                icon: installation.metadata.icon.as_deref().unwrap_or("Grass.png"),
+                last_played: Some(
+                    installation
+                        .metadata
+                        .timestamp
+                        .as_deref()
+                        .unwrap_or("never"),
+                ),
+                selected: index == self.selected_install && !self.steam_selected,
+                folder_available: true,
+                primary: "Play",
+                enabled: self.available(),
+            };
+            match card.show(ui, &self.artwork) {
+                Some(CardAction::Select) => {
+                    self.selected_install = index;
+                    self.steam_selected = false;
+                }
+                Some(CardAction::Edit) => {
+                    self.field = Field::Name;
+                    self.name = installation.name.clone();
+                    self.editing = Some(installation);
+                }
+                Some(CardAction::Duplicate) => {
+                    self.name = format!("{} copy", installation.name);
+                    self.editing = Some(installation);
+                }
+                Some(CardAction::Delete) => {
+                    self.editing = None;
+                    self.delete_confirmation = Some(installation);
+                }
+                Some(CardAction::Folder) => self.open_folder(installation.game_path()),
+                Some(CardAction::Primary) => self.launch(installation),
+                _ => {}
+            }
         }
         if self.installations.is_empty() && !self.steam_installs.iter().any(|s| s.game == self.game)
         {
@@ -1022,61 +929,21 @@ impl Launcher {
             });
         }
     }
-    fn icon_picker(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            if let Some((_, image)) = self
-                .artwork
-                .blocks
-                .iter()
-                .find(|(name, _)| name == &self.selected_icon)
-            {
-                ui.add(egui::Image::new(image).fit_to_exact_size(egui::vec2(56., 56.)));
-            }
-            ui.menu_button("Choose icon", |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(260.)
-                    .show(ui, |ui| {
-                        egui::Grid::new("block-icons")
-                            .num_columns(7)
-                            .show(ui, |ui| {
-                                for (index, (name, image)) in self.artwork.blocks.iter().enumerate()
-                                {
-                                    if ui
-                                        .add(egui::Button::image(
-                                            egui::Image::new(image)
-                                                .fit_to_exact_size(egui::vec2(40., 40.)),
-                                        ))
-                                        .on_hover_text(name)
-                                        .clicked()
-                                    {
-                                        self.selected_icon = name.clone();
-                                        ui.close();
-                                    }
-                                    if index % 7 == 6 {
-                                        ui.end_row();
-                                    }
-                                }
-                            });
-                    });
-            });
-        });
-    }
     fn edit_dialog(&mut self, ctx: &egui::Context) {
         if let Some(installation) = self.editing.clone() {
-            let mut open = true;
-            egui::Window::new("Edit installation").open(&mut open)
-                .anchor(egui::Align2::CENTER_CENTER, [0., 0.]).default_width(420.)
-                .collapsible(false).resizable(false).show(ctx, |ui| {
-                    ui.add_enabled_ui(self.available(), |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.button(RichText::new("▶  Play").strong()).clicked() { self.launch(installation.clone()); }
-                            if ui.button("Game files / mods").clicked() { self.open_folder(installation.game_path()); }
-                            if ui.button("Saves").clicked() { self.open_folder(installation.data_path()); }
-                        });
+            let open = installation_form::window(ctx, installation_form::Mode::Edit, |ui| {
+                ui.add_enabled_ui(self.available(), |ui| {
+                        match installation_form::edit_shortcuts(ui, "Play", "Game files / mods", true, true) {
+                            Some(installation_form::Shortcut::Primary) => self.launch(installation.clone()),
+                            Some(installation_form::Shortcut::Folder) => self.open_folder(installation.game_path()),
+                            Some(installation_form::Shortcut::Saves) => self.open_folder(installation.data_path()),
+                            None => {}
+                        }
                         if !self.cached.is_empty() {
                             ui.separator();
                             let selected = self.cached.get(self.cached_selection).cloned().unwrap_or_default();
-                            egui::ComboBox::from_id_salt("cached-switch").selected_text(self.catalog.iter().find(|v| v.manifest_id == selected).map(|v| v.version.clone()).unwrap_or(selected)).show_ui(ui, |ui| {
+                            let selected_name = self.catalog.iter().find(|v| v.manifest_id == selected).map(|v| v.version.clone()).unwrap_or(selected);
+                            installation_form::version_picker(ui, &selected_name, |ui| {
                                 for (index, manifest) in self.cached.iter().enumerate() {
                                     let name = self.catalog.iter().find(|v| &v.manifest_id == manifest).map(|v| v.version.as_str()).unwrap_or(manifest);
                                     ui.selectable_value(&mut self.cached_selection, index, name);
@@ -1106,32 +973,34 @@ impl Launcher {
                             if ui.button("Delete installation").clicked() { self.editing = None; self.delete_confirmation = Some(installation.clone()); }
                         });
                     });
-                });
+            });
             if !open {
                 self.editing = None;
             }
         }
     }
     fn install_page(&mut self, ui: &mut egui::Ui) {
-        ui.set_width(360.);
-        self.icon_picker(ui);
-        ui.add_space(8.);
         ui.add_enabled_ui(self.available(), |ui| {
-            self.text_field(ui, Field::Name, false);
-            ui.label(RichText::new("Version").strong());
             let selected = self
                 .catalog
                 .get(self.selected_version)
                 .map(|v| v.version.as_str())
                 .unwrap_or("No versions");
-            egui::ComboBox::from_id_salt("version")
-                .selected_text(selected)
-                .width(360.)
-                .show_ui(ui, |ui| {
+            let focus_name = installation_form::new_fields(
+                ui,
+                &self.artwork.blocks,
+                &mut self.selected_icon,
+                &mut self.name,
+                selected,
+                |ui| {
                     for (index, version) in self.catalog.iter().enumerate() {
                         ui.selectable_value(&mut self.selected_version, index, &version.version);
                     }
-                });
+                },
+            );
+            if focus_name {
+                self.field = Field::Name;
+            }
             ui.collapsing("Copy an existing game folder", |ui| {
                 self.text_field(ui, Field::Source, false);
                 if ui.button("Create from folder").clicked() {
@@ -1161,8 +1030,8 @@ impl Launcher {
                     "Offline: only cached versions can be installed. Sign in for Steam downloads.",
                 );
             }
-            ui.horizontal(|ui| {
-                if ui.small_button("Refresh versions").clicked() {
+            match installation_form::footer(ui, "Install", self.can_install_selected(), true) {
+                Some(installation_form::Command::Refresh) => {
                     self.busy = true;
                     self.file_progress = None;
                     self.progress_log.clear();
@@ -1178,25 +1047,15 @@ impl Launcher {
                         let _ = tx.send(Job::Catalog(game, entries, warning));
                     });
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add_enabled(
-                            self.can_install_selected(),
-                            egui::Button::new(RichText::new("Install").color(Color32::WHITE))
-                                .fill(Color32::from_rgb(183, 28, 28)),
-                        )
-                        .clicked()
-                    {
-                        self.install_selected();
-                        if self.page == Page::Install && (self.busy || !self.operation.is_empty()) {
-                            self.page = Page::Library;
-                        }
-                    }
-                    if ui.button("Cancel").clicked() {
+                Some(installation_form::Command::Submit) => {
+                    self.install_selected();
+                    if self.page == Page::Install && (self.busy || !self.operation.is_empty()) {
                         self.page = Page::Library;
                     }
-                });
-            });
+                }
+                Some(installation_form::Command::Cancel) => self.page = Page::Library,
+                None => {}
+            }
         });
     }
     fn steam_page(&mut self, ui: &mut egui::Ui) {
@@ -1333,7 +1192,7 @@ impl Launcher {
                 12 => Page::Port(Port::CmzRedux),
                 13 => Page::Port(Port::CmwRedux),
                 14 => Page::Port(Port::CmRedux),
-                15 | 16 => Page::ReduxLibrary,
+                15..=18 => Page::ReduxLibrary,
                 8 => {
                     self.select_game(Game::Cmw);
                     Page::Play
@@ -1378,25 +1237,49 @@ impl Launcher {
                 self.redux.progress = None;
                 self.redux.status.action = crate::redux_install::Action::Launch;
             }
-            if self.smoke_index >= 17 {
+            if self.smoke_index == 17 {
+                self.redux.catalog = Some(Ok(vec![crate::redux_package::ReleaseChoice {
+                    tag: "v0.1.0-preview.1".into(),
+                    prerelease: true,
+                }]));
+                self.open_version_dialog(None);
+            }
+            if self.smoke_index == 18 {
+                let slot = self.redux.slot.clone();
+                self.open_version_dialog(slot.as_ref());
+            }
+            if self.smoke_index >= 19 {
                 let _ = std::fs::write(output.join("report.json"), json!({"screenshots":self.smoke_index,"installations":self.installations.len(),"error":self.error,"scope":"render-only; no login, game launch or library mutation"}).to_string());
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         self.frames += 1;
-        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 17 {
+        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 19 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
             self.smoke_waiting = true;
         }
         ctx.request_repaint_after(Duration::from_millis(40));
     }
-    fn dismiss_release_dialog(&mut self) {
+    fn installation_dialog_open(&self) -> bool {
+        self.page == Page::Install
+            || self.editing.is_some()
+            || self.redux.dialog.is_some()
+            || self.delete_confirmation.is_some()
+    }
+
+    fn dismiss_dialog(&mut self) {
         if self.updates.show_offer {
             if !self.updates.installing() {
                 self.updates.show_offer = false;
             }
-        } else {
+        } else if self.delete_confirmation.is_some() {
+            self.delete_confirmation = None;
+        } else if self.redux.dialog.is_some() {
             self.redux.dialog = None;
+        } else if self.page == Page::Install {
+            self.page = Page::Library;
+        } else {
+            self.editing = None;
         }
     }
     fn controller_input(&mut self, input: &mut egui::RawInput, actions: Vec<Action>) {
@@ -1409,15 +1292,16 @@ impl Launcher {
                 if let Some(edit) = self.keyboard.action(action) {
                     self.edit(edit);
                 }
-            } else if self.updates.show_offer || self.redux.dialog.is_some() {
+            } else if self.updates.show_offer || self.installation_dialog_open() {
                 match action {
-                    Action::Back => self.dismiss_release_dialog(),
-                    Action::Keyboard if !self.updates.show_offer => {
-                        self.keyboard.open = self
-                            .redux
-                            .dialog
-                            .as_mut()
-                            .is_some_and(|d| d.editable_name().is_some());
+                    Action::Back => self.dismiss_dialog(),
+                    Action::Keyboard
+                        if !self.updates.show_offer && self.delete_confirmation.is_none() =>
+                    {
+                        self.keyboard.open = match self.redux.dialog.as_mut() {
+                            Some(dialog) => dialog.editable_name().is_some(),
+                            None => true,
+                        };
                     }
                     Action::Previous | Action::Next | Action::Keyboard => {}
                     _ => {
@@ -1485,6 +1369,33 @@ mod tests {
             },
         )
     }
+    #[test]
+    fn controller_keeps_the_current_game_and_returns_to_its_library_from_creation() {
+        let mut app = app();
+        app.proceed_offline();
+        let mut input = egui::RawInput {
+            focused: true,
+            ..Default::default()
+        };
+        app.select_game(Game::Cmw);
+        app.page = Page::Install;
+        app.controller_input(
+            &mut input,
+            vec![Action::Next, Action::Keyboard, Action::Back],
+        );
+        assert!(app.page == Page::Install);
+        assert_eq!(app.game, Game::Cmw);
+        app.controller_input(&mut input, vec![Action::Back]);
+        assert!(app.page == Page::Library);
+        app.open_entry(Entry::Port(Port::CmzRedux));
+        app.page = Page::ReduxLibrary;
+        app.smoke_output = Some(app.store.root().to_path_buf());
+        app.open_version_dialog(None);
+        app.controller_input(&mut input, vec![Action::Previous, Action::Back]);
+        assert!(app.page == Page::ReduxLibrary);
+        assert!(!app.installation_dialog_open());
+    }
+
     #[test]
     fn redux_starts_with_download_and_keeps_its_own_library() {
         let mut app = app();
@@ -1736,7 +1647,7 @@ mod tests {
                 "Missing {expected} in {labels:?}"
             );
         }
-        app.dismiss_release_dialog();
+        app.dismiss_dialog();
         assert!(!app.updates.show_offer && !app.updates.installing());
     }
 
@@ -1888,8 +1799,8 @@ impl eframe::App for Launcher {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.keyboard.open {
                 self.keyboard.open = false;
-            } else if self.updates.show_offer || self.redux.dialog.is_some() {
-                self.dismiss_release_dialog();
+            } else if self.updates.show_offer || self.installation_dialog_open() {
+                self.dismiss_dialog();
             } else {
                 self.page = Page::Play;
                 self.editing = None;

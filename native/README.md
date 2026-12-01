@@ -56,7 +56,7 @@ Catapult also refreshes it after its own installation work.
    files match the release, installation can finish offline. Otherwise, sign in
    with a Steam account that owns CastleMiner Z to fetch the compatible depot.
    The bottom bar shows download and conversion progress.
-3. Select **Launch**. **Latest Preview** and **Latest Stable** check their own
+3. Select **Play**. **Latest Preview** and **Latest Stable** check their own
    channel when you launch through Catapult. The selector shows the installed
    version alongside the channel. When an update is available, Catapult downloads
    it, prepares the files, then starts the game. An unreachable release service
@@ -64,9 +64,10 @@ Catapult also refreshes it after its own installation work.
    menu shortcuts open their registered installations directly.
 
 Use **Installations > New installation** to create another installation with its own
-saves. Pick a channel or a specific release. A pinned installation stays on that
-version. Existing preview installations retain their saves and follow Latest Preview.
-**Change version** shows the current and requested versions and asks for confirmation.
+saves. Choose a block icon, name the installation, and pick a channel or a specific
+release. A pinned installation stays on that version. Existing preview installations retain their saves and follow Latest Preview.
+Choose **… > Edit** on an installation card, then **Change version** to review the
+current and requested versions before confirming.
 Switching keeps the same save folder. Players are responsible for backing up saves
 before opening them in another build. A channel with no compatible release yet can
 be selected for a new installation and downloaded once a release exists.
@@ -195,7 +196,7 @@ packages only; they do not push, publish, update the old launcher, or touch save
 Ship the helper's `third-party/` folder with it.
 
 Use `catapult --data-dir <isolated-fixture> --smoke-output <new-folder>` for
-seventeen native screenshots and a JSON report, including Redux installation progress and patch notes,
+nineteen native screenshots and a JSON report, including Redux installation progress and patch notes,
 starting with the sign-in gate and
 then explicitly proceeding offline. This mode never accesses the credential vault, authenticates, or
 launches a game automatically. It is render validation, not end-to-end download

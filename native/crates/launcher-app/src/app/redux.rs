@@ -75,9 +75,19 @@ pub(super) struct Failure {
 
 impl Launcher {
     pub(super) fn refresh_redux(&mut self) {
-        match Installer::new(&self.store)
-            .and_then(|i| Ok((i.status()?, i.slot().clone(), i.slots()?)))
-        {
+        match Installer::new(&self.store).and_then(|installer| {
+            let slots = installer.slots()?;
+            let slot = slots
+                .iter()
+                .find(|s| s.id == installer.slot().id)
+                .context("Selected Redux installation no longer exists")?
+                .clone();
+            let status = Status {
+                action: slot.action,
+                version: slot.version.clone(),
+            };
+            Ok((status, slot, slots))
+        }) {
             Ok((status, slot, slots)) => {
                 self.redux.status = status;
                 self.redux.slot = Some(slot);

@@ -62,7 +62,7 @@ impl Action {
         match self {
             Self::Download => "Download",
             Self::Install => "Install",
-            Self::Launch => "Launch",
+            Self::Launch => "Play",
         }
     }
 }
@@ -331,16 +331,10 @@ impl Installer {
 
     fn find_art(&self, find: impl Fn(&Self) -> Option<PathBuf>) -> Option<PathBuf> {
         find(self).or_else(|| {
-            self.slots()
+            self.slot_installers()
                 .ok()?
-                .into_iter()
-                .filter(|slot| slot.id != self.slot.id)
-                .find_map(|slot| {
-                    find(&Self {
-                        slot,
-                        ..self.clone()
-                    })
-                })
+                .filter(|installer| installer.slot.id != self.slot.id)
+                .find_map(|installer| find(&installer))
         })
     }
 
@@ -843,7 +837,12 @@ impl Installer {
             .prepared(&pkg)?
             .filter(|r| r.ready_for(&pkg))
             .context("Install CMZ Redux before launching it.")?;
-        redux_app::launch(&self.descriptor(&pkg, &r))
+        let child = redux_app::launch(&self.descriptor(&pkg, &r))?;
+        // Once the process exists the UI must receive its handle even if the metadata write fails.
+        if let Err(error) = self.record_last_played(std::time::SystemTime::now()) {
+            eprintln!("Could not record the CMZ Redux launch time: {error:#}");
+        }
+        Ok(child)
     }
 }
 

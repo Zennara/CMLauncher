@@ -6,9 +6,7 @@ const HEADER: Color32 = Color32::from_rgb(27, 27, 27);
 
 impl Launcher {
     pub(super) fn shell(&mut self, ctx: &egui::Context) {
-        let dialog_open = self.page == Page::Install
-            || self.editing.is_some()
-            || self.delete_confirmation.is_some();
+        let dialog_open = self.installation_dialog_open();
         egui::SidePanel::left("navigation")
             .exact_width(200.)
             .resizable(false)
@@ -242,20 +240,9 @@ impl Launcher {
                 }
             });
         if self.page == Page::Install {
-            let mut open = true;
-            egui::Window::new("New Installation")
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .default_width(380.)
-                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-                .show(ctx, |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(420.)
-                        .show(ui, |ui| {
-                            self.install_page(ui);
-                        });
-                });
+            let open = installation_form::window(ctx, installation_form::Mode::New, |ui| {
+                self.install_page(ui)
+            });
             if !open && self.page == Page::Install {
                 self.page = Page::Library;
             }
@@ -263,9 +250,7 @@ impl Launcher {
     }
 
     fn play_bar(&mut self, ctx: &egui::Context) {
-        let dialog_open = self.page == Page::Install
-            || self.editing.is_some()
-            || self.delete_confirmation.is_some();
+        let dialog_open = self.installation_dialog_open();
         egui::TopBottomPanel::bottom("play-bar")
             .exact_height(68.)
             .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(10.))
@@ -296,9 +281,7 @@ impl Launcher {
                                 })
                                 .unwrap_or_else(|| "No Installations".into())
                         };
-                        egui::ComboBox::from_id_salt("play-installation")
-                            .width(200.)
-                            .selected_text(RichText::new(label).size(12.))
+                        super::installation_cards::installation_picker("play-installation", label)
                             .show_ui(ui, |ui| {
                                 if steam_present
                                     && ui

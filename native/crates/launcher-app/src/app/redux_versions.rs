@@ -1,6 +1,6 @@
-use super::{redux::Intent, Job, Launcher};
+use super::{installation_form as form, redux::Intent, Job, Launcher};
 use crate::{
-    redux_install::{Action, Installer, Slot},
+    redux_install::{Installer, Slot},
     redux_package::{self, ReleaseChoice, ReleaseTarget},
 };
 use anyhow::Result;
@@ -9,6 +9,8 @@ use eframe::egui;
 pub(super) struct VersionDialog {
     slot_id: Option<String>,
     name: String,
+    icon: String,
+    has_saves: bool,
     target: ReleaseTarget,
     warning: bool,
     error: Option<String>,
@@ -60,17 +62,27 @@ impl Launcher {
         });
     }
 
-    fn open_version_dialog(&mut self, existing: Option<&Slot>) {
+    pub(super) fn open_version_dialog(&mut self, existing: Option<&Slot>) {
         self.redux.dialog = Some(VersionDialog {
+            has_saves: existing
+                .and_then(|slot| Installer::for_slot(&self.store, &slot.id).ok())
+                .is_some_and(|i| i.data().is_dir()),
             slot_id: existing.map(|s| s.id.clone()),
-            name: existing.map(|s| s.name.clone()).unwrap_or_default(),
+            name: existing
+                .map(|s| s.name.clone())
+                .unwrap_or_else(|| "Unnamed installation".into()),
+            icon: existing
+                .map(|s| s.icon.clone())
+                .unwrap_or_else(|| "Grass.png".into()),
             target: existing
                 .map(|s| s.target.clone())
                 .unwrap_or(ReleaseTarget::Preview),
             warning: false,
             error: None,
         });
-        self.redux_catalog();
+        if self.smoke_output.is_none() {
+            self.redux_catalog();
+        }
     }
 
     pub(super) fn redux_slot_picker(&mut self, ui: &mut egui::Ui) {
@@ -82,10 +94,9 @@ impl Launcher {
         );
         let mut select = None;
         ui.add_enabled_ui(self.available() && !self.game_running, |ui| {
-            egui::ComboBox::from_id_salt("redux-installation")
-                .width(230.)
-                .selected_text(selected)
-                .show_ui(ui, |ui| {
+            super::installation_cards::installation_picker("redux-installation", selected).show_ui(
+                ui,
+                |ui| {
                     for choice in &self.redux.slots {
                         let version = choice.version.as_deref();
                         let label =
@@ -96,20 +107,25 @@ impl Launcher {
                             select = Some(choice.id.clone());
                         }
                     }
-                });
+                },
+            );
         });
         if let Some(id) = select {
             self.select_redux_slot(&id);
         }
     }
 
-    fn select_redux_slot(&mut self, id: &str) {
+    fn select_redux_slot(&mut self, id: &str) -> bool {
         match Installer::new(&self.store).and_then(|i| i.select(id)) {
             Ok(_) => {
                 self.clear_redux_selection();
                 self.refresh_redux();
+                self.redux.slot.as_ref().is_some_and(|s| s.id == id)
             }
-            Err(e) => self.error = Some(format!("Select installation: {e:#}")),
+            Err(e) => {
+                self.error = Some(format!("Select installation: {e:#}"));
+                false
+            }
         }
     }
 
@@ -121,56 +137,65 @@ impl Launcher {
     }
 
     pub(super) fn redux_library(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Installations");
+        use super::installation_cards::{
+            library_header, CardAction, CardKind, InstallationCard, LibraryAction,
+        };
+
         let ready = self.available() && !self.game_running && self.smoke_output.is_none();
-        if ui
-            .add_enabled(ready, egui::Button::new("New installation"))
-            .clicked()
-        {
-            self.open_version_dialog(None);
+        match library_header(ui, ready) {
+            Some(LibraryAction::New) => self.open_version_dialog(None),
+            Some(LibraryAction::Refresh) => {
+                self.refresh_redux();
+                self.artwork_dirty = true;
+            }
+            None => {}
         }
-        let mut select = None;
-        let mut edit = None;
-        egui::ScrollArea::vertical()
-            .id_salt("redux-slots")
-            .show(ui, |ui| {
-                for slot in &self.redux.slots {
-                    let active = self.redux.slot.as_ref().is_some_and(|s| s.id == slot.id);
-                    ui.separator();
-                    ui.horizontal_wrapped(|ui| {
-                        if ui
-                            .add_enabled(ready, egui::Button::selectable(active, &slot.name))
-                            .clicked()
-                            && !active
-                        {
-                            select = Some(slot.id.clone());
-                        }
-                        let version = slot.version.as_deref();
-                        ui.label(target_name(&slot.target, version));
-                        if active
-                            && ui
-                                .add_enabled(ready, egui::Button::new("Change version"))
-                                .clicked()
-                        {
-                            edit = Some(slot.clone());
-                        }
-                    });
-                    if active {
-                        ui.small(match self.redux.status.action {
-                            Action::Download => "Ready to download",
-                            Action::Install => {
-                                "Downloaded. Select Install to prepare your game files."
-                            }
-                            Action::Launch => "Installed",
-                        });
-                    }
+        let mut clicked = None;
+        for slot in &self.redux.slots {
+            let active = self.redux.slot.as_ref().is_some_and(|s| s.id == slot.id);
+            let action = if active {
+                self.redux.status.action
+            } else {
+                slot.action
+            };
+            let card = InstallationCard {
+                kind: CardKind::Redux,
+                name: &slot.name,
+                version: &target_name(&slot.target, slot.version.as_deref()),
+                icon: &slot.icon,
+                last_played: Some(slot.last_played.as_deref().unwrap_or("never")),
+                selected: active,
+                folder_available: slot.has_folder,
+                primary: action.label(),
+                enabled: ready,
+            };
+            if let Some(control) = card.show(ui, &self.artwork) {
+                clicked = Some((slot.id.clone(), active, control));
+            }
+        }
+        if self.redux.slots.is_empty() {
+            ui.label("No Installations");
+        }
+        let Some((id, active, control)) = clicked else {
+            return;
+        };
+        if !active && !self.select_redux_slot(&id) {
+            return;
+        }
+        match control {
+            CardAction::Primary => self.redux_primary(),
+            CardAction::Edit => {
+                if let Some(slot) = self.redux.slot.clone() {
+                    self.open_version_dialog(Some(&slot));
                 }
-            });
-        if let Some(id) = select {
-            self.select_redux_slot(&id);
-        }
-        if let Some(slot) = edit {
-            self.open_version_dialog(Some(&slot));
+            }
+            CardAction::Folder => {
+                match Installer::for_slot(&self.store, &id).and_then(|i| i.installation_folder()) {
+                    Ok(path) => self.open_folder(path),
+                    Err(e) => self.error = Some(format!("Open Redux installation folder: {e:#}")),
+                }
+            }
+            _ => {}
         }
     }
 
@@ -181,6 +206,7 @@ impl Launcher {
         let mut close = false;
         let mut refresh = false;
         let mut apply = false;
+        let mut shortcut = None;
         let list = self
             .redux
             .catalog
@@ -190,10 +216,9 @@ impl Launcher {
             .unwrap_or(&[]);
         let target = target_name(&dialog.target, candidate(&dialog.target, list));
         let editing = dialog.slot_id.is_some();
-        let modal = egui::Modal::new(egui::Id::new("redux-version-dialog"));
-        modal.show(ctx, |ui| {
-            ui.set_width(420.0_f32.min(ctx.content_rect().width() - 48.0));
-            if dialog.warning {
+        if dialog.warning {
+            egui::Modal::new(egui::Id::new("redux-version-warning")).show(ctx, |ui| {
+                ui.set_width(420.0_f32.min(ctx.content_rect().width() - 48.0));
                 ui.heading("Change installation version?");
                 if let Some(slot) = &self.redux.slot {
                     let from = target_name(&slot.target, self.redux.status.version.as_deref());
@@ -202,65 +227,129 @@ impl Launcher {
                 ui.label("This installation will keep its saves. Other game versions may be unable to open them. Make your own backup before switching if you want to protect these saves.");
                 ui.horizontal(|ui| {
                     close = ui.button("Cancel").clicked();
-                    if ui.button("Back").clicked() {
-                        dialog.warning = false;
-                    }
+                    if ui.button("Back").clicked() { dialog.warning = false; }
                     apply = ui.add_enabled(self.available(), egui::Button::new("Change version")).clicked();
                 });
+                if let Some(error) = &dialog.error { ui.colored_label(egui::Color32::LIGHT_RED, error); }
+            });
+        } else {
+            let mode = if editing {
+                form::Mode::Edit
             } else {
-                ui.heading(if editing { "Choose a version" } else { "New Redux installation" });
-                if !editing {
-                    ui.label("Installation name");
-                    ui.text_edit_singleline(&mut dialog.name);
-                }
-                ui.label("Version");
-                let picker = egui::ComboBox::from_id_salt("redux-release-target")
-                    .width(300.).selected_text(&target);
-                picker.show_ui(ui, |ui| {
-                    for channel in [ReleaseTarget::Stable, ReleaseTarget::Preview] {
-                        let label = target_name(&channel, candidate(&channel, list));
-                        ui.selectable_value(&mut dialog.target, channel, label);
-                    }
-                    if !list.is_empty() {
+                form::Mode::New
+            };
+            let open = form::window(ctx, mode, |ui| {
+                ui.add_enabled_ui(self.available(), |ui| {
+                    let choices = |ui: &mut egui::Ui| {
+                        for channel in [ReleaseTarget::Stable, ReleaseTarget::Preview] {
+                            let label = target_name(&channel, candidate(&channel, list));
+                            ui.selectable_value(&mut dialog.target, channel, label);
+                        }
+                        if !list.is_empty() {
+                            ui.separator();
+                        }
+                        for item in list {
+                            ui.selectable_value(
+                                &mut dialog.target,
+                                ReleaseTarget::Pinned(item.tag.clone()),
+                                &item.tag,
+                            );
+                        }
+                    };
+                    if editing {
+                        let has_folder = self.redux.slot.as_ref().is_some_and(|s| s.has_folder);
+                        let action = self.redux.status.action;
+                        let primary = action.label();
+                        shortcut = form::edit_shortcuts(
+                            ui,
+                            primary,
+                            "Installation folder",
+                            has_folder,
+                            dialog.has_saves,
+                        );
                         ui.separator();
+                        ui.label(&dialog.name);
+                        form::version_picker(ui, &target, choices);
+                    } else {
+                        form::new_fields(
+                            ui,
+                            &self.artwork.blocks,
+                            &mut dialog.icon,
+                            &mut dialog.name,
+                            &target,
+                            choices,
+                        );
                     }
-                    for item in list {
-                        let pinned = ReleaseTarget::Pinned(item.tag.clone());
-                        ui.selectable_value(&mut dialog.target, pinned, &item.tag);
+                    let missing = matches!(&self.redux.catalog, Some(Ok(_)))
+                        && candidate(&dialog.target, list).is_none();
+                    if self.redux.loading_catalog {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Loading releases...");
+                        });
+                    } else if let Some(Err(error)) = &self.redux.catalog {
+                        ui.colored_label(egui::Color32::LIGHT_RED, error);
+                    } else if missing {
+                        ui.label("There is no compatible release on this channel yet.");
                     }
-                });
-                let missing = matches!(&self.redux.catalog, Some(Ok(_)))
-                    && candidate(&dialog.target, list).is_none();
-                if self.redux.loading_catalog {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label("Loading releases...");
-                    });
-                } else if let Some(Err(error)) = &self.redux.catalog {
-                    ui.colored_label(egui::Color32::LIGHT_RED, error);
-                    refresh = ui.button("Retry release list").clicked();
-                } else if missing {
-                    ui.label("There is no compatible release on this channel yet.");
-                }
-                ui.horizontal(|ui| {
-                    close = ui.button("Cancel").clicked();
                     let allowed = if editing {
                         candidate(&dialog.target, list).is_some()
-                            && self.redux.slot.as_ref().is_some_and(|s| s.target != dialog.target)
+                            && self
+                                .redux
+                                .slot
+                                .as_ref()
+                                .is_some_and(|s| s.target != dialog.target)
                     } else {
                         !dialog.name.trim().is_empty()
                     };
-                    let button = egui::Button::new(if editing { "Continue" } else { "Create installation" });
-                    if ui.add_enabled(self.available() && allowed, button).clicked() {
-                        dialog.warning = editing;
-                        apply = !editing;
+                    let submit = if editing {
+                        "Change version"
+                    } else {
+                        "Create installation"
+                    };
+                    match form::footer(ui, submit, allowed, !self.redux.loading_catalog) {
+                        Some(form::Command::Refresh) => refresh = true,
+                        Some(form::Command::Cancel) => close = true,
+                        Some(form::Command::Submit) => {
+                            dialog.warning = editing;
+                            apply = !editing;
+                        }
+                        None => {}
+                    }
+                    if let Some(error) = &dialog.error {
+                        ui.colored_label(egui::Color32::LIGHT_RED, error);
                     }
                 });
+            });
+            close |= !open;
+        }
+        if self.smoke_output.is_some() {
+            self.redux.dialog = Some(dialog);
+            return;
+        }
+        if let (Some(shortcut), Some(id)) = (shortcut, &dialog.slot_id) {
+            match shortcut {
+                form::Shortcut::Primary
+                    if self.redux.slot.as_ref().is_some_and(|s| s.id == *id) =>
+                {
+                    close = true;
+                    self.redux_primary();
+                }
+                form::Shortcut::Primary => {
+                    dialog.error = Some("Select this installation again to play it.".into())
+                }
+                folder => {
+                    let path = Installer::for_slot(&self.store, id).and_then(|i| match folder {
+                        form::Shortcut::Saves => Ok(i.data()),
+                        _ => i.installation_folder(),
+                    });
+                    match path.and_then(|p| open::that(p).map_err(Into::into)) {
+                        Ok(()) => {}
+                        Err(error) => dialog.error = Some(format!("Open folder: {error:#}")),
+                    }
+                }
             }
-            if let Some(error) = &dialog.error {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
-            }
-        });
+        }
         if refresh {
             self.redux_catalog();
         }
@@ -273,8 +362,11 @@ impl Launcher {
                     );
                     self.redux_intent(Intent::Change(dialog.target.clone()));
                 } else {
-                    Installer::new(&self.store)?
-                        .create(dialog.name.trim(), dialog.target.clone())?;
+                    Installer::new(&self.store)?.create_with_icon(
+                        dialog.name.trim(),
+                        dialog.target.clone(),
+                        &dialog.icon,
+                    )?;
                     self.clear_redux_selection();
                     self.refresh_redux();
                 }
@@ -318,6 +410,8 @@ mod tests {
         app.redux.dialog = Some(VersionDialog {
             slot_id: Some(slot.id.clone()),
             name: slot.name,
+            icon: slot.icon,
+            has_saves: true,
             target: ReleaseTarget::Pinned("v0.5.1".into()),
             warning: true,
             error: None,
@@ -341,7 +435,7 @@ mod tests {
             .iter()
             .any(|s| s.contains("Latest Preview (v1.0.0-preview.2) to v0.5.1")));
         assert!(labels.iter().any(|s| s.contains("keep its saves")));
-        app.dismiss_release_dialog();
+        app.dismiss_dialog();
         assert!(app.redux.dialog.is_none() && !app.busy);
         assert_eq!(
             Installer::new(&app.store).unwrap().slot().target,
