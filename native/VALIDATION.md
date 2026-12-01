@@ -11,6 +11,14 @@ Windows and Linux validation packages were compared against their built files.
 Testing used local packages. The public Catapult feed currently has only the legacy
 .NET release.
 
+### 2026-12-01 Redux release selection
+
+Channel tests cover numeric preview ordering, stable and preview separation,
+pinned tags, empty channels, and withdrawal of the newest release. Installation
+tests cover separate save folders, shortcut identity, interrupted version changes,
+and warning dismissal. The public Redux feed currently has a single preview.
+
+
 ## Local launcher artwork, 2026-11-30
 
 The Windows and Linux release packages are built with the legacy artwork

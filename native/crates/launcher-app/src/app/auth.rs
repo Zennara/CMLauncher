@@ -161,9 +161,12 @@ impl Launcher {
             self.persistence_notice = "Login is available for this session only.".into();
         }
         if std::mem::take(&mut self.redux.resume_install) {
+            let slot_id = self.redux.slot.as_ref().map(|slot| slot.id.clone());
             self.open_entry(Entry::Port(Port::CmzRedux));
-            if self.redux.status.action == crate::redux_install::Action::Install {
-                self.redux_primary();
+            if self.redux.slot.as_ref().map(|slot| &slot.id) == slot_id.as_ref() {
+                if let Some(intent) = self.redux.retry.clone() {
+                    self.redux_intent(intent);
+                }
             }
         }
     }

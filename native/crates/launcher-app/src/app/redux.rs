@@ -1,8 +1,10 @@
+use super::redux_versions::VersionDialog;
 use super::{Job, Launcher, Page};
 use crate::redux_install::{
     Action, DepotRequest, DownloadAgain, InstallOutcome, Installer, MissingWindowsAudio, Progress,
-    Status,
+    Slot, Status,
 };
+use crate::redux_package::{ReleaseChoice, ReleaseTarget};
 use anyhow::{Context, Result};
 use eframe::egui::{self, Color32, RichText};
 use launcher_core::Game;
@@ -12,6 +14,13 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub(super) struct State {
     pub status: Status,
+    pub slot: Option<Slot>,
+    pub slots: Vec<Slot>,
+    pub dialog: Option<VersionDialog>,
+    pub catalog: Option<Result<Vec<ReleaseChoice>, String>>,
+    pub loading_catalog: bool,
+    pub retry: Option<Intent>,
+    pub offer_installed: bool,
     pub progress: Option<Progress>,
     pub depot: Option<DepotRequest>,
     pub resume_install: bool,
@@ -20,6 +29,12 @@ pub(super) struct State {
 }
 
 impl State {
+    pub fn clear_prompts(&mut self) {
+        self.offer_login = false;
+        self.needs_windows_audio = false;
+        self.resume_install = false;
+    }
+
     pub fn clear_depot(&mut self) {
         if self.depot.take().is_some() {
             self.progress = None;
@@ -40,6 +55,13 @@ impl State {
     }
 }
 
+#[derive(Clone)]
+pub(super) enum Intent {
+    Install,
+    Change(ReleaseTarget),
+    Play,
+}
+
 pub(super) enum Outcome {
     Downloaded,
     Install(InstallOutcome),
@@ -53,10 +75,18 @@ pub(super) struct Failure {
 
 impl Launcher {
     pub(super) fn refresh_redux(&mut self) {
-        match Installer::new(&self.store).and_then(|i| i.status()) {
-            Ok(status) => self.redux.status = status,
+        match Installer::new(&self.store)
+            .and_then(|i| Ok((i.status()?, i.slot().clone(), i.slots()?)))
+        {
+            Ok((status, slot, slots)) => {
+                self.redux.status = status;
+                self.redux.slot = Some(slot);
+                self.redux.slots = slots;
+            }
             Err(e) => {
                 self.redux.status = Status::default();
+                self.redux.slot = None;
+                self.redux.slots.clear();
                 self.error = Some(format!("Read CMZ Redux installation: {e:#}"));
             }
         }
@@ -71,6 +101,7 @@ impl Launcher {
             return;
         }
         let store = self.store.clone();
+        let slot = self.redux.slot.as_ref().map(|s| s.id.clone());
         let tx = self.tx.clone();
         self.busy = true;
         self.error = None;
@@ -91,7 +122,11 @@ impl Launcher {
                 }
             };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                work(Installer::new(&store)?, &mut report)
+                let installer = match slot {
+                    Some(id) => Installer::for_slot(&store, &id)?,
+                    None => Installer::new(&store)?,
+                };
+                work(installer, &mut report)
             }))
             .unwrap_or_else(|_| Err(anyhow::anyhow!("CMZ Redux operation stopped unexpectedly.")))
             .map_err(|e| Failure {
@@ -107,28 +142,39 @@ impl Launcher {
         if !self.available() || self.game_running || self.smoke_output.is_some() {
             return;
         }
+        self.redux.offer_installed = false;
+        self.redux.retry = None;
         match self.redux.status.action {
             Action::Download => self.redux_job("Finding the CMZ Redux release", |installer, p| {
                 installer.download(p)?;
                 Ok(Outcome::Downloaded)
             }),
-            Action::Install => {
-                let steam = self.settings.steam_root.clone();
-                self.redux_job("Checking for CastleMiner Z", move |installer, p| {
-                    Ok(Outcome::Install(installer.install(steam.as_deref(), p)?))
-                });
-            }
-            Action::Launch => {
-                let tx = self.tx.clone();
-                self.redux_job("Starting CMZ Redux", move |installer, _| {
-                    let mut child = installer.launch()?;
-                    let _ = tx.send(Job::GameStarted);
-                    let status = child.wait().context("Wait for CMZ Redux")?;
-                    anyhow::ensure!(status.success(), "CMZ Redux exited with {status}.");
-                    Ok(Outcome::Closed)
-                });
-            }
+            Action::Install => self.redux_intent(Intent::Install),
+            Action::Launch => self.redux_intent(Intent::Play),
         }
+    }
+
+    pub(super) fn redux_intent(&mut self, intent: Intent) {
+        let steam = self.settings.steam_root.clone();
+        let tx = self.tx.clone();
+        self.redux.retry = Some(intent.clone());
+        self.redux.offer_installed = false;
+        let label = match &intent {
+            Intent::Play => "Checking CMZ Redux before launch",
+            Intent::Install => "Checking for CastleMiner Z",
+            Intent::Change(_) => "Changing CMZ Redux version",
+        };
+        self.redux_job(label, move |installer, p| {
+            let result = match intent {
+                Intent::Install => installer.install(steam.as_deref(), p)?,
+                Intent::Change(target) => installer.change_version(target, steam.as_deref(), p)?,
+                Intent::Play => match installer.prepare_play(steam.as_deref(), p)? {
+                    InstallOutcome::Ready => return launch(&installer, &tx),
+                    depot => depot,
+                },
+            };
+            Ok(Outcome::Install(result))
+        });
     }
 
     pub(super) fn redux_done(&mut self, result: Result<Outcome, Failure>) {
@@ -136,8 +182,10 @@ impl Launcher {
         self.game_running = false;
         self.redux.progress = None;
         self.refresh_redux();
+        self.redux.offer_installed = false;
         match result {
             Ok(Outcome::Install(InstallOutcome::NeedsSteam(depot))) => {
+                self.redux.offer_installed = matches!(self.redux.retry, Some(Intent::Play));
                 if !self.signed_in {
                     self.error = Some(format!("{} Install CastleMiner Z through Steam, or sign in with an account that owns it to download the compatible files.", depot.reason));
                     self.redux.offer_login = true;
@@ -165,6 +213,8 @@ impl Launcher {
             }
             Ok(Outcome::Closed) => self.message = "CMZ Redux closed.".into(),
             Err(e) => {
+                self.redux.offer_installed = matches!(self.redux.retry, Some(Intent::Play))
+                    && self.redux.status.action == Action::Launch;
                 self.redux.needs_windows_audio = e.needs_windows_audio;
                 if e.download_again {
                     self.redux.status.action = Action::Download
@@ -175,10 +225,15 @@ impl Launcher {
     }
 
     pub(super) fn finish_redux_depot(&mut self, depot: DepotRequest) {
+        let play = matches!(self.redux.retry, Some(Intent::Play));
+        let tx = self.tx.clone();
         self.redux_job(
             "Verifying the CastleMiner Z download",
             move |installer, p| {
                 installer.finish_depot(depot, p)?;
+                if play {
+                    return launch(&installer, &tx);
+                }
                 Ok(Outcome::Install(InstallOutcome::Ready))
             },
         );
@@ -200,6 +255,20 @@ impl Launcher {
         {
             self.redux_primary();
         }
+        if self.redux.offer_installed
+            && self.redux.status.action == Action::Launch
+            && ui
+                .add_enabled(
+                    self.available(),
+                    egui::Button::new("Play installed version"),
+                )
+                .clicked()
+        {
+            self.redux.offer_installed = false;
+            self.redux.retry = None;
+            let tx = self.tx.clone();
+            self.redux_job("Starting installed CMZ Redux", move |i, _| launch(&i, &tx));
+        }
         if self.redux.offer_login
             && !self.signed_in
             && ui
@@ -214,31 +283,6 @@ impl Launcher {
                 "Get the DirectX runtime",
                 "https://www.microsoft.com/en-us/download/details.aspx?id=8109",
             );
-        }
-    }
-
-    pub(super) fn redux_library(&self, ui: &mut egui::Ui) {
-        ui.heading("Installations");
-        ui.add_space(12.);
-        match self.redux.status.action {
-            Action::Download => {
-                ui.label("CMZ Redux has not been downloaded.");
-            }
-            action => {
-                ui.heading("CMZ Redux");
-                if let Some(version) = &self.redux.status.version {
-                    ui.label(version);
-                }
-                ui.label(
-                    if action == Action::Install && self.redux.progress.is_some() {
-                        "Installing…"
-                    } else if action == Action::Launch {
-                        "Installed"
-                    } else {
-                        "Downloaded. Select Install to prepare your CastleMiner Z files."
-                    },
-                );
-            }
         }
     }
 
@@ -274,4 +318,12 @@ impl Launcher {
             self.cancel()
         }
     }
+}
+
+fn launch(installer: &Installer, tx: &std::sync::mpsc::Sender<Job>) -> Result<Outcome> {
+    let mut child = installer.launch()?;
+    let _ = tx.send(Job::GameStarted);
+    let status = child.wait().context("Wait for CMZ Redux")?;
+    anyhow::ensure!(status.success(), "CMZ Redux exited with {status}.");
+    Ok(Outcome::Closed)
 }

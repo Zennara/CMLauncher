@@ -12,7 +12,10 @@ use std::{
 
 #[cfg(test)]
 const SOURCE_MANIFEST: &str = "4451772915347819054";
-const API: &str = "https://api.github.com/repos/Zennara/CMZ-Redux-Releases/releases?per_page=100";
+mod feed;
+pub use feed::{
+    list_releases, lookup_unavailable, release_is_newer, resolve, ReleaseChoice, ReleaseTarget,
+};
 const DOWNLOAD_PREFIX: &str = "https://github.com/Zennara/CMZ-Redux-Releases/releases/download/";
 const MAX_FILE: u64 = 1024 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -51,8 +54,7 @@ pub struct PackageProgress {
 struct Release {
     tag_name: String,
     draft: bool,
-    #[serde(default)]
-    published_at: String,
+    prerelease: bool,
     assets: Vec<Asset>,
 }
 #[derive(Deserialize)]
@@ -281,45 +283,28 @@ fn download(
     );
     Ok(actual)
 }
-pub fn acquire(
+pub fn acquire_target(
     cache_root: &Path,
+    target: &ReleaseTarget,
     mut progress: impl FnMut(PackageProgress),
 ) -> Result<VerifiedPackage> {
-    let client = reqwest::blocking::Client::builder()
-        .user_agent("Catapult-Redux-installer/1")
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(1800))
-        .https_only(true)
-        .build()?;
     progress(PackageProgress {
         phase: "Checking available Redux releases".into(),
         completed: 0,
         total: 0,
     });
-    let response = client.get(API).send()?;
-    match response.status().as_u16() {
-        404 => bail!(
-            "CMZ Redux has no public releases yet. Try again after a binary release is published."
-        ),
-        403 | 429 => bail!("GitHub is limiting release requests. Try again later."),
-        _ => {}
-    }
-    let mut json = Vec::new();
-    response
-        .error_for_status()?
-        .take(1024 * 1024 + 1)
-        .read_to_end(&mut json)?;
-    ensure!(json.len() <= 1024 * 1024, "Oversized release response");
-    let releases: Vec<Release> = serde_json::from_slice(&json)?;
+    let (release, metadata) = feed::selected(target)?;
+    let client = feed::client(Duration::from_secs(1800))?;
     let mut read = |url: &str| -> Result<Box<dyn Read>> {
         Ok(Box::new(client.get(url).send()?.error_for_status()?))
     };
-    acquire_from(cache_root, releases, &mut read, &mut progress)
+    acquire_from(cache_root, release, metadata, &mut read, &mut progress)
 }
 // Private transport seam permits deterministic acquisition tests, never runtime URL overrides.
 fn acquire_from(
     cache_root: &Path,
-    mut releases: Vec<Release>,
+    release: Release,
+    metadata: ReleaseMetadata,
     read: &mut dyn FnMut(&str) -> Result<Box<dyn Read>>,
     progress: &mut dyn FnMut(PackageProgress),
 ) -> Result<VerifiedPackage> {
@@ -340,37 +325,6 @@ fn acquire_from(
         .open(lock_path)?;
     fs2::FileExt::try_lock_exclusive(&lock)
         .context("Another Redux package download is in progress")?;
-    releases.sort_by(|a, b| b.published_at.cmp(&a.published_at));
-    let name = format!("redux-{}.json", platform()?);
-    let mut selected = None;
-    for release in releases {
-        if release.draft
-            || !simple_name(&release.tag_name)
-            || !release.assets.iter().any(|a| a.name == name)
-        {
-            continue;
-        }
-        let mut manifest = Vec::new();
-        download(
-            read,
-            asset(&release, &name)?,
-            &mut manifest,
-            65536,
-            &mut |_| {},
-        )?;
-        let metadata: ReleaseMetadata = serde_json::from_slice(&manifest)?;
-        if validate(&metadata).is_err() || metadata.platform != platform()? {
-            continue;
-        }
-        ensure!(
-            metadata.release_tag == release.tag_name,
-            "Release manifest identity mismatch"
-        );
-        selected = Some((release, metadata));
-        break;
-    }
-    let (release, metadata) = selected
-        .context("No compatible public Redux release is available for this platform yet")?;
     let total = metadata.files.iter().map(|f| f.size).sum::<u64>();
     let mut completed = 0;
     let stage = tempfile::Builder::new()
@@ -461,7 +415,7 @@ pub(crate) fn acquire_fixture(
     let release = Release {
         tag_name: metadata.release_tag.clone(),
         draft: false,
-        published_at: "2026-11-30T00:00:00Z".into(),
+        prerelease: metadata.release_tag.contains('-'),
         assets,
     };
     let mut read = |url: &str| -> Result<Box<dyn Read>> {
@@ -471,13 +425,14 @@ pub(crate) fn acquire_fixture(
         no_links(&path)?;
         Ok(Box::new(File::open(path)?))
     };
-    acquire_from(cache_root, vec![release], &mut read, &mut progress)
+    let metadata = feed::manifest(&release, &mut read)?.context("Incompatible fixture")?;
+    acquire_from(cache_root, release, metadata, &mut read, &mut progress)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    fn fixture(root: &Path) -> VerifiedPackage {
+    pub(crate) fn fixture(root: &Path) -> VerifiedPackage {
         let platform = platform().unwrap();
         let files = required(platform)
             .unwrap()

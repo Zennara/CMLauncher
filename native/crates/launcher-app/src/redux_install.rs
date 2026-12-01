@@ -1,9 +1,12 @@
 //! Transactional installation of the binary-only Redux release and the player's converted content.
 mod converter;
+mod slots;
+pub(crate) use slots::validate_name;
+pub use slots::Slot;
 
 use crate::{
     redux_app::{self, NativeApp},
-    redux_package::{self, VerifiedPackage},
+    redux_package::{self, ReleaseTarget, VerifiedPackage},
 };
 use anyhow::{bail, ensure, Context, Result};
 use converter::Converter;
@@ -12,6 +15,7 @@ use launcher_core::{
     ensure_no_links, Game, LauncherStore,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     fmt,
     fs::{self, File},
@@ -116,13 +120,27 @@ fn windows_audio_requires_both_native_libraries() {
     assert!(has_windows_audio(dir.path()));
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Receipt {
     release: String,
     format: u32,
     recipe: String,
     assets: String,
     registered: bool,
+    #[serde(default)]
+    target: Option<ReleaseTarget>,
+    #[serde(default)]
+    version_cache: bool,
+    #[serde(default)]
+    registered_runtime: Option<String>,
+}
+impl Receipt {
+    fn ready_for(&self, pkg: &VerifiedPackage) -> bool {
+        self.registered
+            && self.registered_runtime.as_deref().is_none_or(|directory| {
+                pkg.directory.file_name().and_then(|n| n.to_str()) == Some(directory)
+            })
+    }
 }
 #[derive(Serialize, Deserialize)]
 struct SourceReceipt {
@@ -133,6 +151,7 @@ struct SourceReceipt {
 pub struct Installer {
     root: PathBuf,
     store: LauncherStore,
+    slot: Slot,
 }
 pub enum InstallOutcome {
     Ready,
@@ -143,6 +162,8 @@ pub struct DepotRequest {
     _guard: File,
     package: VerifiedPackage,
     stage: TempDir,
+    slot_id: String,
+    target: ReleaseTarget,
     pub reason: String,
 }
 impl DepotRequest {
@@ -176,23 +197,28 @@ fn read_record<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>>
 }
 
 impl Installer {
-    pub fn new(store: &LauncherStore) -> Result<Self> {
-        Ok(Self {
-            root: std::path::absolute(store.root())?.join("cmz-redux"),
-            store: store.clone(),
-        })
-    }
-    pub fn package_cache(&self) -> PathBuf {
-        self.root.join("package")
+    pub(crate) fn cache_for(&self, tag: &str) -> PathBuf {
+        self.root
+            .join("packages")
+            .join(format!("{:x}", Sha256::digest(tag.as_bytes())))
     }
     fn installation(&self) -> PathBuf {
-        self.root.join("installations").join("default")
+        self.root.join("installations").join(&self.slot.id)
     }
     pub fn data(&self) -> PathBuf {
         self.installation().join("Data")
     }
     fn record(&self) -> PathBuf {
         self.installation().join("installation.json")
+    }
+
+    fn activation(&self) -> PathBuf {
+        self.installation().join("activation.json")
+    }
+    fn prepared_record(&self, tag: &str) -> PathBuf {
+        self.installation()
+            .join("prepared")
+            .join(format!("{:x}.json", Sha256::digest(tag.as_bytes())))
     }
     fn source_cache(&self, package: &VerifiedPackage) -> PathBuf {
         self.root
@@ -211,23 +237,59 @@ impl Installer {
             .open(path)?;
         fs2::FileExt::try_lock_exclusive(&lock)
             .context("Another Catapult is installing CMZ Redux")?;
+        self.recover_activation()?;
         Ok(lock)
     }
     fn current_package(&self) -> Result<VerifiedPackage> {
-        let package = redux_package::installed(&self.package_cache())
+        let package = self
+            .installed_package()
             .context(DownloadAgain)?
             .context("Download CMZ Redux first")?;
         redux_package::verify(&package).context(DownloadAgain)?;
         Ok(package)
     }
 
+    fn installed_package(&self) -> Result<Option<VerifiedPackage>> {
+        let record = read_record::<Receipt>(&self.record())?;
+        let tag = match record {
+            Some(r) if r.version_cache => Some(r.release),
+            Some(_) => None,
+            None => read_record::<String>(&self.installation().join("download.json"))?,
+        };
+        self.package_for_tag(tag.as_deref())
+    }
+
+    fn package_for_tag(&self, tag: Option<&str>) -> Result<Option<VerifiedPackage>> {
+        if let Some(tag) = tag {
+            let package = redux_package::installed(&self.cache_for(tag))?;
+            ensure!(
+                package
+                    .as_ref()
+                    .is_none_or(|p| p.metadata.release_tag == tag),
+                "Redux cache tag mismatch"
+            );
+            Ok(package)
+        } else if self.slot.id == "default" {
+            redux_package::installed(&self.root.join("package"))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub fn status(&self) -> Result<Status> {
-        let Some(package) = redux_package::installed(&self.package_cache())? else {
-            return Ok(Status::default());
+        self.recover_if_needed()?;
+        let package = match self.installed_package() {
+            Ok(Some(package)) => package,
+            Ok(None) | Err(_) => {
+                return Ok(Status {
+                    action: Action::Download,
+                    version: read_record::<Receipt>(&self.record())?.map(|r| r.release),
+                });
+            }
         };
         let installed = self
             .prepared(&package)?
-            .is_some_and(|record| record.registered)
+            .is_some_and(|record| record.ready_for(&package))
             && check_audio_runtime().is_ok();
         Ok(Status {
             action: if installed {
@@ -256,13 +318,34 @@ impl Installer {
     }
 
     pub(crate) fn prepared_art_directory(&self) -> Option<PathBuf> {
-        let package = redux_package::installed(&self.package_cache()).ok()??;
-        let record = self.prepared(&package).ok()??;
-        Some(self.installation().join(record.assets))
+        self.find_art(|slot| {
+            let package = slot.installed_package().ok()??;
+            let record = slot.prepared(&package).ok()??;
+            Some(slot.installation().join(record.assets))
+        })
     }
 
     pub(crate) fn cached_art_content(&self) -> Option<PathBuf> {
-        let package = redux_package::installed(&self.package_cache()).ok()??;
+        self.find_art(|slot| slot.source_art())
+    }
+
+    fn find_art(&self, find: impl Fn(&Self) -> Option<PathBuf>) -> Option<PathBuf> {
+        find(self).or_else(|| {
+            self.slots()
+                .ok()?
+                .into_iter()
+                .filter(|slot| slot.id != self.slot.id)
+                .find_map(|slot| {
+                    find(&Self {
+                        slot,
+                        ..self.clone()
+                    })
+                })
+        })
+    }
+
+    fn source_art(&self) -> Option<PathBuf> {
+        let package = self.installed_package().ok()??;
         let cache = self.source_cache(&package);
         let receipt = read_record::<SourceReceipt>(&cache.join("current.json")).ok()??;
         if !slot_name(&receipt.slot, "depot-") {
@@ -275,50 +358,187 @@ impl Installer {
 
     pub fn download(&self, progress: &mut dyn FnMut(Progress)) -> Result<()> {
         let _guard = self.lock()?;
+        let target = Self::for_slot(&self.store, &self.slot.id)?.slot.target;
+        let receipt = read_record::<Receipt>(&self.record())?;
+        let tag = match &receipt {
+            Some(record) => record.release.clone(),
+            None => self.resolve(&target, progress)?,
+        };
+        let pkg = self.acquire_tag(&tag, progress)?;
+        if let Some(mut receipt) = receipt {
+            // Repair may have replaced a corrupt package directory, including a legacy
+            // default package. Registration must refresh the shortcut's executable path.
+            receipt.version_cache = true;
+            receipt.registered = false;
+            return atomic_json(&self.record(), &receipt);
+        }
+        atomic_json(
+            &self.installation().join("download.json"),
+            &pkg.metadata.release_tag,
+        )
+    }
+
+    fn resolve(
+        &self,
+        target: &ReleaseTarget,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<String> {
+        if let ReleaseTarget::Pinned(tag) = target {
+            return Ok(tag.clone());
+        }
+        progress(Progress::waiting("Checking available CMZ Redux releases"));
+        #[cfg(test)]
+        if let Some(fixture) = std::env::var_os("CM_REDUX_RELEASE_FIXTURE") {
+            let file =
+                PathBuf::from(fixture).join(format!("redux-{}.json", redux_package::platform()?));
+            let metadata: redux_package::ReleaseMetadata =
+                serde_json::from_slice(&fs::read(file)?)?;
+            return Ok(metadata.release_tag);
+        }
+        redux_package::resolve(target)
+    }
+
+    fn acquire_tag(
+        &self,
+        tag: &str,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<VerifiedPackage> {
+        let cache = self.cache_for(tag);
+        if let Ok(Some(pkg)) = redux_package::installed(&cache) {
+            progress(Progress::waiting("Checking cached CMZ Redux files"));
+            if pkg.metadata.release_tag == tag && redux_package::verify(&pkg).is_ok() {
+                return Ok(pkg);
+            }
+        }
         let report = |p: redux_package::PackageProgress| {
             progress(Progress::bytes(p.phase, p.completed, p.total))
         };
         #[cfg(test)]
         if let Some(fixture) = std::env::var_os("CM_REDUX_RELEASE_FIXTURE") {
-            redux_package::acquire_fixture(&self.package_cache(), Path::new(&fixture), report)?;
-            return Ok(());
+            let package = redux_package::acquire_fixture(&cache, Path::new(&fixture), report)?;
+            ensure!(
+                package.metadata.release_tag == tag,
+                "Redux fixture tag mismatch"
+            );
+            return Ok(package);
         }
-        redux_package::acquire(&self.package_cache(), report)?;
-        Ok(())
+        redux_package::acquire_target(&cache, &ReleaseTarget::Pinned(tag.to_owned()), report)
     }
 
-    pub fn install(
-        &self,
-        custom_steam_root: Option<&Path>,
-        progress: &mut dyn FnMut(Progress),
-    ) -> Result<InstallOutcome> {
+    fn steam_sources(&self, custom_steam_root: Option<&Path>) -> Vec<PathBuf> {
         let custom = custom_steam_root
             .and_then(|root| discover_in_steam_root(root).ok())
             .unwrap_or_default();
-        let steam = custom
+        custom
             .into_iter()
             .chain(discover_steam_installations())
             .filter(|s| s.game == Game::Cmz)
             .map(|game| game.game_path.join("Content"))
-            .collect();
-        self.install_from(steam, progress)
+            .collect()
+    }
+
+    pub fn install(
+        &self,
+        steam: Option<&Path>,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<InstallOutcome> {
+        self.install_from(self.steam_sources(steam), progress)
+    }
+
+    pub fn change_version(
+        &self,
+        target: ReleaseTarget,
+        steam: Option<&Path>,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<InstallOutcome> {
+        let guard = self.lock()?;
+        let tag = self.resolve(&target, progress)?;
+        let pkg = match self.installed_package() {
+            Ok(Some(pkg))
+                if pkg.metadata.release_tag == tag && redux_package::verify(&pkg).is_ok() =>
+            {
+                pkg
+            }
+            _ => self.acquire_tag(&tag, progress)?,
+        };
+        self.prepare_package(guard, pkg, target, self.steam_sources(steam), progress)
+    }
+
+    pub fn prepare_play(
+        &self,
+        steam: Option<&Path>,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<InstallOutcome> {
+        let guard = self.lock()?;
+        let target = Self::for_slot(&self.store, &self.slot.id)?.slot.target;
+        if matches!(target, ReleaseTarget::Pinned(_)) {
+            return Ok(InstallOutcome::Ready);
+        }
+        let current = self
+            .installed_package()?
+            .context("Install CMZ Redux before launching it.")?;
+        let tag = match self.resolve(&target, progress) {
+            Ok(tag) => tag,
+            Err(e) if redux_package::lookup_unavailable(&e) => return Ok(InstallOutcome::Ready),
+            Err(e) => return Err(e),
+        };
+        if !redux_package::release_is_newer(&tag, &current.metadata.release_tag) {
+            return Ok(InstallOutcome::Ready);
+        }
+        let pkg = match self.acquire_tag(&tag, progress) {
+            Ok(pkg) => pkg,
+            Err(e) if redux_package::lookup_unavailable(&e) => return Ok(InstallOutcome::Ready),
+            Err(e) => return Err(e),
+        };
+        self.prepare_package(guard, pkg, target, self.steam_sources(steam), progress)
     }
 
     pub(crate) fn install_from(
         &self,
-        mut candidates: Vec<PathBuf>,
+        candidates: Vec<PathBuf>,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<InstallOutcome> {
         let guard = self.lock()?;
         progress(Progress::waiting("Verifying CMZ Redux program files"));
         let pkg = self.current_package()?;
+        let target = Self::for_slot(&self.store, &self.slot.id)?.slot.target;
+        self.prepare_package(guard, pkg, target, candidates, progress)
+    }
+
+    fn prepare_package(
+        &self,
+        guard: File,
+        pkg: VerifiedPackage,
+        target: ReleaseTarget,
+        mut candidates: Vec<PathBuf>,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<InstallOutcome> {
         let converter = Converter::open(&pkg).context("Open the CMZ Redux converter")?;
-        if let Some(receipt) = self
-            .prepared(&pkg)?
-            .filter(|r| r.recipe == converter.recipe)
-        {
-            self.register(&pkg, receipt)?;
-            return Ok(InstallOutcome::Ready);
+        let active = read_record::<Receipt>(&self.record())?;
+        let staged = read_record::<Receipt>(&self.prepared_record(&pkg.metadata.release_tag))?;
+        for mut receipt in active.into_iter().chain(staged) {
+            // A new converter with identical inputs and recipe can reuse the prepared content.
+            let same_source = receipt.release == pkg.metadata.release_tag
+                || self.installed_package().ok().flatten().is_some_and(|p| {
+                    p.metadata.release_tag == receipt.release
+                        && p.metadata.source_manifest_id == pkg.metadata.source_manifest_id
+                });
+            if same_source
+                && receipt.recipe == converter.recipe
+                && receipt.format == pkg.metadata.asset_format
+                && slot_name(&receipt.assets, "assets-")
+                && stamp_matches(
+                    &self.installation().join(&receipt.assets),
+                    receipt.format,
+                    &receipt.recipe,
+                )?
+            {
+                receipt.target = Some(target);
+                receipt.release = pkg.metadata.release_tag.clone();
+                receipt.version_cache = self.is_version_cache(&pkg);
+                self.register(&pkg, receipt)?;
+                return Ok(InstallOutcome::Ready);
+            }
         }
         let mut reason = String::from("No local CastleMiner Z installation found.");
         match self.store.list_installations(Game::Cmz) {
@@ -358,7 +578,7 @@ impl Installer {
             }
             match converter.verify(&content, progress) {
                 Ok(None) => {
-                    self.convert(&pkg, &converter, &content, progress)?;
+                    self.convert(&pkg, &converter, &content, target, progress)?;
                     return Ok(InstallOutcome::Ready);
                 }
                 Ok(Some(mismatch)) => {
@@ -378,6 +598,8 @@ impl Installer {
             _guard: guard,
             package: pkg,
             stage,
+            slot_id: self.slot.id.clone(),
+            target,
             reason,
         }))
     }
@@ -387,6 +609,10 @@ impl Installer {
         request: DepotRequest,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<()> {
+        ensure!(
+            request.slot_id == self.slot.id,
+            "The Redux depot belongs to another installation."
+        );
         let pkg = &request.package;
         let marker = read_record::<serde_json::Value>(
             &request.destination().join(".cm-launcher-download.json"),
@@ -418,7 +644,7 @@ impl Installer {
             &self.source_cache(pkg).join("current.json"),
             &SourceReceipt { slot },
         )?;
-        self.convert(pkg, &converter, &path, progress)
+        self.convert(pkg, &converter, &path, request.target, progress)
     }
 
     fn convert(
@@ -426,6 +652,7 @@ impl Installer {
         pkg: &VerifiedPackage,
         converter: &Converter,
         content: &Path,
+        target: ReleaseTarget,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<()> {
         let install = self.installation();
@@ -449,37 +676,158 @@ impl Installer {
             format: pkg.metadata.asset_format,
             release: pkg.metadata.release_tag.clone(),
             registered: false,
+            registered_runtime: None,
+            target: Some(target),
+            version_cache: self.is_version_cache(pkg),
         };
-        atomic_json(&self.record(), &receipt)?;
+        atomic_json(&self.prepared_record(&receipt.release), &receipt)?;
         let _assets = stage.keep();
         progress(Progress::waiting("Adding CMZ Redux to your apps"));
         self.register(pkg, receipt)
     }
 
+    fn is_version_cache(&self, pkg: &VerifiedPackage) -> bool {
+        pkg.directory.parent() == Some(self.cache_for(&pkg.metadata.release_tag).as_path())
+    }
+
     fn register(&self, pkg: &VerifiedPackage, mut receipt: Receipt) -> Result<()> {
         check_audio_runtime()?;
+        // Keep prepared assets addressable by release. Switching back can reuse these
+        // files, including the legacy default installation's preexisting conversion.
+        let previous = read_record::<Receipt>(&self.record())?;
+        if let Some(r) = previous.as_ref().filter(|r| r.release != receipt.release) {
+            atomic_json(&self.prepared_record(&r.release), r)?;
+        }
         create_safe_dir(&self.data())?;
         let app = self.descriptor(pkg, &receipt);
+        receipt.registered = true;
+        receipt.registered_runtime = pkg
+            .directory
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_owned);
+        // The OS registration and the active game receipt live in separate directories.
+        // Publish the intent before either side can point at a new program or assets.
+        atomic_json(&self.activation(), &receipt)?;
+        self.commit_activation(&app, &receipt)?;
+        fs::remove_file(self.activation())?;
+        Ok(())
+    }
+
+    fn applications_directory(&self) -> Result<PathBuf> {
         #[cfg(test)]
-        let registration = redux_app::register_in(&app, &self.root.join("test-applications"));
+        {
+            Ok(self.root.join("test-applications"))
+        }
         #[cfg(not(test))]
-        let registration = redux_app::register(&app);
-        let registration =
-            registration.context("Add CMZ Redux to your app menu. Click Install to retry")?;
+        {
+            redux_app::applications_directory()
+        }
+    }
+
+    fn commit_activation(&self, app: &NativeApp, receipt: &Receipt) -> Result<()> {
+        let registration = redux_app::register_in(app, &self.applications_directory()?)
+            .context("Add CMZ Redux to your app menu. Click Install to retry")?;
         ensure!(
             registration.shortcut.is_file(),
             "CMZ Redux app menu entry is missing"
         );
-        if receipt.registered && !registration.changed {
+        if !registration.changed
+            && read_record::<Receipt>(&self.record())?.as_ref() == Some(receipt)
+        {
             return Ok(());
         }
-        receipt.registered = true;
-        atomic_json(&self.record(), &receipt)
+        atomic_json(&self.record(), receipt)
+    }
+
+    // Called under the installation lock. The OS ownership journal changes before
+    // the first shortcut file is replaced and remains authoritative on a partial write.
+    fn recover_activation(&self) -> Result<()> {
+        let path = self.activation();
+        let Some(receipt) = read_record::<Receipt>(&path)? else {
+            return Ok(());
+        };
+        ensure!(
+            slot_name(&receipt.assets, "assets-") && receipt.registered,
+            "Invalid pending Redux activation"
+        );
+        if let Err(resume_error) = self.resume_activation(&receipt) {
+            // If the staged files were damaged after interruption, restore the last
+            // committed app entry from its own verified files before exposing Play.
+            if let Some(previous) =
+                read_record::<Receipt>(&self.record())?.filter(|r| r.registered && r != &receipt)
+            {
+                self.restore_activation(&previous).with_context(|| {
+                    format!("Recover interrupted CMZ Redux activation ({resume_error:#})")
+                })?;
+            }
+        }
+        fs::remove_file(path)?;
+        Ok(())
+    }
+
+    fn recover_if_needed(&self) -> Result<()> {
+        if self.activation().try_exists()? {
+            let _guard = self.lock()?;
+        }
+        Ok(())
+    }
+
+    fn activation_package(&self, receipt: &Receipt) -> Result<VerifiedPackage> {
+        ensure!(
+            slot_name(&receipt.assets, "assets-"),
+            "Invalid Redux asset directory in activation"
+        );
+        let pkg = self
+            .package_for_tag(receipt.version_cache.then_some(receipt.release.as_str()))?
+            .context("The pending Redux activation is missing its program files")?;
+        ensure!(
+            pkg.metadata.release_tag == receipt.release,
+            "Pending Redux package does not match the requested release"
+        );
+        Ok(pkg)
+    }
+
+    fn resume_activation(&self, receipt: &Receipt) -> Result<()> {
+        let pkg = self.activation_package(receipt)?;
+        let app = self.descriptor(&pkg, receipt);
+        if redux_app::registration_started(&app, &self.applications_directory()?)? {
+            self.restore_verified(&pkg, &app, receipt)?;
+        }
+        Ok(())
+    }
+
+    fn restore_activation(&self, receipt: &Receipt) -> Result<()> {
+        let pkg = self.activation_package(receipt)?;
+        self.restore_verified(&pkg, &self.descriptor(&pkg, receipt), receipt)
+    }
+
+    fn restore_verified(
+        &self,
+        pkg: &VerifiedPackage,
+        app: &NativeApp,
+        receipt: &Receipt,
+    ) -> Result<()> {
+        redux_package::verify(pkg)?;
+        ensure!(
+            pkg.metadata.asset_format == receipt.format
+                && stamp_matches(&app.assets, receipt.format, &receipt.recipe)?,
+            "The pending Redux activation is missing its prepared assets"
+        );
+        self.commit_activation(app, receipt)
     }
     fn descriptor(&self, pkg: &VerifiedPackage, r: &Receipt) -> NativeApp {
         NativeApp {
-            id: "cmz-redux".into(),
-            title: "CMZ Redux".into(),
+            id: if self.slot.id == "default" {
+                "cmz-redux".into()
+            } else {
+                format!("cmz-redux-{}", self.slot.id)
+            },
+            title: if self.slot.id == "default" {
+                "CMZ Redux".into()
+            } else {
+                format!("CMZ Redux - {}", self.slot.name)
+            },
             executable: pkg.game_executable.clone(),
             working_directory: pkg.directory.clone(),
             assets: self.installation().join(&r.assets),
@@ -493,11 +841,29 @@ impl Installer {
         let pkg = self.current_package()?;
         let r = self
             .prepared(&pkg)?
-            .filter(|r| r.registered)
+            .filter(|r| r.ready_for(&pkg))
             .context("Install CMZ Redux before launching it.")?;
         redux_app::launch(&self.descriptor(&pkg, &r))
     }
 }
+
+const PREPARED_FILES: &[&str] = &[
+    "manifest.json",
+    "blocks.json",
+    "terrain.json",
+    "ui/icon-transforms.json",
+    "particles/effects.json",
+    "world/manifest.json",
+    "audio/cues.json",
+    "models/models.json",
+    "native-hidef/models/models.json",
+    "native-ui/native-items.rgba",
+    "native-ui/native-items-hidef-large-q3.rgba",
+    "native-audio/Sounds.xgs",
+    "native-audio/Sounds.xsb",
+    "native-audio/Sounds.xwb",
+    "native-audio/SoundsStreaming.xwb",
+];
 
 fn stamp_matches(assets: &Path, format: u32, recipe: &str) -> Result<bool> {
     let path = assets.join("asset-format.json");
@@ -510,23 +876,5 @@ fn stamp_matches(assets: &Path, format: u32, recipe: &str) -> Result<bool> {
         && stamp["sources_sha256"]
             .as_str()
             .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        && [
-            "manifest.json",
-            "blocks.json",
-            "terrain.json",
-            "ui/icon-transforms.json",
-            "particles/effects.json",
-            "world/manifest.json",
-            "audio/cues.json",
-            "models/models.json",
-            "native-hidef/models/models.json",
-            "native-ui/native-items.rgba",
-            "native-ui/native-items-hidef-large-q3.rgba",
-            "native-audio/Sounds.xgs",
-            "native-audio/Sounds.xsb",
-            "native-audio/Sounds.xwb",
-            "native-audio/SoundsStreaming.xwb",
-        ]
-        .iter()
-        .all(|f| assets.join(f).is_file()))
+        && PREPARED_FILES.iter().all(|f| assets.join(f).is_file()))
 }

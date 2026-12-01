@@ -274,7 +274,9 @@ impl Launcher {
                     ui.disable();
                 }
                 ui.horizontal(|ui| {
-                    if !self.product_page() {
+                    if self.entry() == Entry::Port(Port::CmzRedux) {
+                        self.redux_slot_picker(ui);
+                    } else if !self.product_page() {
                         let steam_present = self
                             .steam_installs
                             .iter()

@@ -3,6 +3,7 @@ mod auth;
 mod patch_notes;
 mod progress;
 mod redux;
+mod redux_versions;
 mod shell;
 mod updates;
 use crate::{
@@ -19,7 +20,6 @@ use std::{
     sync::mpsc::{self, Receiver, Sender},
     time::{Duration, Instant},
 };
-
 pub(crate) use updates::restart_requested;
 
 #[derive(Default)]
@@ -137,6 +137,7 @@ enum Job {
     GameStarted,
     Progress(StoreProgress),
     LauncherUpdate(updates::Event),
+    ReduxCatalog(Result<Vec<crate::redux_package::ReleaseChoice>, String>),
     ReduxProgress(crate::redux_install::Progress),
     ReduxDone(Result<redux::Outcome, redux::Failure>),
 }
@@ -464,6 +465,10 @@ impl Launcher {
                     }
                 }
                 Job::LauncherUpdate(event) => self.launcher_update_event(event),
+                Job::ReduxCatalog(catalog) => {
+                    self.redux.loading_catalog = false;
+                    self.redux.catalog = Some(catalog);
+                }
                 Job::ReduxProgress(p) => self.redux.progress = Some(p),
                 Job::ReduxDone(r) => self.redux_done(r),
                 Job::Progress(progress) => {
@@ -776,7 +781,11 @@ impl Launcher {
     }
     fn edit(&mut self, edit: Edit) {
         let field = self.field;
-        let value = self.field_value(field);
+        let value = if let Some(name) = self.redux.dialog.as_mut().and_then(|d| d.editable_name()) {
+            name
+        } else {
+            self.field_value(field)
+        };
         match edit {
             Edit::Text(text) => value.push_str(&text),
             Edit::Backspace => {
@@ -1353,6 +1362,9 @@ impl Launcher {
                 self.select_game(Game::Cmz);
                 self.page = Page::PatchNotes;
             }
+            if self.smoke_index == 12 {
+                self.refresh_redux();
+            }
             if self.smoke_index == 15 {
                 self.busy = true;
                 self.redux.status.action = crate::redux_install::Action::Install;
@@ -1379,8 +1391,12 @@ impl Launcher {
         ctx.request_repaint_after(Duration::from_millis(40));
     }
     fn dismiss_release_dialog(&mut self) {
-        if !self.updates.installing() {
-            self.updates.show_offer = false;
+        if self.updates.show_offer {
+            if !self.updates.installing() {
+                self.updates.show_offer = false;
+            }
+        } else {
+            self.redux.dialog = None;
         }
     }
     fn controller_input(&mut self, input: &mut egui::RawInput, actions: Vec<Action>) {
@@ -1392,6 +1408,23 @@ impl Launcher {
             if self.keyboard.open {
                 if let Some(edit) = self.keyboard.action(action) {
                     self.edit(edit);
+                }
+            } else if self.updates.show_offer || self.redux.dialog.is_some() {
+                match action {
+                    Action::Back => self.dismiss_release_dialog(),
+                    Action::Keyboard if !self.updates.show_offer => {
+                        self.keyboard.open = self
+                            .redux
+                            .dialog
+                            .as_mut()
+                            .is_some_and(|d| d.editable_name().is_some());
+                    }
+                    Action::Previous | Action::Next | Action::Keyboard => {}
+                    _ => {
+                        if let Some(event) = navigation_event(action) {
+                            input.events.push(event);
+                        }
+                    }
                 }
             } else {
                 match action {
@@ -1607,6 +1640,68 @@ mod tests {
                     .unwrap();
             assert!(report["ready_frames"].as_u64().unwrap() > 0);
         }
+        check_redux_version_switch(&installer, &root);
+    }
+
+    // Exercise the real converter and app registration with a second, synthetic release tag.
+    // Both tags intentionally share a recipe, as two binary-only releases can.
+    fn check_redux_version_switch(
+        installer: &crate::redux_install::Installer,
+        root: &std::path::Path,
+    ) {
+        use crate::{
+            redux_install::InstallOutcome,
+            redux_package::{self, ReleaseMetadata, ReleaseTarget},
+        };
+        use std::fs;
+        let source = PathBuf::from(std::env::var_os("CM_REDUX_RELEASE_FIXTURE").unwrap());
+        let manifest = format!("redux-{}.json", redux_package::platform().unwrap());
+        let mut metadata: ReleaseMetadata =
+            serde_json::from_slice(&fs::read(source.join(&manifest)).unwrap()).unwrap();
+        let previous = "v0.0.0-preview.0";
+        let latest = std::mem::replace(&mut metadata.release_tag, previous.into());
+        let fixture = tempfile::tempdir_in(root).unwrap();
+        for file in &metadata.files {
+            let src = source.join(&file.asset_name);
+            let dst = fixture.path().join(&file.asset_name);
+            if fs::hard_link(&src, &dst).is_err() {
+                fs::copy(src, dst).unwrap();
+            }
+        }
+        atomic_json(&fixture.path().join(manifest), &metadata).unwrap();
+        redux_package::acquire_fixture(&installer.cache_for(previous), fixture.path(), |_| {})
+            .unwrap();
+        let previous_target = ReleaseTarget::Pinned(previous.into());
+        assert!(matches!(
+            installer
+                .change_version(previous_target, None, &mut |_| {})
+                .unwrap(),
+            InstallOutcome::Ready
+        ));
+        assert!(matches!(
+            installer.prepare_play(None, &mut |_| {}).unwrap(),
+            InstallOutcome::Ready
+        ));
+        assert_eq!(
+            installer.status().unwrap().version.as_deref(),
+            Some(previous)
+        );
+
+        // Model an existing Latest Preview installation on the prior tag at publication time.
+        let receipt_path = installer.data().parent().unwrap().join("installation.json");
+        let mut receipt: serde_json::Value =
+            serde_json::from_slice(&fs::read(&receipt_path).unwrap()).unwrap();
+        receipt["target"] = serde_json::to_value(ReleaseTarget::Preview).unwrap();
+        atomic_json(&receipt_path, &receipt).unwrap();
+        assert!(matches!(
+            installer.prepare_play(None, &mut |_| {}).unwrap(),
+            InstallOutcome::Ready
+        ));
+        assert_eq!(installer.status().unwrap().version, Some(latest));
+        assert_eq!(
+            fs::read(installer.data().join("keep-test-save")).unwrap(),
+            b"saved game"
+        );
     }
     #[test]
     fn update_popup_renders_release_details_and_dismisses_without_installing() {
@@ -1791,10 +1886,11 @@ impl eframe::App for Launcher {
         self.poll_artwork(ctx);
         self.poll_helper();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            if self.updates.show_offer {
+            if self.keyboard.open {
+                self.keyboard.open = false;
+            } else if self.updates.show_offer || self.redux.dialog.is_some() {
                 self.dismiss_release_dialog();
             } else {
-                self.keyboard.open = false;
                 self.page = Page::Play;
                 self.editing = None;
             }
@@ -1820,13 +1916,26 @@ impl eframe::App for Launcher {
                 }
             });
         }
-        let preview = if self.field == Field::Password {
+        let redux_name = self
+            .redux
+            .dialog
+            .as_mut()
+            .and_then(|d| d.editable_name())
+            .map(|name| name.clone());
+        let keyboard_label = if redux_name.is_some() {
+            "Installation name"
+        } else {
+            self.field.label()
+        };
+        let preview = if let Some(name) = redux_name {
+            name
+        } else if self.field == Field::Password {
             "•".repeat(self.password.chars().count())
         } else {
             let field = self.field;
             self.field_value(field).clone()
         };
-        if let Some(edit) = self.keyboard.show(ctx, self.field.label(), &preview) {
+        if let Some(edit) = self.keyboard.show(ctx, keyboard_label, &preview) {
             self.edit(edit);
         }
         if self.signed_in || self.offline_mode {
@@ -1855,6 +1964,7 @@ impl eframe::App for Launcher {
             });
         }
         self.operation_progress(ctx);
+        self.redux_version_dialog(ctx);
         self.launcher_update_dialog(ctx);
         self.smoke(ctx);
         ctx.request_repaint_after(Duration::from_millis(if self.available() {

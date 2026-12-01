@@ -60,7 +60,17 @@ struct Descriptor<'a> {
 impl NativeApp {
     fn validate(&self) -> Result<()> {
         ensure!(
-            self.id == APP_ID && self.title == APP_TITLE,
+            (self.id == APP_ID && self.title == APP_TITLE)
+                || (self
+                    .id
+                    .strip_prefix("cmz-redux-slot-")
+                    .is_some_and(|suffix| !suffix.is_empty()
+                        && suffix.len() <= 32
+                        && suffix.bytes().all(|b| b.is_ascii_alphanumeric()))
+                    && self
+                        .title
+                        .strip_prefix("CMZ Redux - ")
+                        .is_some_and(|name| crate::redux_install::validate_name(name).is_ok())),
             "Unsupported native app registration"
         );
         for path in [
@@ -147,14 +157,8 @@ pub fn launch(app: &NativeApp) -> Result<Child> {
     Ok(command.spawn().context("Could not launch CMZ Redux")?)
 }
 
-/// Registers in the current user's Start Menu or XDG applications directory.
 #[cfg(not(test))]
-pub fn register(app: &NativeApp) -> Result<Registration> {
-    register_in(app, &applications_directory()?)
-}
-
-#[cfg(not(test))]
-fn applications_directory() -> Result<PathBuf> {
+pub(crate) fn applications_directory() -> Result<PathBuf> {
     #[cfg(windows)]
     {
         let roaming = std::env::var_os("APPDATA").context("APPDATA is unavailable")?;
@@ -176,6 +180,47 @@ fn applications_directory() -> Result<PathBuf> {
     anyhow::bail!("Native registration supports Windows and Linux only")
 }
 
+fn ownership_path(app: &NativeApp, applications: &Path) -> PathBuf {
+    applications.join(if app.id == APP_ID {
+        RECORD_FILE.to_owned()
+    } else {
+        format!(".catapult-{}-registration.json", app.id)
+    })
+}
+
+fn read_ownership(app: &NativeApp, record_path: &Path) -> Result<Option<Ownership>> {
+    launcher_core::ensure_no_links(record_path)?;
+    Ok(if record_path.try_exists()? {
+        let file = fs::File::open(record_path)?;
+        ensure!(
+            file.metadata()?.len() <= 64 * 1024,
+            "Native registration record is too large"
+        );
+        let record: Ownership = serde_json::from_reader(file)
+            .context("Native registration record is not owned by Catapult")?;
+        ensure!(
+            record.schema == 1 && record.id == app.id,
+            "Native registration record belongs to another application"
+        );
+        ensure!(
+            record
+                .files
+                .keys()
+                .all(|name| managed_names(app).contains(name)),
+            "Native registration record contains an unexpected file"
+        );
+        Some(record)
+    } else {
+        None
+    })
+}
+
+pub(crate) fn registration_started(app: &NativeApp, applications: &Path) -> Result<bool> {
+    let descriptor = app.descriptor_digest()?;
+    Ok(read_ownership(app, &ownership_path(app, applications))?
+        .is_some_and(|record| record.descriptor == descriptor))
+}
+
 /// Explicit root supports isolated verification and nonstandard user profiles.
 /// Existing files are replaced only when their hashes match our ownership journal.
 pub fn register_in(app: &NativeApp, applications: &Path) -> Result<Registration> {
@@ -184,6 +229,8 @@ pub fn register_in(app: &NativeApp, applications: &Path) -> Result<Registration>
         applications.is_absolute(),
         "Application registration directory must be absolute"
     );
+    // The original slot retains its existing menu entry. Each additional installation
+    // has its own desktop ID, ownership journal, and menu entry across version changes.
     launcher_core::ensure_no_links(applications)?;
     fs::create_dir_all(applications)?;
     launcher_core::ensure_no_links(applications)?;
@@ -197,36 +244,13 @@ pub fn register_in(app: &NativeApp, applications: &Path) -> Result<Registration>
         .open(&lock_path)?;
     fs2::FileExt::try_lock_exclusive(&registration_lock)
         .context("Another CMZ Redux registration is in progress")?;
-    let record_path = applications.join(RECORD_FILE);
-    launcher_core::ensure_no_links(&record_path)?;
-    let old = if record_path.exists() {
-        let bytes = fs::read(&record_path)?;
-        ensure!(
-            bytes.len() <= 64 * 1024,
-            "Native registration record is too large"
-        );
-        let record: Ownership = serde_json::from_slice(&bytes)
-            .context("Native registration record is not owned by Catapult")?;
-        ensure!(
-            record.schema == 1 && record.id == APP_ID,
-            "Native registration record belongs to another application"
-        );
-        ensure!(
-            record
-                .files
-                .keys()
-                .all(|name| managed_names().contains(&name.as_str())),
-            "Native registration record contains an unexpected file"
-        );
-        Some(record)
-    } else {
-        None
-    };
+    let record_path = ownership_path(app, applications);
+    let old = read_ownership(app, &record_path)?;
 
     let descriptor = app.descriptor_digest()?;
     let mut present = BTreeMap::new();
-    for name in managed_names() {
-        let path = applications.join(name);
+    for name in managed_names(app) {
+        let path = applications.join(&name);
         launcher_core::ensure_no_links(&path)?;
         if path.exists() {
             ensure!(
@@ -235,24 +259,24 @@ pub fn register_in(app: &NativeApp, applications: &Path) -> Result<Registration>
                 path.display()
             );
             let actual = digest(&fs::read(&path)?);
-            let accepted = old.as_ref().and_then(|record| record.files.get(*name));
+            let accepted = old.as_ref().and_then(|record| record.files.get(&name));
             ensure!(
                 accepted.is_some_and(|values| values.contains(&actual)),
                 "Refusing to overwrite an unrelated or modified entry: {}",
                 path.display()
             );
-            present.insert((*name).to_owned(), actual);
+            present.insert(name, actual);
         }
     }
-    let shortcut = applications.join(shortcut_name());
+    let shortcut = applications.join(shortcut_name(app));
     if old
         .as_ref()
         .is_some_and(|record| record.descriptor == descriptor)
-        && present.len() == managed_names().len()
+        && present.len() == managed_names(app).len()
         && old
             .as_ref()
             .is_some_and(|record| record.files.values().all(|values| values.len() == 1))
-        && executable_permissions_valid(applications)?
+        && executable_permissions_valid(app, applications)?
     {
         return Ok(Registration {
             shortcut,
@@ -263,7 +287,7 @@ pub fn register_in(app: &NativeApp, applications: &Path) -> Result<Registration>
     let desired = generated_files(app, applications)?;
     let mut pending = Ownership {
         schema: 1,
-        id: APP_ID.to_owned(),
+        id: app.id.to_owned(),
         descriptor: descriptor.clone(),
         files: BTreeMap::new(),
     };
@@ -292,7 +316,7 @@ pub fn register_in(app: &NativeApp, applications: &Path) -> Result<Registration>
                 path.display()
             );
         }
-        atomic_write(&path, bytes, name == LINUX_WRAPPER)?;
+        atomic_write(&path, bytes, name == &wrapper_name(app))?;
     }
     let final_record = Ownership {
         files: desired
@@ -312,11 +336,11 @@ pub fn register_in(app: &NativeApp, applications: &Path) -> Result<Registration>
     })
 }
 
-fn executable_permissions_valid(applications: &Path) -> Result<bool> {
+fn executable_permissions_valid(app: &NativeApp, applications: &Path) -> Result<bool> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::PermissionsExt;
-        Ok(fs::metadata(applications.join(LINUX_WRAPPER))?
+        Ok(fs::metadata(applications.join(wrapper_name(app)))?
             .permissions()
             .mode()
             & 0o100
@@ -324,33 +348,49 @@ fn executable_permissions_valid(applications: &Path) -> Result<bool> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = applications;
+        let _ = (app, applications);
         Ok(true)
     }
 }
 
-fn managed_names() -> &'static [&'static str] {
+fn managed_names(app: &NativeApp) -> Vec<String> {
     #[cfg(windows)]
     {
-        &[WINDOWS_SHORTCUT]
+        vec![shortcut_name(app)]
     }
     #[cfg(target_os = "linux")]
     {
-        &[LINUX_SHORTCUT, LINUX_WRAPPER]
+        vec![shortcut_name(app), wrapper_name(app)]
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
-        &[]
+        vec![]
     }
 }
-fn shortcut_name() -> &'static str {
+fn shortcut_name(app: &NativeApp) -> String {
     #[cfg(windows)]
     {
-        WINDOWS_SHORTCUT
+        if app.id == APP_ID {
+            WINDOWS_SHORTCUT.into()
+        } else {
+            format!("{}.lnk", app.title)
+        }
     }
     #[cfg(not(windows))]
     {
-        LINUX_SHORTCUT
+        if app.id == APP_ID {
+            LINUX_SHORTCUT.into()
+        } else {
+            format!("io.github.zennara.CMZRedux.{}.desktop", app.id)
+        }
+    }
+}
+
+fn wrapper_name(app: &NativeApp) -> String {
+    if app.id == APP_ID {
+        LINUX_WRAPPER.into()
+    } else {
+        format!(".catapult-{}-launch.sh", app.id)
     }
 }
 
@@ -358,19 +398,19 @@ fn generated_files(app: &NativeApp, applications: &Path) -> Result<BTreeMap<Stri
     #[cfg(windows)]
     {
         Ok(BTreeMap::from([(
-            WINDOWS_SHORTCUT.to_owned(),
+            shortcut_name(app),
             windows_shortcut(app, applications)?,
         )]))
     }
     #[cfg(target_os = "linux")]
     {
-        let wrapper = applications.join(LINUX_WRAPPER);
+        let wrapper = applications.join(wrapper_name(app));
         Ok(BTreeMap::from([
             (
-                LINUX_SHORTCUT.to_owned(),
+                shortcut_name(app),
                 linux_desktop(app, &wrapper)?.into_bytes(),
             ),
-            (LINUX_WRAPPER.to_owned(), linux_wrapper(app)?.into_bytes()),
+            (wrapper_name(app), linux_wrapper(app)?.into_bytes()),
         ]))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -484,8 +524,8 @@ fn linux_desktop(app: &NativeApp, wrapper: &Path) -> Result<String> {
         None => "applications-games".to_owned(),
     };
     Ok(format!(
-        "[Desktop Entry]\nVersion=1.0\nType=Application\nName=CMZ Redux\nComment=Play CMZ Redux\nExec={}\nPath={}\nIcon={}\nTerminal=false\nCategories=Game;\nStartupNotify=false\nX-Catapult-Owner=cmz-redux-v1\n",
-        desktop_argument(path_text(wrapper)?), desktop_string(path_text(&app.working_directory)?), icon,
+        "[Desktop Entry]\nVersion=1.0\nType=Application\nName={}\nComment=Play CMZ Redux\nExec={}\nPath={}\nIcon={}\nTerminal=false\nCategories=Game;\nStartupNotify=false\nX-Catapult-Owner=cmz-redux-v1\n",
+        desktop_string(&app.title), desktop_argument(path_text(wrapper)?), desktop_string(path_text(&app.working_directory)?), icon,
     ))
 }
 
@@ -630,11 +670,32 @@ mod tests {
         let (root, app) = fixture();
         let profile = root.join("isolated applications");
         fs::create_dir(&profile).unwrap();
-        let path = profile.join(shortcut_name());
+        let path = profile.join(shortcut_name(&app));
         fs::write(&path, b"unrelated application").unwrap();
         assert!(register_in(&app, &profile).is_err());
         assert_eq!(fs::read(path).unwrap(), b"unrelated application");
         assert!(!profile.join(RECORD_FILE).exists());
+    }
+
+    #[test]
+    fn each_installation_keeps_its_own_shortcut_after_version_changes() {
+        let (root, default) = fixture();
+        let applications = root.join("applications");
+        let first = register_in(&default, &applications).unwrap();
+        let mut second = default.clone();
+        second.id = "cmz-redux-slot-test".into();
+        second.title = "CMZ Redux - My saved world".into();
+        second.data = root.join("second world");
+        let other = register_in(&second, &applications).unwrap();
+        assert_ne!(first.shortcut, other.shortcut);
+        let first_bytes = fs::read(&first.shortcut).unwrap();
+        let other_exe = root.join("other-version");
+        fs::write(&other_exe, b"another version").unwrap();
+        second.executable = other_exe;
+        let switched = register_in(&second, &applications).unwrap();
+        assert!(switched.changed);
+        assert_eq!(other.shortcut, switched.shortcut);
+        assert_eq!(first_bytes, fs::read(first.shortcut).unwrap());
     }
 
     #[test]
@@ -739,7 +800,7 @@ mod tests {
         )
         .unwrap();
         assert!(register_in(&app, &profile).unwrap().changed);
-        assert!(executable_permissions_valid(&profile).unwrap());
+        assert!(executable_permissions_valid(&app, &profile).unwrap());
         assert!(launch(&app).unwrap().wait().unwrap().success());
         let direct = fs::read_to_string(output).unwrap();
         let lines: Vec<_> = direct.lines().collect();
