@@ -18,6 +18,16 @@ pub use feed::{
 };
 const DOWNLOAD_PREFIX: &str = "https://github.com/Zennara/CMZ-Redux-Releases/releases/download/";
 const MAX_FILE: u64 = 1024 * 1024 * 1024;
+const DLSS_RUNTIME: &[&str] = &[
+    "nvngx_dlss.dll", "NVIDIA-DLSS-LICENSE.txt", "NVIDIA-DLSS-Programming-Guide.pdf",
+];
+const DLSS_RR_RUNTIME: &[&str] = &["nvngx_dlssd.dll", "NVIDIA-DLSS-RR-Integration-Guide.pdf"];
+const XESS_RUNTIME: &[&str] = &["libxess.dll", "Intel-XeSS-LICENSE.txt", "Intel-XeSS-third-party-programs.txt"];
+const AMD_FG_RUNTIME: &[&str] = &["amd_fidelityfx_framegeneration_vk.dll", "AMD-FidelityFX-FG-LICENSE.md"];
+const LINUX_NGX_RUNTIME: &[&str] = &[
+    "libnvidia-ngx-dlss.so.310.9.1", "libnvidia-ngx-dlssd.so.310.9.1",
+    "NVIDIA-DLSS-LICENSE.txt", "NVIDIA-DLSS-Programming-Guide.pdf", "NVIDIA-DLSS-RR-Integration-Guide.pdf",
+];
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackageFile {
@@ -130,13 +140,15 @@ fn validate(m: &ReleaseMetadata) -> Result<()> {
     );
     ensure!(simple_name(&m.release_tag), "Invalid release tag");
     let mut names = required(&m.platform)?;
-    let dlss = [
-        "nvngx_dlss.dll",
-        "NVIDIA-DLSS-LICENSE.txt",
-        "NVIDIA-DLSS-Programming-Guide.pdf",
-    ];
-    if m.platform == "windows-x86_64" && m.files.iter().any(|f| dlss.contains(&f.path.as_str())) {
-        names.extend(dlss);
+    let includes = |group: &[&str]| m.files.iter().any(|file| group.contains(&file.path.as_str()));
+    if m.platform == "windows-x86_64" {
+        let rr = includes(DLSS_RR_RUNTIME);
+        if includes(DLSS_RUNTIME) || rr { names.extend_from_slice(DLSS_RUNTIME); }
+        if rr { names.extend_from_slice(DLSS_RR_RUNTIME); }
+        if includes(XESS_RUNTIME) { names.extend_from_slice(XESS_RUNTIME); }
+        if includes(AMD_FG_RUNTIME) { names.extend_from_slice(AMD_FG_RUNTIME); }
+    } else if includes(LINUX_NGX_RUNTIME) {
+        names.extend_from_slice(LINUX_NGX_RUNTIME);
     }
     ensure!(
         m.files.len() == names.len(),
@@ -461,6 +473,30 @@ pub(crate) mod tests {
             },
         )
         .unwrap()
+    }
+    #[test]
+    fn optional_windows_graphics_runtimes_require_complete_groups() {
+        fn metadata(platform: &str, names: &[&str]) -> ReleaseMetadata {
+            let files = required(platform).unwrap().into_iter().chain(names.iter().copied())
+                .map(|name| PackageFile {
+                    path: name.into(), asset_name: format!("{platform}-{name}"),
+                    size: 1, sha256: "0".repeat(64),
+                }).collect();
+            ReleaseMetadata { platform: platform.into(), schema: 1, converter_abi: 1,
+                asset_format: 1, release_tag: "fixture".into(), source_manifest_id: SOURCE_MANIFEST.into(), files }
+        }
+        for files in [vec![], DLSS_RUNTIME.to_vec(), XESS_RUNTIME.to_vec(),
+            AMD_FG_RUNTIME.to_vec(), [DLSS_RUNTIME, DLSS_RR_RUNTIME, XESS_RUNTIME, AMD_FG_RUNTIME].concat()] {
+            validate(&metadata("windows-x86_64", &files)).unwrap();
+        }
+        for files in [DLSS_RR_RUNTIME.to_vec(), vec!["libxess.dll"], vec!["nvngx_dlssd.dll"], vec![AMD_FG_RUNTIME[0]],
+            [DLSS_RUNTIME, &["nvngx_dlssd.dll"]].concat(), vec!["unrecognized.dll"]] {
+            assert!(validate(&metadata("windows-x86_64", &files)).is_err(), "{files:?}");
+        }
+        assert!(validate(&metadata("linux-x86_64", XESS_RUNTIME)).is_err());
+        validate(&metadata("linux-x86_64", LINUX_NGX_RUNTIME)).unwrap();
+        assert!(validate(&metadata("linux-x86_64", &LINUX_NGX_RUNTIME[..2])).is_err());
+        assert!(validate(&metadata("windows-x86_64", LINUX_NGX_RUNTIME)).is_err());
     }
     #[test]
     fn altered_binary_fails_even_with_same_size() {
