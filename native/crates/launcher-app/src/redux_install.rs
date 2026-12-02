@@ -356,7 +356,7 @@ impl Installer {
         let receipt = read_record::<Receipt>(&self.record())?;
         let tag = match &receipt {
             Some(record) => record.release.clone(),
-            None => self.resolve(&target, progress)?,
+            None => self.resolve(&target, None, progress)?,
         };
         let pkg = self.acquire_tag(&tag, progress)?;
         if let Some(mut receipt) = receipt {
@@ -375,6 +375,7 @@ impl Installer {
     fn resolve(
         &self,
         target: &ReleaseTarget,
+        installed: Option<&str>,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<String> {
         if let ReleaseTarget::Pinned(tag) = target {
@@ -387,9 +388,16 @@ impl Installer {
                 PathBuf::from(fixture).join(format!("redux-{}.json", redux_package::platform()?));
             let metadata: redux_package::ReleaseMetadata =
                 serde_json::from_slice(&fs::read(file)?)?;
-            return Ok(metadata.release_tag);
+            let candidate = redux_package::ReleaseChoice {
+                prerelease: metadata.release_tag.contains('-'),
+                tag: metadata.release_tag,
+            };
+            return Ok(match installed {
+                Some(tag) if !candidate.supersedes(tag, tag.contains('-')) => tag.to_owned(),
+                _ => candidate.tag,
+            });
         }
-        redux_package::resolve(target)
+        redux_package::resolve(target, installed)
     }
 
     fn acquire_tag(
@@ -446,7 +454,7 @@ impl Installer {
         progress: &mut dyn FnMut(Progress),
     ) -> Result<InstallOutcome> {
         let guard = self.lock()?;
-        let tag = self.resolve(&target, progress)?;
+        let tag = self.resolve(&target, None, progress)?;
         let pkg = match self.installed_package() {
             Ok(Some(pkg))
                 if pkg.metadata.release_tag == tag && redux_package::verify(&pkg).is_ok() =>
@@ -471,12 +479,12 @@ impl Installer {
         let current = self
             .installed_package()?
             .context("Install CMZ Redux before launching it.")?;
-        let tag = match self.resolve(&target, progress) {
+        let tag = match self.resolve(&target, Some(&current.metadata.release_tag), progress) {
             Ok(tag) => tag,
             Err(e) if redux_package::lookup_unavailable(&e) => return Ok(InstallOutcome::Ready),
             Err(e) => return Err(e),
         };
-        if !redux_package::release_is_newer(&tag, &current.metadata.release_tag) {
+        if tag == current.metadata.release_tag {
             return Ok(InstallOutcome::Ready);
         }
         let pkg = match self.acquire_tag(&tag, progress) {

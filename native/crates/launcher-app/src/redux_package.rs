@@ -14,7 +14,7 @@ use std::{
 const SOURCE_MANIFEST: &str = "4451772915347819054";
 mod feed;
 pub use feed::{
-    list_releases, lookup_unavailable, release_is_newer, resolve, ReleaseChoice, ReleaseTarget,
+    list_releases, lookup_unavailable, resolve, ReleaseChoice, ReleaseTarget,
 };
 const DOWNLOAD_PREFIX: &str = "https://github.com/Zennara/CMZ-Redux-Releases/releases/download/";
 const MAX_FILE: u64 = 1024 * 1024 * 1024;

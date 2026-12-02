@@ -56,8 +56,9 @@ Catapult also refreshes it after its own installation work.
    files match the release, installation can finish offline. Otherwise, sign in
    with a Steam account that owns CastleMiner Z to fetch the compatible depot.
    The bottom bar shows download and conversion progress.
-3. Select **Play**. **Latest Preview** and **Latest Stable** check their own
-   channel when you launch through Catapult. The selector shows the installed
+3. Select **Play**. **Latest Stable** follows the newest compatible regular
+   release. **Latest Preview** follows that same release until a higher-version
+   preview is available. Both check for updates on Play. The selector shows the installed
    version alongside the channel. When an update is available, Catapult downloads
    it, prepares the files, then starts the game. An unreachable release service
    leaves the installed version playable. The Start menu and Linux applications

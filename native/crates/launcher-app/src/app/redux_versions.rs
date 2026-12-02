@@ -33,7 +33,7 @@ fn candidate<'a>(target: &'a ReleaseTarget, releases: &'a [ReleaseChoice]) -> Op
         ReleaseTarget::Pinned(tag) => Some(tag),
         ReleaseTarget::Stable | ReleaseTarget::Preview => releases
             .iter()
-            .find(|r| r.prerelease == (*target == ReleaseTarget::Preview))
+            .find(|r| target.accepts(&r.tag, r.prerelease))
             .map(|r| r.tag.as_str()),
     }
 }
@@ -467,5 +467,15 @@ mod tests {
             );
         }
         assert_eq!(candidate(&ReleaseTarget::Stable, &releases[..1]), None);
+        let promoted = [
+            ReleaseChoice {
+                tag: "v2.0.0".into(),
+                prerelease: false,
+            },
+            releases[0].clone(),
+        ];
+        for channel in [ReleaseTarget::Stable, ReleaseTarget::Preview] {
+            assert_eq!(candidate(&channel, &promoted), Some("v2.0.0"));
+        }
     }
 }

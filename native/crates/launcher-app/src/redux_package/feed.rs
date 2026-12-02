@@ -12,26 +12,34 @@ pub enum ReleaseTarget {
     Pinned(String),
 }
 
+impl ReleaseTarget {
+    pub(crate) fn accepts(&self, tag: &str, prerelease: bool) -> bool {
+        match self {
+            Self::Stable => !prerelease,
+            Self::Preview => true,
+            Self::Pinned(pin) => pin == tag,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseChoice {
     pub tag: String,
     pub prerelease: bool,
 }
 
+impl ReleaseChoice {
+    pub(crate) fn supersedes(&self, installed: &str, installed_preview: bool) -> bool {
+        matches!((version(&self.tag), version(installed)), (Some(new), Some(old))
+            if new > old || (new == old && installed_preview && !self.prerelease))
+    }
+}
+
 fn eligible(release: &Release, target: Option<&ReleaseTarget>, manifest_name: &str) -> bool {
     !release.draft
         && simple_name(&release.tag_name)
         && release.assets.iter().any(|a| a.name == manifest_name)
-        && match target {
-            Some(ReleaseTarget::Stable) => !release.prerelease,
-            Some(ReleaseTarget::Preview) => release.prerelease,
-            Some(ReleaseTarget::Pinned(tag)) => release.tag_name == *tag,
-            None => true,
-        }
-}
-
-pub fn release_is_newer(candidate: &str, installed: &str) -> bool {
-    matches!((version(candidate), version(installed)), (Some(new), Some(old)) if new > old)
+        && target.is_none_or(|t| t.accepts(&release.tag_name, release.prerelease))
 }
 
 #[derive(Debug)]
@@ -44,7 +52,7 @@ impl std::fmt::Display for NoCompatibleRelease {
                 "No compatible stable CMZ Redux release is available for this platform yet.",
             ),
             ReleaseTarget::Preview => f.write_str(
-                "No compatible preview CMZ Redux release is available for this platform yet.",
+                "No compatible CMZ Redux release is available for this platform yet.",
             ),
             ReleaseTarget::Pinned(tag) => {
                 write!(f, "CMZ Redux {tag} is unavailable for this platform.")
@@ -61,7 +69,11 @@ fn candidates(releases: Vec<Release>, target: Option<&ReleaseTarget>) -> Result<
         .filter(|r| eligible(r, target, &name))
         .filter_map(|r| version(&r.tag_name).map(|v| (v, r)))
         .collect();
-    candidates.sort_by(|(a, ar), (b, br)| b.cmp(a).then_with(|| br.tag_name.cmp(&ar.tag_name)));
+    candidates.sort_by(|(a, ar), (b, br)| {
+        b.cmp(a)
+            .then_with(|| ar.prerelease.cmp(&br.prerelease))
+            .then_with(|| br.tag_name.cmp(&ar.tag_name))
+    });
     candidates.dedup_by(|a, b| a.1.tag_name == b.1.tag_name);
     Ok(candidates.into_iter().map(|(_, release)| release).collect())
 }
@@ -192,18 +204,39 @@ pub fn list_releases() -> Result<Vec<ReleaseChoice>> {
     Ok(result)
 }
 
-pub(super) fn selected(target: &ReleaseTarget) -> Result<(Release, ReleaseMetadata)> {
-    let client = client(Duration::from_secs(15))?;
-    for release in candidates(release_feed(&client, Some(target))?, Some(target))? {
-        if let Some(metadata) = manifest(&release, &mut reader(&client))? {
+fn compatible(
+    client: &Client,
+    releases: Vec<Release>,
+    target: &ReleaseTarget,
+) -> Result<(Release, ReleaseMetadata)> {
+    for release in candidates(releases, Some(target))? {
+        if let Some(metadata) = manifest(&release, &mut reader(client))? {
             return Ok((release, metadata));
         }
     }
     Err(NoCompatibleRelease(target.clone()).into())
 }
 
-pub fn resolve(target: &ReleaseTarget) -> Result<String> {
-    Ok(selected(target)?.0.tag_name)
+pub(super) fn selected(target: &ReleaseTarget) -> Result<(Release, ReleaseMetadata)> {
+    let client = client(Duration::from_secs(15))?;
+    compatible(&client, release_feed(&client, Some(target))?, target)
+}
+
+pub fn resolve(target: &ReleaseTarget, installed: Option<&str>) -> Result<String> {
+    let client = client(Duration::from_secs(15))?;
+    let releases = release_feed(&client, Some(target))?;
+    let installed_preview = releases.iter().any(|release| {
+        Some(release.tag_name.as_str()) == installed && !release.draft && release.prerelease
+    });
+    let (release, _) = compatible(&client, releases, target)?;
+    let candidate = ReleaseChoice {
+        tag: release.tag_name,
+        prerelease: release.prerelease,
+    };
+    Ok(match installed {
+        Some(tag) if !candidate.supersedes(tag, installed_preview) => tag.to_owned(),
+        _ => candidate.tag,
+    })
 }
 
 #[cfg(test)]
@@ -212,12 +245,31 @@ mod tests {
 
     #[test]
     fn auto_updates_only_move_forward_within_the_selected_channel() {
+        let release_is_newer = |candidate: &str, installed: &str| {
+            ReleaseChoice {
+                tag: candidate.into(),
+                prerelease: candidate.contains('-'),
+            }
+            .supersedes(installed, installed.contains('-'))
+        };
         assert!(release_is_newer("v1.0.0-preview.10", "v1.0.0-preview.2"));
+        assert!(release_is_newer("v0.2.0", "v0.2.0-preview.1"));
+        assert!(release_is_newer("v0.2.1-preview.1", "v0.2.0"));
         assert!(release_is_newer("v1.0.0.1", "v1.0.0"));
         assert!(!release_is_newer("v1.0.0", "v1.0.0.0"));
         assert!(!release_is_newer("v1.0.0-preview.2", "v1.0.0-preview.10"));
         assert!(!release_is_newer("v1.0.0-preview.10", "v1.0.0"));
         assert!(!release_is_newer("v1.0.0", "custom"));
+        let stable = ReleaseChoice {
+            tag: "v0.2.0".into(),
+            prerelease: false,
+        };
+        let preview = ReleaseChoice {
+            tag: "v0.2.0.0".into(),
+            prerelease: true,
+        };
+        assert!(stable.supersedes(&preview.tag, true));
+        assert!(!preview.supersedes(&stable.tag, false));
         assert!(lookup_unavailable(&anyhow::Error::new(
             NoCompatibleRelease(ReleaseTarget::Stable)
         )));
@@ -250,7 +302,9 @@ mod tests {
                 release("v0.9.0", false),
                 release("v0.10.0-preview.2", true),
                 release("v0.10.0-preview.10", true),
+                release("v0.11.0-preview.1", true),
                 release("v0.10.0", false),
+                release("v0.10.0.0", true),
                 release("v0.10.0.2", false),
                 release("v0.10.0", false),
                 release("broken", false),
@@ -269,10 +323,7 @@ mod tests {
             tags(Some(&ReleaseTarget::Stable)),
             ["v0.10.0.2", "v0.10.0", "v0.9.0"]
         );
-        assert_eq!(
-            tags(Some(&ReleaseTarget::Preview)),
-            ["v0.10.0-preview.10", "v0.10.0-preview.2"]
-        );
+        assert_eq!(tags(Some(&ReleaseTarget::Preview)), tags(None));
         assert_eq!(
             tags(Some(&ReleaseTarget::Pinned("v0.9.0".into()))),
             ["v0.9.0"]
@@ -281,8 +332,10 @@ mod tests {
         assert_eq!(
             tags(None),
             [
+                "v0.11.0-preview.1",
                 "v0.10.0.2",
                 "v0.10.0",
+                "v0.10.0.0",
                 "v0.10.0-preview.10",
                 "v0.10.0-preview.2",
                 "v0.9.0"
