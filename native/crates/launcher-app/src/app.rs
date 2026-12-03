@@ -354,7 +354,7 @@ impl Launcher {
         };
         if account_io_enabled {
             let _ = app.vault_tx.send(VaultCommand::Load(0));
-            app.check_launcher_update();
+            app.check_launcher_update(updates::CheckSource::Startup);
         }
         app.load_setting_fields();
         app.refresh();
@@ -1349,7 +1349,7 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn app() -> Launcher {
+    pub(super) fn app() -> Launcher {
         let base = std::env::var_os("CM_LAUNCHER_TEST_ROOT")
             .map(PathBuf::from)
             .unwrap_or_else(|| std::env::temp_dir().join("catapult-app-tests"));
@@ -1614,43 +1614,6 @@ mod tests {
             b"saved game"
         );
     }
-    #[test]
-    fn update_popup_renders_release_details_and_dismisses_without_installing() {
-        let mut app = app();
-        let update = crate::self_update::Update::popup_fixture();
-        app.launcher_update_event(updates::Event::Checked(Ok(Some(update))));
-        let ctx = egui::Context::default();
-        let draw =
-            |app: &mut Launcher| ctx.run(Default::default(), |ctx| app.launcher_update_dialog(ctx));
-        draw(&mut app);
-        let frame = draw(&mut app);
-        let labels: Vec<_> = frame
-            .shapes
-            .iter()
-            .filter_map(|s| {
-                if let egui::Shape::Text(text) = &s.shape {
-                    Some(text.galley.text())
-                } else {
-                    None
-                }
-            })
-            .collect();
-        for expected in [
-            "Catapult v1.0.1 is available",
-            "Added Linux support.",
-            "View release on GitHub",
-            "Later",
-            "Update and restart",
-        ] {
-            assert!(
-                labels.contains(&expected),
-                "Missing {expected} in {labels:?}"
-            );
-        }
-        app.dismiss_dialog();
-        assert!(!app.updates.show_offer && !app.updates.installing());
-    }
-
     #[test]
     fn background_controller_cannot_navigate_activate_or_type() {
         let mut app = app();

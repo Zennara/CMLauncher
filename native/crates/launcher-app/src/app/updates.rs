@@ -8,6 +8,66 @@ use std::{
 
 static RESTART_AFTER_UPDATE: AtomicBool = AtomicBool::new(false);
 
+#[cfg(test)]
+mod tests {
+    use super::super::tests::app;
+    use super::*;
+
+    #[test]
+    fn manual_check_bypasses_saved_opt_out_and_reuses_the_release_dialog() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        for source in [CheckSource::Startup, CheckSource::Manual] {
+            if source == CheckSource::Manual {
+                app.set_launcher_update_prompts(false);
+                assert!(
+                    !app.store
+                        .load_settings()
+                        .unwrap()
+                        .show_launcher_update_prompts
+                );
+                app.check_launcher_update(CheckSource::Startup);
+                assert!(!app.updates.checking);
+                // A click during a pending startup check reuses that request.
+                app.updates.checking = true;
+                app.check_launcher_update(CheckSource::Manual);
+            }
+            app.launcher_update_event(Event::Checked(Ok(Some(Update::popup_fixture()))));
+            let draw = |app: &mut Launcher| {
+                ctx.run(Default::default(), |ctx| app.launcher_update_dialog(ctx))
+            };
+            draw(&mut app);
+            let frame = draw(&mut app);
+            let labels: Vec<_> = frame
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text()),
+                    _ => None,
+                })
+                .collect();
+            for expected in [
+                "Catapult v1.0.1 is available",
+                "Added Linux support.",
+                "View release on GitHub",
+                "Later",
+                "Update and restart",
+            ] {
+                assert!(
+                    labels.contains(&expected),
+                    "Missing {expected} in {labels:?}"
+                );
+            }
+            assert_eq!(
+                labels.contains(&"Don't show again"),
+                source == CheckSource::Startup
+            );
+            app.dismiss_dialog();
+            assert!(!app.updates.show_offer && !app.updates.installing());
+        }
+    }
+}
+
 pub(crate) fn restart_requested() -> bool {
     RESTART_AFTER_UPDATE.load(Ordering::Acquire)
 }
@@ -18,8 +78,16 @@ pub(super) enum Event {
     Staged(Result<(), String>),
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum CheckSource {
+    #[default]
+    Startup,
+    Manual,
+}
+
 #[derive(Default)]
 pub(super) struct State {
+    source: CheckSource,
     offer: Option<Update>,
     checking: bool,
     pub(super) show_offer: bool,
@@ -35,8 +103,14 @@ impl State {
 }
 
 impl Launcher {
-    pub(super) fn check_launcher_update(&mut self) {
-        if self.updates.checking || self.updates.installing() {
+    pub(super) fn check_launcher_update(&mut self, source: CheckSource) {
+        if self.updates.installing()
+            || (source == CheckSource::Startup && !self.settings.show_launcher_update_prompts)
+        {
+            return;
+        }
+        self.updates.source = source;
+        if self.updates.checking {
             return;
         }
         self.updates.checking = true;
@@ -56,7 +130,8 @@ impl Launcher {
                     Ok(Some(update)) => {
                         self.updates.status = format!("{} is available.", update.version);
                         self.updates.offer = Some(update);
-                        self.updates.show_offer = true;
+                        self.updates.show_offer = self.updates.source == CheckSource::Manual
+                            || self.settings.show_launcher_update_prompts;
                         self.updates.failure = None;
                     }
                     Ok(None) => {
@@ -109,20 +184,44 @@ impl Launcher {
     }
 
     pub(super) fn launcher_update_settings(&mut self, ui: &mut egui::Ui) {
+        self.launcher_update_check_ui(ui);
+        if self.updates.offer.is_some()
+            && !self.updates.checking
+            && ui.button("View update").clicked()
+        {
+            self.updates.source = CheckSource::Manual;
+            self.updates.show_offer = true;
+        }
+        let mut enabled = self.settings.show_launcher_update_prompts;
+        if ui
+            .checkbox(&mut enabled, "Show update prompts on startup")
+            .changed()
+        {
+            self.set_launcher_update_prompts(enabled);
+        }
+    }
+
+    fn set_launcher_update_prompts(&mut self, enabled: bool) {
+        let mut settings = self.settings.clone();
+        settings.show_launcher_update_prompts = enabled;
+        match self.store.save_settings(&settings) {
+            Ok(()) => self.settings = settings,
+            Err(e) => self.error = Some(format!("Save update preference: {e:#}")),
+        }
+    }
+
+    pub(super) fn launcher_update_check_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(format!("Catapult {}", self_update::current_version()));
-            if self.updates.offer.is_some() {
-                if ui.button("View update").clicked() {
-                    self.updates.show_offer = true;
-                }
-            } else if ui
+            if ui
                 .add_enabled(
-                    !self.updates.checking,
-                    egui::Button::new("Check for updates"),
+                    !self.updates.installing()
+                        && !(self.updates.checking && self.updates.source == CheckSource::Manual),
+                    egui::Button::new("Check for Updates"),
                 )
                 .clicked()
             {
-                self.check_launcher_update();
+                self.check_launcher_update(CheckSource::Manual);
             }
         });
         if !self.updates.status.is_empty() {
@@ -138,6 +237,8 @@ impl Launcher {
             return;
         };
         let mut install = false;
+        let mut suppress = !self.settings.show_launcher_update_prompts;
+        let mut preference_changed = false;
         let ready = self.available() && !self.game_running && self.vault_pending == 0;
         egui::Modal::new(egui::Id::new("catapult-update")).show(ctx, |ui| {
             ui.set_width(440.0_f32.min(ctx.content_rect().width() - 48.0));
@@ -172,6 +273,9 @@ impl Launcher {
                 ui.label("Preparing update...");
             } else {
                 ui.separator();
+                if self.updates.source == CheckSource::Startup {
+                    preference_changed = ui.checkbox(&mut suppress, "Don't show again").changed();
+                }
                 ui.horizontal(|ui| {
                     install = ui
                         .add_enabled(ready, egui::Button::new("Update and restart"))
@@ -182,6 +286,9 @@ impl Launcher {
                 });
             }
         });
+        if preference_changed {
+            self.set_launcher_update_prompts(!suppress);
+        }
         if install {
             self.stage_launcher_update();
         }

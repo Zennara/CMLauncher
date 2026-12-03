@@ -26,6 +26,7 @@ pub struct LaunchSettings {
     pub steam_root: Option<PathBuf>,
     pub helper_path: Option<PathBuf>,
     pub close_on_launch: bool,
+    pub show_launcher_update_prompts: bool,
     pub fullscreen: bool,
     pub ui_scale: f32,
 }
@@ -38,6 +39,7 @@ impl Default for LaunchSettings {
             steam_root: None,
             helper_path: None,
             close_on_launch: false,
+            show_launcher_update_prompts: true,
             fullscreen: false,
             ui_scale: 1.0,
         }

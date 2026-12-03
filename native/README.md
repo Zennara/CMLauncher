@@ -114,8 +114,11 @@ Native compatibility settings remain in Launcher Settings.
 At startup Catapult checks its public GitHub releases in the background. A newer
 native package for this platform opens a popup with the version, changelog, and
 GitHub release link. Select **Update and restart** to verify and activate it, or
-**Later** to keep using the current version. Reopen the offer or check again in
-**Launcher Settings**. Updating Catapult preserves the game library and saves.
+**Later** to keep using the current version. Select **Don't show again** to turn
+off future startup checks. You can turn them back on in **Launcher Settings**.
+Use **What's New → Check for Updates** for a fresh check at any time. A manual
+offer includes **Update and restart** and **Later**. Updating Catapult preserves
+the game library and saves.
 
 Steam credentials travel through private stdin/stdout pipes, never process
 arguments. The launcher stores its refresh token in Windows Credential Manager

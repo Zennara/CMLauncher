@@ -224,6 +224,7 @@ impl Launcher {
                         Page::PatchNotes => self.patch_notes(ui),
                         Page::Changelog => {
                             ui.heading("What's New");
+                            self.launcher_update_check_ui(ui);
                             ui.add_space(12.);
                             ui.label(RichText::new("Native launcher preview").size(18.).strong());
                             for line in [
