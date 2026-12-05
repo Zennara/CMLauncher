@@ -133,6 +133,8 @@ struct Receipt {
     version_cache: bool,
     #[serde(default)]
     registered_runtime: Option<String>,
+    #[serde(default)]
+    source_manifest_id: Option<String>,
 }
 impl Receipt {
     fn ready_for(&self, pkg: &VerifiedPackage) -> bool {
@@ -364,6 +366,9 @@ impl Installer {
             // default package. Registration must refresh the shortcut's executable path.
             receipt.version_cache = true;
             receipt.registered = false;
+            receipt
+                .source_manifest_id
+                .get_or_insert_with(|| pkg.metadata.source_manifest_id.clone());
             return atomic_json(&self.record(), &receipt);
         }
         atomic_json(
@@ -516,16 +521,10 @@ impl Installer {
         progress: &mut dyn FnMut(Progress),
     ) -> Result<InstallOutcome> {
         let converter = Converter::open(&pkg).context("Open the CMZ Redux converter")?;
-        let active = read_record::<Receipt>(&self.record())?;
-        let staged = read_record::<Receipt>(&self.prepared_record(&pkg.metadata.release_tag))?;
-        for mut receipt in active.into_iter().chain(staged) {
+        let receipts = self.existing_receipts(&pkg.metadata.release_tag)?;
+        for mut receipt in receipts.iter().cloned() {
             // A new converter with identical inputs and recipe can reuse the prepared content.
-            let same_source = receipt.release == pkg.metadata.release_tag
-                || self.installed_package().ok().flatten().is_some_and(|p| {
-                    p.metadata.release_tag == receipt.release
-                        && p.metadata.source_manifest_id == pkg.metadata.source_manifest_id
-                });
-            if same_source
+            if self.same_source_manifest(&receipt, &pkg)
                 && receipt.recipe == converter.recipe
                 && receipt.format == pkg.metadata.asset_format
                 && slot_name(&receipt.assets, "assets-")
@@ -537,11 +536,13 @@ impl Installer {
             {
                 receipt.target = Some(target);
                 receipt.release = pkg.metadata.release_tag.clone();
+                receipt.source_manifest_id = Some(pkg.metadata.source_manifest_id.clone());
                 receipt.version_cache = self.is_version_cache(&pkg);
                 self.register(&pkg, receipt)?;
                 return Ok(InstallOutcome::Ready);
             }
         }
+        let seed = self.seed_candidate(&receipts, &pkg);
         let mut reason = String::from("No local CastleMiner Z installation found.");
         match self.store.list_installations(Game::Cmz) {
             Ok(items) => {
@@ -580,7 +581,7 @@ impl Installer {
             }
             match converter.verify(&content, progress) {
                 Ok(None) => {
-                    self.convert(&pkg, &converter, &content, target, progress)?;
+                    self.convert(&pkg, &converter, &content, target, seed.as_deref(), progress)?;
                     return Ok(InstallOutcome::Ready);
                 }
                 Ok(Some(mismatch)) => {
@@ -646,7 +647,74 @@ impl Installer {
             &self.source_cache(pkg).join("current.json"),
             &SourceReceipt { slot },
         )?;
-        self.convert(pkg, &converter, &path, request.target, progress)
+        let receipts = self.existing_receipts(&pkg.metadata.release_tag)?;
+        let seed = self.seed_candidate(&receipts, pkg);
+        self.convert(pkg, &converter, &path, request.target, seed.as_deref(), progress)
+    }
+
+    fn existing_receipts(&self, release_tag: &str) -> Result<Vec<Receipt>> {
+        let mut receipts = Vec::new();
+        let mut push_unique = |r: Receipt| {
+            if !receipts.iter().any(|existing: &Receipt| existing.assets == r.assets) {
+                receipts.push(r);
+            }
+        };
+        if let Some(active) = read_record::<Receipt>(&self.record())? {
+            push_unique(active);
+        }
+        if let Some(staged) = read_record::<Receipt>(&self.prepared_record(release_tag))? {
+            push_unique(staged);
+        }
+        let prepared_dir = self.installation().join("prepared");
+        if prepared_dir.is_dir() {
+            ensure_no_links(&prepared_dir)?;
+            let mut entries: Vec<PathBuf> = fs::read_dir(&prepared_dir)?
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("json"))
+                .collect();
+            entries.sort();
+            for path in entries {
+                if let Ok(Some(r)) = read_record::<Receipt>(&path) {
+                    push_unique(r);
+                }
+            }
+        }
+        Ok(receipts)
+    }
+
+    fn same_source_manifest(&self, receipt: &Receipt, pkg: &VerifiedPackage) -> bool {
+        receipt.release == pkg.metadata.release_tag
+            || receipt.source_manifest_id.as_deref() == Some(pkg.metadata.source_manifest_id.as_str())
+            || self.installed_package().ok().flatten().is_some_and(|p| {
+                p.metadata.release_tag == receipt.release
+                    && p.metadata.source_manifest_id == pkg.metadata.source_manifest_id
+            })
+            || redux_package::installed(&self.cache_for(&receipt.release))
+                .ok()
+                .flatten()
+                .is_some_and(|p| {
+                    p.metadata.release_tag == receipt.release
+                        && p.metadata.source_manifest_id == pkg.metadata.source_manifest_id
+                })
+    }
+
+    fn seed_candidate(&self, receipts: &[Receipt], pkg: &VerifiedPackage) -> Option<PathBuf> {
+        receipts.iter().find_map(|r| {
+            if !self.same_source_manifest(r, pkg)
+                || r.format != pkg.metadata.asset_format
+                || !slot_name(&r.assets, "assets-")
+            {
+                return None;
+            }
+            let dir = self.installation().join(&r.assets);
+            if !dir.is_dir() || ensure_no_links(&dir).is_err() {
+                return None;
+            }
+            let stamp: serde_json::Value = read_record(&dir.join("asset-format.json")).ok()??;
+            (stamp["asset_format"] == r.format
+                && stamp["platform"].as_str() == Some(std::env::consts::OS))
+            .then_some(dir)
+        })
     }
 
     fn convert(
@@ -655,6 +723,7 @@ impl Installer {
         converter: &Converter,
         content: &Path,
         target: ReleaseTarget,
+        seed: Option<&Path>,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<()> {
         let install = self.installation();
@@ -662,7 +731,7 @@ impl Installer {
         let stage = tempfile::Builder::new()
             .prefix("assets-")
             .tempdir_in(&install)?;
-        converter.prepare(content, stage.path(), progress)?;
+        converter.prepare(content, stage.path(), seed, progress)?;
         ensure!(
             stamp_matches(stage.path(), pkg.metadata.asset_format, &converter.recipe)?,
             "Redux conversion did not produce a complete compatible bundle"
@@ -679,6 +748,7 @@ impl Installer {
             release: pkg.metadata.release_tag.clone(),
             registered: false,
             registered_runtime: None,
+            source_manifest_id: Some(pkg.metadata.source_manifest_id.clone()),
             target: Some(target),
             version_cache: self.is_version_cache(pkg),
         };

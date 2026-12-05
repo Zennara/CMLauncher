@@ -92,12 +92,14 @@ impl Converter {
         &self,
         content: &Path,
         out: &Path,
+        seed: Option<&Path>,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<()> {
-        if let Some(mismatch) = self.call(
-            json!({"operation":"prepare","content":utf8(content)?,"output":utf8(out)?}),
-            progress,
-        )? {
+        let mut req = json!({"operation":"prepare","content":utf8(content)?,"output":utf8(out)?});
+        if let Some(seed) = seed {
+            req["seed"] = Value::String(utf8(seed)?.to_owned());
+        }
+        if let Some(mismatch) = self.call(req, progress)? {
             bail!("CastleMiner Z changed during installation. {mismatch}");
         }
         Ok(())

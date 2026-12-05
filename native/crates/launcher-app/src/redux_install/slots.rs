@@ -374,6 +374,7 @@ mod tests {
         let mut receipt = Receipt {
             registered: true,
             registered_runtime: None,
+            source_manifest_id: None,
             release: "v1.0.0".into(),
             assets: "assets-old".into(),
             recipe: "v1".into(),
@@ -431,6 +432,7 @@ mod tests {
             target: None,
             registered: true,
             registered_runtime: None,
+            source_manifest_id: None,
             assets: "assets-original".into(),
             recipe: "legacy".into(),
             format: 1,
@@ -476,6 +478,7 @@ mod tests {
             target: Some(ReleaseTarget::Stable),
             registered: true,
             registered_runtime: None,
+            source_manifest_id: None,
             assets: "assets-fixture".into(),
             recipe: "fixture".into(),
             format: 1,
@@ -532,5 +535,63 @@ mod tests {
         assert!(redux_app::registration_started(&old_app, &profile).unwrap());
         assert!(!slot.activation().exists());
         assert_eq!(fs::read(slot.data().join("world")).unwrap(), b"player save");
+    }
+
+    #[test]
+    fn source_manifest_persistence_matches_prior_receipts_and_picks_seed_across_releases() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = LauncherStore::new(tmp.path().into());
+        let slot = Installer::new(&store).unwrap();
+        let old = seed(&slot, "v1.0.0");
+        let new = seed(&slot, "v1.1.0");
+        let mut stale = seed(&slot, "v1.2.0");
+        stale.metadata.source_manifest_id = "different-manifest".into();
+
+        let old_dir = slot.installation().join("assets-v100");
+        create_safe_dir(&old_dir).unwrap();
+        atomic_json(
+            &old_dir.join("asset-format.json"),
+            &serde_json::json!({
+                "asset_format": old.metadata.asset_format,
+                "platform": std::env::consts::OS,
+                "recipe": "v1-recipe",
+                "sources_sha256": "a".repeat(64),
+            }),
+        )
+        .unwrap();
+
+        let old_receipt = Receipt {
+            release: "v1.0.0".into(),
+            target: Some(ReleaseTarget::Preview),
+            registered: true,
+            registered_runtime: None,
+            source_manifest_id: Some(old.metadata.source_manifest_id.clone()),
+            assets: "assets-v100".into(),
+            recipe: "v1-recipe".into(),
+            format: old.metadata.asset_format,
+            version_cache: true,
+        };
+        let mismatched_receipt = Receipt {
+            release: "v0.9.0".into(),
+            source_manifest_id: Some("other-manifest".into()),
+            assets: "assets-other".into(),
+            ..old_receipt.clone()
+        };
+        create_safe_dir(&slot.installation().join("prepared")).unwrap();
+        atomic_json(&slot.prepared_record("v1.0.0"), &old_receipt).unwrap();
+        atomic_json(&slot.record(), &mismatched_receipt).unwrap();
+
+        // Even when active installation.json holds another source_manifest_id, prepared/ records
+        // preserve source_manifest_id across tag upgrades.
+        let receipts = slot.existing_receipts("v1.1.0").unwrap();
+        assert!(slot.same_source_manifest(&old_receipt, &new));
+        assert!(!slot.same_source_manifest(&mismatched_receipt, &new));
+        assert_eq!(slot.seed_candidate(&receipts, &new), Some(old_dir.clone()));
+        assert_eq!(slot.seed_candidate(&receipts, &stale), None);
+
+        // Wrong format disables seed reuse cleanly.
+        let mut bad_format_receipt = old_receipt.clone();
+        bad_format_receipt.format += 1;
+        assert_eq!(slot.seed_candidate(&[bad_format_receipt], &new), None);
     }
 }
