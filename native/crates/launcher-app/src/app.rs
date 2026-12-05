@@ -355,6 +355,7 @@ impl Launcher {
         if account_io_enabled {
             let _ = app.vault_tx.send(VaultCommand::Load(0));
             app.check_launcher_update(updates::CheckSource::Startup);
+            app.ensure_redux_catalog();
         }
         app.load_setting_fields();
         app.refresh();
@@ -418,6 +419,7 @@ impl Launcher {
             Entry::Port(Port::CmzRedux) => {
                 self.page = Page::Port(Port::CmzRedux);
                 self.refresh_redux();
+                self.ensure_redux_catalog();
             }
             Entry::Port(port) => self.page = Page::Port(port),
         }

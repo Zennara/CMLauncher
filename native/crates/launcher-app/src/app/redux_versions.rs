@@ -38,6 +38,32 @@ fn candidate<'a>(target: &'a ReleaseTarget, releases: &'a [ReleaseChoice]) -> Op
     }
 }
 
+fn displayed_version<'a>(
+    target: &'a ReleaseTarget,
+    installed: Option<&'a str>,
+    releases: &'a [ReleaseChoice],
+) -> Option<&'a str> {
+    match target {
+        ReleaseTarget::Pinned(tag) => Some(tag.as_str()),
+        ReleaseTarget::Stable | ReleaseTarget::Preview => {
+            if let Some(latest) = releases.iter().find(|r| target.accepts(&r.tag, r.prerelease)) {
+                if installed.is_none_or(|cur| latest.supersedes(cur, cur.contains('-'))) {
+                    return Some(latest.tag.as_str());
+                }
+            }
+            installed
+        }
+    }
+}
+
+fn catalog_list(catalog: &Option<Result<Vec<ReleaseChoice>, String>>) -> &[ReleaseChoice] {
+    catalog
+        .as_ref()
+        .and_then(|r| r.as_ref().ok())
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
 impl VersionDialog {
     pub fn editable_name(&mut self) -> Option<&mut String> {
         if self.slot_id.is_none() && !self.warning {
@@ -54,12 +80,25 @@ impl Launcher {
             return;
         }
         self.redux.loading_catalog = true;
-        self.redux.catalog = None;
+        if matches!(self.redux.catalog, Some(Err(_))) {
+            self.redux.catalog = None;
+        }
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let result = redux_package::list_releases().map_err(|e| format!("{e:#}"));
             let _ = tx.send(Job::ReduxCatalog(result));
         });
+    }
+
+    pub(super) fn ensure_redux_catalog(&mut self) {
+        if self.account_io_enabled
+            && self.smoke_output.is_none()
+            && !self.offline_mode
+            && !self.redux.loading_catalog
+            && !matches!(self.redux.catalog, Some(Ok(_)))
+        {
+            self.redux_catalog();
+        }
     }
 
     pub(super) fn open_version_dialog(&mut self, existing: Option<&Slot>) {
@@ -87,10 +126,14 @@ impl Launcher {
 
     pub(super) fn redux_slot_picker(&mut self, ui: &mut egui::Ui) {
         let Some(slot) = &self.redux.slot else { return };
+        let releases = catalog_list(&self.redux.catalog);
         let selected = format!(
             "{}\n{}",
             slot.name,
-            target_name(&slot.target, self.redux.status.version.as_deref())
+            target_name(
+                &slot.target,
+                displayed_version(&slot.target, self.redux.status.version.as_deref(), releases),
+            )
         );
         let mut select = None;
         ui.add_enabled_ui(self.available() && !self.game_running, |ui| {
@@ -98,7 +141,11 @@ impl Launcher {
                 ui,
                 |ui| {
                     for choice in &self.redux.slots {
-                        let version = choice.version.as_deref();
+                        let version = displayed_version(
+                            &choice.target,
+                            choice.version.as_deref(),
+                            releases,
+                        );
                         let label =
                             format!("{}   {}", choice.name, target_name(&choice.target, version));
                         if ui.selectable_label(choice.id == slot.id, label).clicked()
@@ -146,10 +193,14 @@ impl Launcher {
             Some(LibraryAction::New) => self.open_version_dialog(None),
             Some(LibraryAction::Refresh) => {
                 self.refresh_redux();
+                if self.account_io_enabled && self.smoke_output.is_none() && !self.offline_mode {
+                    self.redux_catalog();
+                }
                 self.artwork_dirty = true;
             }
             None => {}
         }
+        let releases = catalog_list(&self.redux.catalog);
         let mut clicked = None;
         for slot in &self.redux.slots {
             let active = self.redux.slot.as_ref().is_some_and(|s| s.id == slot.id);
@@ -158,10 +209,14 @@ impl Launcher {
             } else {
                 slot.action
             };
+            let version = target_name(
+                &slot.target,
+                displayed_version(&slot.target, slot.version.as_deref(), releases),
+            );
             let card = InstallationCard {
                 kind: CardKind::Redux,
                 name: &slot.name,
-                version: &target_name(&slot.target, slot.version.as_deref()),
+                version: &version,
                 icon: &slot.icon,
                 last_played: Some(slot.last_played.as_deref().unwrap_or("never")),
                 selected: active,
@@ -477,5 +532,47 @@ mod tests {
         for channel in [ReleaseTarget::Stable, ReleaseTarget::Preview] {
             assert_eq!(candidate(&channel, &promoted), Some("v2.0.0"));
         }
+    }
+
+    #[test]
+    fn moving_channels_display_newer_catalog_release_before_install() {
+        let releases = vec![
+            ReleaseChoice {
+                tag: "v0.2.0".into(),
+                prerelease: true,
+            },
+            ReleaseChoice {
+                tag: "v0.1.0".into(),
+                prerelease: true,
+            },
+        ];
+        assert_eq!(
+            target_name(
+                &ReleaseTarget::Preview,
+                displayed_version(&ReleaseTarget::Preview, Some("v0.1.0"), &releases),
+            ),
+            "Latest Preview (v0.2.0)"
+        );
+        assert_eq!(
+            target_name(
+                &ReleaseTarget::Preview,
+                displayed_version(&ReleaseTarget::Preview, Some("v0.1.0"), &[]),
+            ),
+            "Latest Preview (v0.1.0)"
+        );
+        assert_eq!(
+            target_name(
+                &ReleaseTarget::Preview,
+                displayed_version(&ReleaseTarget::Preview, Some("v0.3.0"), &releases),
+            ),
+            "Latest Preview (v0.3.0)"
+        );
+        assert_eq!(
+            target_name(
+                &ReleaseTarget::Pinned("v0.1.0".into()),
+                displayed_version(&ReleaseTarget::Pinned("v0.1.0".into()), Some("v0.1.0"), &releases),
+            ),
+            "v0.1.0"
+        );
     }
 }
