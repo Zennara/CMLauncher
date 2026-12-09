@@ -28,7 +28,8 @@ enum Key {
 impl Key {
     fn width(self) -> f32 {
         match self {
-            Self::Caps | Self::Shift | Self::Backspace | Self::Enter => 1.5,
+            Self::Caps | Self::Backspace => 1.8,
+            Self::Shift | Self::Enter => 1.5,
             Self::Symbols => 1.75,
             Self::Space => 7.,
             Self::Left | Self::Right => 1.375,
@@ -40,14 +41,14 @@ impl Key {
         match self {
             Self::Character(c, _) => return c.to_string(),
             Self::Caps => "Caps Lock",
-            Self::Shift => "⇧",
+            Self::Shift => "Shift",
             Self::Symbols if symbols => "ABC",
             Self::Symbols => "?123",
-            Self::Backspace => "⌫",
+            Self::Backspace => "Backspace",
             Self::Enter => "Enter",
             Self::Space => "Space",
-            Self::Left => "←",
-            Self::Right => "→",
+            Self::Left => "<",
+            Self::Right => ">",
         }
         .into()
     }
@@ -298,6 +299,7 @@ impl Keyboard {
             for (row, keys) in rows.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.;
+                    ui.spacing_mut().button_padding.x = 4.;
                     let weight: f32 = keys.iter().map(|key| key.width()).sum();
                     let columns = (width - 4. * (keys.len() - 1) as f32).max(1.) / weight;
                     for (column, &key) in keys.iter().enumerate() {
@@ -307,6 +309,7 @@ impl Keyboard {
                             || matches!(key, Key::Shift) && self.shift;
                         let mut button =
                             egui::Button::new(RichText::new(key.label(self.symbols)).size(13.))
+                                .truncate()
                                 .selected(selected || toggled);
                         if matches!(key, Key::Enter) {
                             button = button.fill(Color32::from_rgb(183, 28, 28));
