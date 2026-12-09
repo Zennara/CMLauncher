@@ -8,6 +8,7 @@ $nativeRoot = Split-Path $PSScriptRoot -Parent
 $repoRoot = Split-Path $nativeRoot -Parent
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw 'OutputDirectory must be new. Existing packages are never overwritten.' }
+if ($UpdateArchiveDirectory) { $env:CMLAUNCHER_RELEASE_BUILD = '1' }
 if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $ArtifactsDirectory 'rust' }
 & cargo build --locked --release --manifest-path (Join-Path $nativeRoot 'Cargo.toml') -p cmlauncher
 if ($LASTEXITCODE -ne 0) { throw 'Rust build failed.' }

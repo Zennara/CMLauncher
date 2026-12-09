@@ -12,6 +12,9 @@ if [[ -e "$output" ]]; then
     echo 'Output directory must be new. Existing packages are never overwritten.' >&2
     exit 2
 fi
+if [[ $# == 3 ]]; then
+    export CMLAUNCHER_RELEASE_BUILD=1
+fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$artifacts/rust}"
 cargo build --locked --release --manifest-path "$native_root/Cargo.toml" -p cmlauncher
 mkdir -p -- "$output"

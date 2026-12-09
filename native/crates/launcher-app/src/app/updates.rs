@@ -212,7 +212,7 @@ impl Launcher {
 
     pub(super) fn launcher_update_check_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(format!("CMLauncher {}", self_update::current_version()));
+            ui.label(concat!("CMLauncher ", env!("CMLAUNCHER_DISPLAY_VERSION")));
             if ui
                 .add_enabled(
                     !self.updates.installing()
@@ -243,9 +243,9 @@ impl Launcher {
         egui::Modal::new(egui::Id::new("cmlauncher-update")).show(ctx, |ui| {
             ui.set_width(440.0_f32.min(ctx.content_rect().width() - 48.0));
             ui.heading(format!("CMLauncher {} is available", update.version));
-            ui.label(format!(
-                "Installed version: {}",
-                self_update::current_version()
+            ui.label(concat!(
+                "Installed version: ",
+                env!("CMLAUNCHER_DISPLAY_VERSION")
             ));
             ui.hyperlink_to("View release on GitHub", &update.url);
             ui.separator();

@@ -104,7 +104,7 @@ impl Launcher {
                         ui.horizontal(|ui| {
                             ui.add_space(15.);
                             ui.label(
-                                RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                                RichText::new(env!("CMLAUNCHER_DISPLAY_VERSION"))
                                     .size(11.)
                                     .color(Color32::from_gray(119)),
                             );

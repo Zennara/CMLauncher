@@ -22,10 +22,9 @@ const API: &str = "https://api.github.com/repos/Zennara/CMLauncher/releases";
 const STATE_DIR: &str = ".cmlauncher-updates";
 const MAX_PACKAGE: u64 = 512 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 2 * 1024 * 1024 * 1024;
-const VERSION: &str = include_str!("../../../VERSION");
-
+/// Release version from `native/VERSION`, without dev build metadata, used for update ordering.
 pub(crate) fn current_version() -> &'static str {
-    VERSION.trim()
+    env!("CMLAUNCHER_BASE_VERSION")
 }
 
 #[derive(Clone, Debug)]

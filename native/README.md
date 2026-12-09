@@ -205,9 +205,15 @@ then explicitly proceeding offline. This mode never accesses the credential vaul
 launches a game automatically. It is render validation, not end-to-end download
 or game compatibility proof.
 
+`native/VERSION` is the single version source, for example `0.1.0-alpha`: no
+leading `v`, no `+` build metadata. Local builds embed `<version>+<7-char commit>`
+and show it as `v<version>+<commit>` in the sidebar and Settings. Setting
+`CMLAUNCHER_RELEASE_BUILD=1` drops the commit suffix; the build scripts set it
+when an update archive directory is passed. Release tags are `v<version>`.
+
 For a native update release, set `native/VERSION` to the intended release version
 before building. Pass `-UpdateArchiveDirectory <release-dir>` to the Windows build
 or pass `<release-dir>` as the Linux build's third argument. Attach the generated
 `cmlauncher-native-windows-x64.tar.gz` and `cmlauncher-native-linux-x64.tar.gz` to
 the corresponding CMLauncher GitHub release and put the user-facing changelog in
-the release body. The existing .NET alpha package does not trigger this updater.
+the release body.

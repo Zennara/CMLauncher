@@ -182,3 +182,29 @@ fn active_release_ignores_same_version_asset_replacements_and_stale_offers() {
     assert!(active.satisfies(root.path(), "v1.2.0.3"));
     assert!(!active.satisfies(root.path(), "v1.2.0.5"));
 }
+
+#[test]
+fn embedded_version_comes_from_version_file() {
+    let base = env!("CMLAUNCHER_BASE_VERSION");
+    let full = env!("CMLAUNCHER_VERSION");
+    assert_eq!(base, include_str!("../../../../VERSION").trim());
+    assert_eq!(current_version(), base);
+    assert!(
+        parse_version(base).is_some(),
+        "VERSION must parse as a release tag"
+    );
+    assert_eq!(env!("CMLAUNCHER_DISPLAY_VERSION"), format!("v{full}"));
+    assert!(
+        full == base
+            || full
+                .strip_prefix(&format!("{base}+"))
+                .is_some_and(|s| !s.is_empty())
+    );
+}
+
+#[test]
+fn prerelease_orders_below_its_release() {
+    assert!(parse_version("0.1.0-alpha") < parse_version("0.1.0"));
+    assert!(parse_version("0.1.0-alpha") < parse_version("0.1.0-beta"));
+    assert!(parse_version("0.1.0") < parse_version("0.1.1-alpha"));
+}
