@@ -619,9 +619,9 @@ mod tests {
         fs::create_dir_all(&runtime).unwrap();
         fs::create_dir_all(&assets).unwrap();
         let executable = runtime.join(if cfg!(windows) {
-            "CMZ-Online.exe"
+            "CMZ-Redux.exe"
         } else {
-            "CMZ-Online"
+            "CMZ-Redux"
         });
         fs::write(&executable, b"fixture-not-a-game").unwrap();
         let app = NativeApp {

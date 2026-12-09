@@ -90,9 +90,17 @@ pub fn platform() -> Result<&'static str> {
         bail!("CMZ Redux packages support x86-64 Windows and Linux only")
     }
 }
-fn required(platform: &str) -> Result<Vec<&'static str>> {
-    match platform {
-        "windows-x86_64" => Ok(vec![
+fn required_for(platform: &str, legacy: bool) -> Result<Vec<&'static str>> {
+    match (platform, legacy) {
+        ("windows-x86_64", false) => Ok(vec![
+            "CMZ-Redux.exe",
+            "cmz_redux_prepare.dll",
+            "steam_api64.dll",
+            "dxcompiler.dll",
+            "DXC-LICENSE-LLVM.txt",
+            "DXC-LICENSE-MS.txt",
+        ]),
+        ("windows-x86_64", true) => Ok(vec![
             "CMZ-Online.exe",
             "cmz_online_prepare.dll",
             "steam_api64.dll",
@@ -100,7 +108,19 @@ fn required(platform: &str) -> Result<Vec<&'static str>> {
             "DXC-LICENSE-LLVM.txt",
             "DXC-LICENSE-MS.txt",
         ]),
-        "linux-x86_64" => Ok(vec![
+        ("linux-x86_64", false) => Ok(vec![
+            "CMZ-Redux",
+            "libcmz_redux_prepare.so",
+            "libsteam_api.so",
+            "libFAudio.so.0",
+            "FAudio-LICENSE.txt",
+            "libSDL2-2.0.so.0",
+            "SDL2-LICENSE.txt",
+            "ffmpeg",
+            "FFmpeg-LICENSE.txt",
+            "FFmpeg-NOTICE.txt",
+        ]),
+        ("linux-x86_64", true) => Ok(vec![
             "CMZ-Online",
             "libcmz_online_prepare.so",
             "libsteam_api.so",
@@ -114,6 +134,17 @@ fn required(platform: &str) -> Result<Vec<&'static str>> {
         ]),
         _ => bail!("Unsupported Redux package platform"),
     }
+}
+fn required(platform: &str) -> Result<Vec<&'static str>> {
+    required_for(platform, false)
+}
+fn required_matching(m: &ReleaseMetadata) -> Result<Vec<&'static str>> {
+    let legacy = match m.platform.as_str() {
+        "windows-x86_64" => m.files.iter().any(|f| f.path == "CMZ-Online.exe"),
+        "linux-x86_64" => m.files.iter().any(|f| f.path == "CMZ-Online"),
+        _ => false,
+    };
+    required_for(&m.platform, legacy)
 }
 fn simple_name(s: &str) -> bool {
     !s.is_empty()
@@ -139,7 +170,7 @@ fn validate(m: &ReleaseMetadata) -> Result<()> {
         "Steam manifest ID must use canonical decimal digits"
     );
     ensure!(simple_name(&m.release_tag), "Invalid release tag");
-    let mut names = required(&m.platform)?;
+    let mut names = required_matching(m)?;
     let includes = |group: &[&str]| m.files.iter().any(|file| group.contains(&file.path.as_str()));
     if m.platform == "windows-x86_64" {
         let rr = includes(DLSS_RR_RUNTIME);
@@ -177,7 +208,7 @@ fn package(directory: PathBuf, metadata: ReleaseMetadata) -> Result<VerifiedPack
         metadata.platform == platform()?,
         "Redux package is for a different platform"
     );
-    let names = required(&metadata.platform)?;
+    let names = required_matching(&metadata)?;
     no_links(&directory)?;
     for f in &metadata.files {
         let p = directory.join(&f.path);
@@ -512,7 +543,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = fixture(dir.path());
         let mut m = p.metadata.clone();
-        m.files[0].path = "../CMZ-Online.exe".into();
+        m.files[0].path = "../CMZ-Redux.exe".into();
         assert!(validate(&m).is_err());
         let mut m = p.metadata.clone();
         m.files[1] = m.files[0].clone();
@@ -641,5 +672,93 @@ pub(crate) mod tests {
         fs::rename(&file, &other).unwrap();
         std::os::unix::fs::symlink(&other, &file).unwrap();
         assert!(verify(&p).is_err());
+    }
+
+    #[test]
+    fn accepts_both_redux_and_legacy_online_layouts_but_rejects_mixed() {
+        for plat in ["windows-x86_64", "linux-x86_64"] {
+            for legacy in [false, true] {
+                let files = required_for(plat, legacy)
+                    .unwrap()
+                    .into_iter()
+                    .map(|name| PackageFile {
+                        path: name.into(),
+                        asset_name: format!("{plat}-{name}"),
+                        size: 1,
+                        sha256: "0".repeat(64),
+                    })
+                    .collect();
+                let meta = ReleaseMetadata {
+                    schema: 1,
+                    release_tag: "v0.2.0".into(),
+                    platform: plat.into(),
+                    source_manifest_id: SOURCE_MANIFEST.into(),
+                    converter_abi: 1,
+                    asset_format: 1,
+                    files,
+                };
+                validate(&meta).unwrap();
+            }
+        }
+
+        let (exe_new, prep_old, exe_old, prep_new) = if platform().unwrap() == "windows-x86_64" {
+            ("CMZ-Redux.exe", "cmz_online_prepare.dll", "CMZ-Online.exe", "cmz_redux_prepare.dll")
+        } else {
+            ("CMZ-Redux", "libcmz_online_prepare.so", "CMZ-Online", "libcmz_redux_prepare.so")
+        };
+        let plat = platform().unwrap();
+        let make_mixed = |first: &str, second: &str| {
+            let mut names = required_for(plat, false).unwrap();
+            names[0] = first;
+            names[1] = second;
+            ReleaseMetadata {
+                schema: 1,
+                release_tag: "v0.2.0".into(),
+                platform: plat.into(),
+                source_manifest_id: SOURCE_MANIFEST.into(),
+                converter_abi: 1,
+                asset_format: 1,
+                files: names
+                    .into_iter()
+                    .map(|name| PackageFile {
+                        path: name.into(),
+                        asset_name: format!("{plat}-{name}"),
+                        size: 1,
+                        sha256: "0".repeat(64),
+                    })
+                    .collect(),
+            }
+        };
+        assert!(validate(&make_mixed(exe_new, prep_old)).is_err());
+        assert!(validate(&make_mixed(exe_old, prep_new)).is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_files: Vec<PackageFile> = required_for(plat, true)
+            .unwrap()
+            .into_iter()
+            .map(|name| {
+                let bytes = format!("legacy {name}").into_bytes();
+                fs::write(dir.path().join(name), &bytes).unwrap();
+                PackageFile {
+                    path: name.into(),
+                    asset_name: format!("{plat}-{name}"),
+                    size: bytes.len() as u64,
+                    sha256: format!("{:x}", Sha256::digest(&bytes)),
+                }
+            })
+            .collect();
+        let legacy_meta = ReleaseMetadata {
+            schema: 1,
+            release_tag: "v0.2.0".into(),
+            platform: plat.into(),
+            source_manifest_id: SOURCE_MANIFEST.into(),
+            converter_abi: 1,
+            asset_format: 1,
+            files: legacy_files,
+        };
+        let pkg = package(dir.path().into(), legacy_meta).unwrap();
+        assert_eq!(pkg.game_executable.file_name().unwrap().to_str().unwrap(), exe_old);
+        assert_eq!(pkg.converter_library.file_name().unwrap().to_str().unwrap(), prep_old);
+        verify(&pkg).unwrap();
     }
 }
