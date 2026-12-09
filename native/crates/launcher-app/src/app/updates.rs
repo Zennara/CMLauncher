@@ -116,8 +116,9 @@ impl Launcher {
         self.updates.checking = true;
         self.updates.status = "Checking GitHub for a new release...".into();
         let tx = self.tx.clone();
+        let previews = self_update::previews_enabled(self.settings.preview_launcher_updates);
         std::thread::spawn(move || {
-            let update = self_update::check().map_err(|e| format!("{e:#}"));
+            let update = self_update::check(previews).map_err(|e| format!("{e:#}"));
             let _ = tx.send(Job::LauncherUpdate(Event::Checked(update)));
         });
     }
@@ -127,6 +128,16 @@ impl Launcher {
             Event::Checked(result) => {
                 self.updates.checking = false;
                 match result {
+                    // A check started before previews were switched off can still return one.
+                    Ok(Some(update))
+                        if update.preview
+                            && !self_update::previews_enabled(
+                                self.settings.preview_launcher_updates,
+                            ) =>
+                    {
+                        self.updates.offer = None;
+                        self.updates.status = "No newer native release is available.".into();
+                    }
                     Ok(Some(update)) => {
                         self.updates.status = format!("{} is available.", update.version);
                         self.updates.offer = Some(update);
@@ -199,6 +210,33 @@ impl Launcher {
         {
             self.set_launcher_update_prompts(enabled);
         }
+        let mut previews = self_update::previews_enabled(self.settings.preview_launcher_updates);
+        if ui
+            .checkbox(&mut previews, "Receive preview launcher builds")
+            .on_hover_text("Alpha, beta and release candidate builds. They may be less stable.")
+            .changed()
+        {
+            self.set_launcher_previews(previews);
+        }
+        // The installed build is itself a preview: switching off never downgrades it.
+        if !previews && self_update::previews_enabled(None) {
+            ui.small(
+                "You'll move to the next stable release when it's newer than your current build.",
+            );
+        }
+    }
+
+    fn set_launcher_previews(&mut self, enabled: bool) {
+        let mut settings = self.settings.clone();
+        settings.preview_launcher_updates = Some(enabled);
+        match self.store.save_settings(&settings) {
+            Ok(()) => {
+                self.settings = settings;
+                self.updates.offer = None;
+                self.updates.status.clear();
+            }
+            Err(e) => self.error = Some(format!("Save preview update preference: {e:#}")),
+        }
     }
 
     fn set_launcher_update_prompts(&mut self, enabled: bool) {
@@ -242,7 +280,11 @@ impl Launcher {
         let ready = self.available() && !self.game_running && self.vault_pending == 0;
         egui::Modal::new(egui::Id::new("cmlauncher-update")).show(ctx, |ui| {
             ui.set_width(440.0_f32.min(ctx.content_rect().width() - 48.0));
-            ui.heading(format!("CMLauncher {} is available", update.version));
+            ui.heading(if update.preview {
+                format!("CMLauncher {} (Preview) is available", update.version)
+            } else {
+                format!("CMLauncher {} is available", update.version)
+            });
             ui.label(concat!(
                 "Installed version: ",
                 env!("CMLAUNCHER_DISPLAY_VERSION")

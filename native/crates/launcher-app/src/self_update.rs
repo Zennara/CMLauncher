@@ -27,11 +27,17 @@ pub(crate) fn current_version() -> &'static str {
     env!("CMLAUNCHER_BASE_VERSION")
 }
 
+/// Previews are on by default only when the installed build is itself a pre-release.
+pub(crate) fn previews_enabled(saved: Option<bool>) -> bool {
+    saved.unwrap_or_else(|| parse_version(current_version()).is_some_and(|v| v.is_prerelease()))
+}
+
 #[derive(Clone, Debug)]
 pub struct Update {
     pub version: String,
     pub changelog: String,
     pub url: String,
+    pub preview: bool,
     asset: Asset,
 }
 
@@ -47,6 +53,8 @@ struct Release {
     tag_name: String,
     body: Option<String>,
     draft: bool,
+    #[serde(default)]
+    prerelease: bool,
     assets: Vec<Asset>,
 }
 
@@ -70,12 +78,21 @@ fn digest(asset: &Asset) -> Option<&str> {
         })
 }
 
-fn candidate(release: Release, current: &Version, name: &str) -> Option<(Version, Update)> {
+/// Stable skips a release when GitHub marks it pre-release or its tag carries a
+/// pre-release suffix, so a missed checkbox cannot push a test build to stable users.
+/// Never offers a version at or below the installed one, so switching channels never downgrades.
+fn candidate(
+    release: Release,
+    current: &Version,
+    name: &str,
+    previews: bool,
+) -> Option<(Version, Update)> {
     if release.draft {
         return None;
     }
     let version = parse_version(&release.tag_name)?;
-    if &version <= current {
+    let preview = release.prerelease || version.is_prerelease();
+    if &version <= current || (preview && !previews) {
         return None;
     }
     let asset = release
@@ -89,6 +106,7 @@ fn candidate(release: Release, current: &Version, name: &str) -> Option<(Version
             url: format!("{REPO}/releases/tag/{tag}"),
             version: tag,
             changelog: release.body.unwrap_or_default(),
+            preview,
             asset,
         },
     ))
@@ -103,7 +121,7 @@ fn client(timeout: Duration) -> Result<Client> {
         .build()?)
 }
 
-pub fn check() -> Result<Option<Update>> {
+pub fn check(previews: bool) -> Result<Option<Update>> {
     let name = archive_name()?;
     let current = parse_version(current_version()).context("Invalid installed CMLauncher version")?;
     let client = client(Duration::from_secs(20))?;
@@ -125,7 +143,7 @@ pub fn check() -> Result<Option<Update>> {
         let last = releases.len() < 100;
         for (version, update) in releases
             .into_iter()
-            .filter_map(|r| candidate(r, &current, name))
+            .filter_map(|r| candidate(r, &current, name, previews))
         {
             if newest.as_ref().is_none_or(|(v, _)| &version > v) {
                 newest = Some((version, update));

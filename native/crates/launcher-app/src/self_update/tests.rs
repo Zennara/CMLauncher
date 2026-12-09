@@ -13,6 +13,7 @@ impl Update {
             version: "v1.0.1".into(),
             changelog: "Added Linux support.".into(),
             url: format!("{REPO}/releases/tag/v1.0.1"),
+            preview: false,
             asset: fixture_asset(b"popup fixture"),
         }
     }
@@ -24,6 +25,7 @@ fn only_newer_native_release_assets_trigger_an_update() {
     let make = |tag: &str, name: &str| Release {
         tag_name: tag.into(),
         draft: false,
+        prerelease: false,
         body: Some("Changed the installation picker.".into()),
         assets: vec![Asset {
             name: name.into(),
@@ -31,10 +33,16 @@ fn only_newer_native_release_assets_trigger_an_update() {
         }],
     };
     let name = archive_name().unwrap();
-    assert!(candidate(make("v2.3.0", "CMLauncher_2.3.0.zip"), &current, name).is_none());
-    assert!(candidate(make("v1.0.1.16", name), &current, name).is_none());
-    assert!(candidate(make("../3.0.0", name), &current, name).is_none());
-    let (_, release) = candidate(make("v1.0.1.18", name), &current, name).unwrap();
+    assert!(candidate(
+        make("v2.3.0", "CMLauncher_2.3.0.zip"),
+        &current,
+        name,
+        false
+    )
+    .is_none());
+    assert!(candidate(make("v1.0.1.16", name), &current, name, false).is_none());
+    assert!(candidate(make("../3.0.0", name), &current, name, false).is_none());
+    let (_, release) = candidate(make("v1.0.1.18", name), &current, name, false).unwrap();
     assert_eq!(release.url, format!("{REPO}/releases/tag/v1.0.1.18"));
     assert_eq!(release.changelog, "Changed the installation picker.");
     assert!(parse_version("v2.0.0-preview.10") > parse_version("v2.0.0-preview.9"));
@@ -48,6 +56,7 @@ fn digest_and_size_must_match_before_unpacking() {
         changelog: String::new(),
         version: "v1.0.1".into(),
         url: String::new(),
+        preview: false,
     };
     for bytes in [&b"short"[..], b"too long!", b"corrupt"] {
         assert!(receive(
@@ -207,4 +216,51 @@ fn prerelease_orders_below_its_release() {
     assert!(parse_version("0.1.0-alpha") < parse_version("0.1.0"));
     assert!(parse_version("0.1.0-alpha") < parse_version("0.1.0-beta"));
     assert!(parse_version("0.1.0") < parse_version("0.1.1-alpha"));
+}
+
+fn channel_release(tag: &str, prerelease: bool) -> Release {
+    Release {
+        tag_name: tag.into(),
+        body: None,
+        draft: false,
+        prerelease,
+        assets: vec![fixture_asset(b"archive")],
+    }
+}
+
+#[test]
+fn stable_channel_skips_flagged_and_suffixed_prereleases() {
+    let current = parse_version("0.1.0").unwrap();
+    let name = archive_name().unwrap();
+    for (tag, flagged) in [
+        ("v0.2.0-rc.1", true),
+        ("v0.2.0-alpha", false),
+        ("v0.2.0", true),
+    ] {
+        assert!(
+            candidate(channel_release(tag, flagged), &current, name, false).is_none(),
+            "{tag}"
+        );
+        let (_, update) = candidate(channel_release(tag, flagged), &current, name, true).unwrap();
+        assert!(update.preview, "{tag}");
+    }
+    let (_, update) = candidate(channel_release("v0.2.0", false), &current, name, false).unwrap();
+    assert!(!update.preview);
+}
+
+#[test]
+fn turning_previews_off_never_downgrades() {
+    let current = parse_version("0.4.0-rc.2").unwrap();
+    let name = archive_name().unwrap();
+    assert!(candidate(channel_release("v0.3.9", false), &current, name, false).is_none());
+    assert!(candidate(channel_release("v0.4.0-rc.1", true), &current, name, true).is_none());
+    assert!(candidate(channel_release("v0.4.0", false), &current, name, false).is_some());
+}
+
+#[test]
+fn preview_default_follows_the_installed_build() {
+    let installed_preview = parse_version(current_version()).unwrap().is_prerelease();
+    assert_eq!(previews_enabled(None), installed_preview);
+    assert!(previews_enabled(Some(true)));
+    assert!(!previews_enabled(Some(false)));
 }

@@ -211,6 +211,14 @@ and show it as `v<version>+<commit>` in the sidebar and Settings. Setting
 `CMLAUNCHER_RELEASE_BUILD=1` drops the commit suffix; the build scripts set it
 when an update archive directory is passed. Release tags are `v<version>`.
 
+The in-app updater has a stable and a preview channel ("Receive preview launcher
+builds" in Settings). Stable skips releases that GitHub marks as pre-release or whose
+tag has a suffix such as `-alpha` or `-rc.1`. Until the user picks a channel, it
+follows the installed build: pre-release installs get previews, stable installs do
+not. Turning previews off never downgrades; the user waits for the next newer stable.
+Still tick "Set as a pre-release" for preview tags so GitHub's "Latest" badge
+stays on the newest stable release.
+
 For a native update release, set `native/VERSION` to the intended release version
 before building. Pass `-UpdateArchiveDirectory <release-dir>` to the Windows build
 or pass `<release-dir>` as the Linux build's third argument. Attach the generated

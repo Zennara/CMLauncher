@@ -27,6 +27,9 @@ pub struct LaunchSettings {
     pub helper_path: Option<PathBuf>,
     pub close_on_launch: bool,
     pub show_launcher_update_prompts: bool,
+    /// Opt in to pre-release launcher builds. `None` follows the installed build:
+    /// pre-release installs default to previews, stable installs to stable.
+    pub preview_launcher_updates: Option<bool>,
     pub fullscreen: bool,
     pub ui_scale: f32,
 }
@@ -40,6 +43,7 @@ impl Default for LaunchSettings {
             helper_path: None,
             close_on_launch: false,
             show_launcher_update_prompts: true,
+            preview_launcher_updates: None,
             fullscreen: false,
             ui_scale: 1.0,
         }

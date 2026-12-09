@@ -4,6 +4,12 @@ use semver::Prerelease;
 #[derive(Ord, PartialOrd, Eq, PartialEq, Debug)]
 pub(crate) struct Version([u64; 4], Prerelease);
 
+impl Version {
+    pub(crate) fn is_prerelease(&self) -> bool {
+        !self.1.is_empty()
+    }
+}
+
 pub(crate) fn parse(tag: &str) -> Option<Version> {
     if tag.len() > 96 {
         return None;
