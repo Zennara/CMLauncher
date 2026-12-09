@@ -350,7 +350,9 @@ pub(super) fn password_edit(
 ) -> (egui::text_edit::TextEditOutput, egui::Response) {
     let eye_width = 34.;
     let width = (ui.available_width() - eye_width).max(1.);
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    let row_size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    ui.allocate_ui_with_layout(row_size, layout, |ui| {
         ui.spacing_mut().item_spacing.x = 0.;
         let eye = ui
             .add_sized(
