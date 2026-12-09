@@ -656,6 +656,7 @@ dependencies = [
  "libloading",
  "lzxd",
  "open",
+ "raw-window-handle",
  "reqwest",
  "semver",
  "serde",
@@ -664,6 +665,7 @@ dependencies = [
  "tar",
  "tempfile",
  "wgpu",
+ "windows 0.62.2",
 ]
 
 [[package]]

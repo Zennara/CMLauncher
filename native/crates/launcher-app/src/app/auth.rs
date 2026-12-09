@@ -300,6 +300,11 @@ impl Launcher {
                     }
                 }
             }
+            if self.settings.on_screen_keyboard != OnScreenKeyboard::None
+                && ui.small_button("On-screen keyboard").clicked()
+            {
+                self.request_keyboard(false);
+            }
             ui.add_space(8.);
             if ui.button("Proceed offline").clicked() {
                 self.proceed_offline();
@@ -341,9 +346,6 @@ impl Launcher {
                                 ui.vertical(|ui| {
                                     ui.set_width(380.);
                                     self.account_form(ui);
-                                    if ui.small_button("On-screen keyboard [X]").clicked() {
-                                        self.keyboard.open = !self.keyboard.open;
-                                    }
                                 });
                             });
                     });

@@ -6,6 +6,7 @@ mod controller;
 mod helper;
 mod keyboard;
 mod local_art;
+mod platform_keyboard;
 mod redux_app;
 mod redux_install;
 mod redux_package;

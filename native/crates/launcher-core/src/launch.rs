@@ -17,6 +17,26 @@ pub enum Runner {
     Wine,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OnScreenKeyboard {
+    #[default]
+    System,
+    BuiltIn,
+    None,
+}
+
+impl OnScreenKeyboard {
+    pub const ALL: [Self; 3] = [Self::System, Self::BuiltIn, Self::None];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::BuiltIn => "Built-In",
+            Self::None => "None",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LaunchSettings {
@@ -32,6 +52,7 @@ pub struct LaunchSettings {
     pub preview_launcher_updates: Option<bool>,
     pub fullscreen: bool,
     pub ui_scale: f32,
+    pub on_screen_keyboard: OnScreenKeyboard,
 }
 impl Default for LaunchSettings {
     fn default() -> Self {
@@ -46,7 +67,21 @@ impl Default for LaunchSettings {
             preview_launcher_updates: None,
             fullscreen: false,
             ui_scale: 1.0,
+            on_screen_keyboard: OnScreenKeyboard::System,
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn keyboard_preference_defaults_and_round_trips() {
+    let mut settings: LaunchSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(settings.on_screen_keyboard, OnScreenKeyboard::System);
+    for mode in OnScreenKeyboard::ALL {
+        settings.on_screen_keyboard = mode;
+        let bytes = serde_json::to_vec(&settings).unwrap();
+        let decoded: LaunchSettings = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(decoded.on_screen_keyboard, mode);
     }
 }
 

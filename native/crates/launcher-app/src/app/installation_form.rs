@@ -38,14 +38,14 @@ pub(super) fn new_fields(
     name: &mut String,
     version: &str,
     versions: impl FnOnce(&mut egui::Ui),
-) -> bool {
+) -> egui::Response {
     ui.set_width(360.);
     icon_picker(ui, blocks, icon);
     ui.add_space(8.);
     ui.label(Field::Name.label());
     let response = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
     version_picker(ui, version, versions);
-    response.has_focus() || response.clicked()
+    response
 }
 
 pub(super) fn version_picker(

@@ -9,6 +9,7 @@ pub enum Action {
     Left,
     Right,
     Accept,
+    AcceptReleased,
     Back,
     Keyboard,
     Backspace,
@@ -42,9 +43,20 @@ impl Controller {
         if let Some(gilrs) = &mut self.gilrs {
             while let Some(event) = gilrs.next_event() {
                 match event.event {
-                    EventType::ButtonPressed(button, _) | EventType::ButtonRepeated(button, _) => {
+                    EventType::ButtonPressed(button, _) => {
                         if let Some(action) = button_action(button) {
                             actions.push(action);
+                        }
+                    }
+                    EventType::ButtonRepeated(button, _) => {
+                        if let Some(action @ (Action::Up | Action::Down | Action::Left | Action::Right | Action::Backspace)) = button_action(button) {
+                            actions.push(action);
+                        }
+                    }
+                    EventType::ButtonReleased(Button::South, _) | EventType::Disconnected => {
+                        actions.push(Action::AcceptReleased);
+                        if matches!(event.event, EventType::Disconnected) {
+                            self.axis = [0; 2];
                         }
                     }
                     EventType::AxisChanged(axis, value, _) => {
@@ -65,7 +77,6 @@ impl Controller {
                             self.repeat = Instant::now() - Duration::from_millis(200);
                         }
                     }
-                    EventType::Disconnected => self.axis = [0; 2],
                     _ => {}
                 }
             }

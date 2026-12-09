@@ -2,6 +2,7 @@ mod assets;
 mod auth;
 mod installation_cards;
 mod installation_form;
+mod keyboard_input;
 mod patch_notes;
 mod progress;
 mod redux;
@@ -11,7 +12,7 @@ mod updates;
 use crate::{
     controller::{navigation_event, Action, Controller},
     helper::{self, Helper},
-    keyboard::{Edit, Keyboard},
+    keyboard,
 };
 use anyhow::{Context, Result};
 use eframe::egui::{self, Color32, RichText};
@@ -90,6 +91,7 @@ enum Page {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Field {
     Name,
+    ReduxName,
     Source,
     Username,
     Password,
@@ -102,7 +104,7 @@ enum Field {
 impl Field {
     fn label(self) -> &'static str {
         match self {
-            Self::Name => "Installation name",
+            Self::Name | Self::ReduxName => "Installation name",
             Self::Source => "Game folder",
             Self::Username => "Steam account",
             Self::Password => "Password",
@@ -175,7 +177,7 @@ pub struct Launcher {
     steam_root: String,
     settings: LaunchSettings,
     field: Field,
-    keyboard: Keyboard,
+    keyboard: keyboard_input::KeyboardInput,
     controller: Controller,
     helper: Option<Helper>,
     helper_ready: bool,
@@ -301,7 +303,7 @@ impl Launcher {
             steam_root: String::new(),
             settings,
             field: Field::Name,
-            keyboard: Keyboard::default(),
+            keyboard: Default::default(),
             controller: Controller::new(),
             helper: None,
             helper_ready: false,
@@ -761,18 +763,21 @@ impl Launcher {
     }
     fn text_field(&mut self, ui: &mut egui::Ui, field: Field, secret: bool) {
         ui.label(field.label());
-        let response = ui.add(
-            egui::TextEdit::singleline(self.field_value(field))
-                .password(secret)
-                .desired_width(f32::INFINITY),
-        );
-        if response.has_focus() || response.clicked() {
-            self.field = field;
-        }
+        let response = if secret {
+            let accept_held = self.keyboard.accept_held;
+            let id = ui.id().with("password-field");
+            let (editor, eye) = keyboard::password_edit(ui, self.field_value(field), id, false, accept_held);
+            self.keyboard.reveal_focused = eye.enabled() && eye.has_focus();
+            editor.response
+        } else {
+            ui.add(egui::TextEdit::singleline(self.field_value(field)).desired_width(f32::INFINITY))
+        };
+        self.remember_keyboard_editor(field, &response, ui.is_rect_visible(response.rect));
     }
     fn field_value(&mut self, field: Field) -> &mut String {
         match field {
             Field::Name => &mut self.name,
+            Field::ReduxName => unreachable!("Redux installation names belong to the version dialog"),
             Field::Source => &mut self.source,
             Field::Username => &mut self.username,
             Field::Password => &mut self.password,
@@ -781,20 +786,6 @@ impl Launcher {
             Field::Proton => &mut self.proton_path,
             Field::Wine => &mut self.wine_path,
             Field::SteamRoot => &mut self.steam_root,
-        }
-    }
-    fn edit(&mut self, edit: Edit) {
-        let field = self.field;
-        let value = if let Some(name) = self.redux.dialog.as_mut().and_then(|d| d.editable_name()) {
-            name
-        } else {
-            self.field_value(field)
-        };
-        match edit {
-            Edit::Text(text) => value.push_str(&text),
-            Edit::Backspace => {
-                value.pop();
-            }
         }
     }
     fn load_setting_fields(&mut self) {
@@ -988,7 +979,7 @@ impl Launcher {
                 .get(self.selected_version)
                 .map(|v| v.version.as_str())
                 .unwrap_or("No versions");
-            let focus_name = installation_form::new_fields(
+            let editor = installation_form::new_fields(
                 ui,
                 &self.artwork.blocks,
                 &mut self.selected_icon,
@@ -1000,9 +991,7 @@ impl Launcher {
                     }
                 },
             );
-            if focus_name {
-                self.field = Field::Name;
-            }
+            self.remember_keyboard_editor(Field::Name, &editor, ui.is_rect_visible(editor.rect));
             ui.collapsing("Copy an existing game folder", |ui| {
                 self.text_field(ui, Field::Source, false);
                 if ui.button("Create from folder").clicked() {
@@ -1076,6 +1065,18 @@ impl Launcher {
         {
             self.save_settings();
         }
+        let previous = self.settings.on_screen_keyboard;
+        ui.horizontal(|ui| {
+            ui.label("On-Screen Keyboard");
+            egui::ComboBox::from_id_salt("on-screen-keyboard-setting")
+                .selected_text(self.settings.on_screen_keyboard.label())
+                .show_ui(ui, |ui| {
+                    for value in OnScreenKeyboard::ALL {
+                        ui.selectable_value(&mut self.settings.on_screen_keyboard, value, value.label());
+                    }
+                });
+        });
+        if previous != self.settings.on_screen_keyboard { self.save_settings(); }
         ui.add_space(8.);
         ui.label("Library location");
         ui.monospace(self.store.root().display().to_string());
@@ -1202,10 +1203,13 @@ impl Launcher {
                 _ => Page::Settings,
             };
             if self.smoke_index == 9 {
-                self.keyboard.open = true;
+                self.offline_mode = false;
+                self.password = "sample".into();
             }
             if self.smoke_index == 10 {
-                self.keyboard.open = false;
+                self.finish_keyboard(ctx, keyboard::Outcome::Cancel);
+                self.password.clear();
+                self.offline_mode = true;
                 self.busy = true;
                 self.message = "Copying installation (render preview)".into();
                 self.file_progress = Some(StoreProgress {
@@ -1284,27 +1288,35 @@ impl Launcher {
             self.editing = None;
         }
     }
-    fn controller_input(&mut self, input: &mut egui::RawInput, actions: Vec<Action>) {
+    fn controller_input(&mut self, ctx: &egui::Context, input: &mut egui::RawInput, actions: Vec<Action>) {
         if !input.focused {
             self.controller.reset();
+            self.keyboard.accept_held = false;
+            if let Some((_, keyboard)) = &mut self.keyboard.builtin { keyboard.clear_reveal(); }
             return;
         }
         for action in actions {
-            if self.keyboard.open {
-                if let Some(edit) = self.keyboard.action(action) {
-                    self.edit(edit);
+            match action {
+                Action::Accept => self.keyboard.accept_held = true,
+                Action::AcceptReleased => self.keyboard.accept_held = false,
+                _ => {}
+            }
+            if let Some((_, keyboard)) = &mut self.keyboard.builtin {
+                if let Some(outcome) = keyboard.action(action) {
+                    self.finish_keyboard(ctx, outcome);
+                    break;
                 }
+            } else if action == Action::Accept && self.keyboard.reveal_focused {
+                continue;
+            } else if matches!(action, Action::Back | Action::Keyboard) && self.cancel_keyboard_request() {
+                continue;
+            } else if matches!(action, Action::Keyboard | Action::Accept)
+                && self.request_keyboard(action == Action::Accept)
+            {
+                continue;
             } else if self.updates.show_offer || self.installation_dialog_open() {
                 match action {
                     Action::Back => self.dismiss_dialog(),
-                    Action::Keyboard
-                        if !self.updates.show_offer && self.delete_confirmation.is_none() =>
-                    {
-                        self.keyboard.open = match self.redux.dialog.as_mut() {
-                            Some(dialog) => dialog.editable_name().is_some(),
-                            None => true,
-                        };
-                    }
                     Action::Previous | Action::Next | Action::Keyboard => {}
                     _ => {
                         if let Some(event) = navigation_event(action) {
@@ -1314,7 +1326,7 @@ impl Launcher {
                 }
             } else {
                 match action {
-                    Action::Keyboard => self.keyboard.open = true,
+                    Action::Keyboard => {}
                     Action::Previous | Action::Next => {
                         if !self.signed_in && !self.offline_mode {
                             continue;
@@ -1374,6 +1386,7 @@ mod tests {
     #[test]
     fn controller_keeps_the_current_game_and_returns_to_its_library_from_creation() {
         let mut app = app();
+        let ctx = egui::Context::default();
         app.proceed_offline();
         let mut input = egui::RawInput {
             focused: true,
@@ -1381,19 +1394,21 @@ mod tests {
         };
         app.select_game(Game::Cmw);
         app.page = Page::Install;
+        app.fake_keyboard_editor(Field::Name);
         app.controller_input(
+            &ctx,
             &mut input,
             vec![Action::Next, Action::Keyboard, Action::Back],
         );
         assert!(app.page == Page::Install);
         assert_eq!(app.game, Game::Cmw);
-        app.controller_input(&mut input, vec![Action::Back]);
+        app.controller_input(&ctx, &mut input, vec![Action::Back]);
         assert!(app.page == Page::Library);
         app.open_entry(Entry::Port(Port::CmzRedux));
         app.page = Page::ReduxLibrary;
         app.smoke_output = Some(app.store.root().to_path_buf());
         app.open_version_dialog(None);
-        app.controller_input(&mut input, vec![Action::Previous, Action::Back]);
+        app.controller_input(&ctx, &mut input, vec![Action::Previous, Action::Back]);
         assert!(app.page == Page::ReduxLibrary);
         assert!(!app.installation_dialog_open());
     }
@@ -1619,24 +1634,27 @@ mod tests {
     #[test]
     fn background_controller_cannot_navigate_activate_or_type() {
         let mut app = app();
+        let ctx = egui::Context::default();
         let mut input = egui::RawInput {
             focused: false,
             ..Default::default()
         };
         app.controller_input(
+            &ctx,
             &mut input,
             vec![Action::Next, Action::Keyboard, Action::Accept],
         );
         assert_eq!(app.game, Game::Cmz);
-        assert!(!app.keyboard.open);
+        assert!(app.keyboard.builtin.is_none());
         assert!(input.events.is_empty());
-        app.keyboard.open = true;
-        app.field = Field::Name;
-        app.controller_input(&mut input, vec![Action::Accept]);
-        assert!(app.name.is_empty());
+        let editor = app.fake_keyboard_editor(Field::Username);
+        app.keyboard.builtin = Some((editor, keyboard::Keyboard::new(String::new(), false)));
+        app.controller_input(&ctx, &mut input, vec![Action::Accept]);
+        assert!(app.username.is_empty());
         input.focused = true;
-        app.controller_input(&mut input, vec![Action::Accept]);
-        assert_eq!(app.name, "1");
+        app.controller_input(&ctx, &mut input, vec![Action::Accept, Action::Down, Action::Left, Action::Accept]);
+        assert_eq!(app.username, "q");
+        assert!(app.keyboard.builtin.is_none());
     }
     #[test]
     fn startup_requires_sign_in_or_explicit_offline_choice() {
@@ -1646,7 +1664,7 @@ mod tests {
             focused: true,
             ..Default::default()
         };
-        app.controller_input(&mut input, vec![Action::Next, Action::Back]);
+        app.controller_input(&egui::Context::default(), &mut input, vec![Action::Next, Action::Back]);
         assert!(!app.signed_in && !app.offline_mode);
         assert_eq!(app.game, Game::Cmz);
         app.proceed_offline();
@@ -1753,18 +1771,17 @@ mod tests {
 }
 
 impl eframe::App for Launcher {
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         let actions = self.controller.poll();
-        self.controller_input(input, actions);
+        self.controller_input(ctx, input, actions);
+        self.clear_keyboard_events(ctx, input);
     }
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.poll_jobs(ctx);
         self.poll_artwork(ctx);
         self.poll_helper();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            if self.keyboard.open {
-                self.keyboard.open = false;
-            } else if self.updates.show_offer || self.installation_dialog_open() {
+            if self.updates.show_offer || self.installation_dialog_open() {
                 self.dismiss_dialog();
             } else {
                 self.page = Page::Play;
@@ -1792,28 +1809,8 @@ impl eframe::App for Launcher {
                 }
             });
         }
-        let redux_name = self
-            .redux
-            .dialog
-            .as_mut()
-            .and_then(|d| d.editable_name())
-            .map(|name| name.clone());
-        let keyboard_label = if redux_name.is_some() {
-            "Installation name"
-        } else {
-            self.field.label()
-        };
-        let preview = if let Some(name) = redux_name {
-            name
-        } else if self.field == Field::Password {
-            "•".repeat(self.password.chars().count())
-        } else {
-            let field = self.field;
-            self.field_value(field).clone()
-        };
-        if let Some(edit) = self.keyboard.show(ctx, keyboard_label, &preview) {
-            self.edit(edit);
-        }
+        self.keyboard.editor.clear();
+        self.keyboard.reveal_focused = false;
         if self.signed_in || self.offline_mode {
             self.shell(ctx);
             self.edit_dialog(ctx);
@@ -1842,6 +1839,10 @@ impl eframe::App for Launcher {
         self.operation_progress(ctx);
         self.redux_version_dialog(ctx);
         self.launcher_update_dialog(ctx);
+        if self.smoke_output.is_some() && self.smoke_index == 9 && self.keyboard.builtin.is_none() {
+            self.smoke_keyboard(ctx);
+        }
+        self.show_keyboard(ctx, frame);
         self.smoke(ctx);
         ctx.request_repaint_after(Duration::from_millis(if self.available() {
             100

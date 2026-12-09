@@ -262,6 +262,7 @@ impl Launcher {
         let mut refresh = false;
         let mut apply = false;
         let mut shortcut = None;
+        let mut name_editor = None;
         let list = self
             .redux
             .catalog
@@ -326,7 +327,7 @@ impl Launcher {
                         ui.label(&dialog.name);
                         form::version_picker(ui, &target, choices);
                     } else {
-                        form::new_fields(
+                        let editor = form::new_fields(
                             ui,
                             &self.artwork.blocks,
                             &mut dialog.icon,
@@ -334,6 +335,8 @@ impl Launcher {
                             &target,
                             choices,
                         );
+                        let visible = ui.is_rect_visible(editor.rect);
+                        name_editor = Some((editor, visible));
                     }
                     let missing = matches!(&self.redux.catalog, Some(Ok(_)))
                         && candidate(&dialog.target, list).is_none();
@@ -377,6 +380,9 @@ impl Launcher {
                 });
             });
             close |= !open;
+        }
+        if let Some((editor, visible)) = name_editor {
+            self.remember_keyboard_editor(super::Field::ReduxName, &editor, visible);
         }
         if self.smoke_output.is_some() {
             self.redux.dialog = Some(dialog);
@@ -432,9 +438,7 @@ impl Launcher {
                 Err(e) => dialog.error = Some(format!("{e:#}")),
             }
         }
-        if close {
-            self.keyboard.open = false;
-        } else {
+        if !close {
             self.redux.dialog = Some(dialog);
         }
     }
