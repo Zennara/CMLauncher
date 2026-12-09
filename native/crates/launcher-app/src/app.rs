@@ -1354,7 +1354,7 @@ mod tests {
     pub(super) fn app() -> Launcher {
         let base = std::env::var_os("CM_LAUNCHER_TEST_ROOT")
             .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("catapult-app-tests"));
+            .unwrap_or_else(|| std::env::temp_dir().join("cmlauncher-app-tests"));
         let path = base.join(format!(
             "ui-{}-{}",
             std::process::id(),
@@ -1518,7 +1518,7 @@ mod tests {
         };
         assert!(
             saw_progress,
-            "no measured background conversion progress reached Catapult"
+            "no measured background conversion progress reached CMLauncher"
         );
         assert_eq!(app.redux.status.action, Phase::Launch);
         fs::write(installer.data().join("keep-test-save"), b"saved game").unwrap();

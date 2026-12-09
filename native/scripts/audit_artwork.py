@@ -1,4 +1,4 @@
-"""Check staged Catapult or legacy WPF packages before distribution."""
+"""Check staged CMLauncher or legacy WPF packages before distribution."""
 
 import argparse
 import hashlib
@@ -32,10 +32,10 @@ def sha(data):
 
 
 def brand_frames():
-    png = (BRAND / "catapult.png").read_bytes()
-    ico = (BRAND / "catapult.ico").read_bytes()
+    png = (BRAND / "cmlauncher.png").read_bytes()
+    ico = (BRAND / "cmlauncher.ico").read_bytes()
     if sha(png) != WINDOW_PNG or sha(ico) != WINDOWS_ICO:
-        raise ValueError("Catapult branding differs from the reviewed artwork")
+        raise ValueError("CMLauncher branding differs from the reviewed artwork")
     count = struct.unpack_from("<H", ico, 4)[0]
     frames = set()
     for entry in range(count):
@@ -193,7 +193,7 @@ def audit(root, legacy=False, replacing_zip=None):
         check_tree(root, replacing_zip, binaries, legacy=True)
         check_binary(root / "CMLauncher.dll", allowed)
     else:
-        launcher = root / ("catapult.exe" if (root / "catapult.exe").is_file() else "catapult")
+        launcher = root / ("cmlauncher.exe" if (root / "cmlauncher.exe").is_file() else "cmlauncher")
         top = {launcher.name, "README.md", "THIRD-PARTY.md", "VALIDATION.md", "steam-helper", "third-party-rust"}
         extras = {item.name for item in root.iterdir()} - top
         if extras:
@@ -206,7 +206,7 @@ def audit(root, legacy=False, replacing_zip=None):
     embedded = check_binary(launcher, allowed)
     required = frames if launcher.suffix == ".exe" else {WINDOW_PNG}
     if not required.issubset(embedded):
-        raise ValueError(f"{launcher.name} is missing the reviewed Catapult branding")
+        raise ValueError(f"{launcher.name} is missing the reviewed CMLauncher branding")
 
 
 def main():

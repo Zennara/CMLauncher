@@ -78,7 +78,7 @@ fn only_relative_packaged_paths_are_accepted() {
         "steam-helper/a:b",
         "Saved Games/world",
         "README.md/data",
-        "../catapult",
+        "../cmlauncher",
         "/steam-helper/test",
         "third-party-rust/unsafe.",
     ] {

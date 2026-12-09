@@ -1,4 +1,4 @@
-"""Create a platform-specific native Catapult release asset from a completed build."""
+"""Create a platform-specific native CMLauncher release asset from a completed build."""
 import argparse
 import os
 from pathlib import Path
@@ -20,16 +20,16 @@ def main():
         parser.error("The release directory must be outside the package.")
     subprocess.run([sys.executable, str(Path(__file__).with_name("audit_artwork.py")), str(package)], check=True)
     suffix = ".exe" if args.platform == "windows-x64" else ""
-    launcher = package / ("catapult" + suffix)
+    launcher = package / ("cmlauncher" + suffix)
     helper = package / "steam-helper" / ("SteamHelper" + suffix)
     if not launcher.is_file() or not helper.is_file():
         parser.error(f"Missing {args.platform} launcher or Steam helper.")
     version = (Path(__file__).resolve().parents[1] / "VERSION").read_text().strip()
-    actual = subprocess.check_output([str(launcher), "--catapult-bundle-version"], text=True, timeout=30).strip()
+    actual = subprocess.check_output([str(launcher), "--cmlauncher-bundle-version"], text=True, timeout=30).strip()
     if actual != version:
         parser.error(f"Package executable reports {actual!r}, expected {version!r}.")
     destination.mkdir(parents=True, exist_ok=True)
-    target = destination / f"catapult-native-{args.platform}.tar.gz"
+    target = destination / f"cmlauncher-native-{args.platform}.tar.gz"
     # Publish only complete archives. An existing release asset is never overwritten.
     with tempfile.TemporaryDirectory(dir=destination) as work:
         archive = Path(work) / target.name

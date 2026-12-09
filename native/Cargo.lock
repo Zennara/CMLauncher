@@ -568,33 +568,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "catapult"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "eframe",
- "embed-resource",
- "flate2",
- "fs2",
- "gilrs",
- "humantime",
- "image",
- "keyring",
- "launcher-core",
- "libloading",
- "lzxd",
- "open",
- "reqwest",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "tar",
- "tempfile",
- "wgpu",
-]
-
-[[package]]
 name = "cbc"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -664,6 +637,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "052af7878466feccda12ba7a6a67d019d712f296809559b47c12c8cc196d3a9a"
 dependencies = [
  "error-code",
+]
+
+[[package]]
+name = "cmlauncher"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eframe",
+ "embed-resource",
+ "flate2",
+ "fs2",
+ "gilrs",
+ "humantime",
+ "image",
+ "keyring",
+ "launcher-core",
+ "libloading",
+ "lzxd",
+ "open",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "wgpu",
 ]
 
 [[package]]

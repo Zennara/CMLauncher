@@ -322,7 +322,7 @@ mod tests {
     #[ignore = "requires both original games installed in the specified Steam client"]
     fn reads_owned_game_menu_art() {
         use sha2::{Digest, Sha256};
-        let steam = std::env::var_os("CATAPULT_TEST_ART_STEAM").expect("set the Steam client root");
+        let steam = std::env::var_os("CMLAUNCHER_TEST_ART_STEAM").expect("set the Steam client root");
         let temp = tempfile::tempdir().unwrap();
         let store = LauncherStore::new(temp.path().to_owned());
         let sources = Sources::discover(&store, Some(Path::new(&steam)));

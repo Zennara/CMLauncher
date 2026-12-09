@@ -8,7 +8,7 @@ The launcher popup render test checks the release version, GitHub link, changelo
 and update and dismissal actions. Platform fixtures cover digest and size checks,
 archive paths, legacy package exclusion, version ordering, and damaged receipts.
 Windows and Linux validation packages were compared against their built files.
-Testing used local packages. The public Catapult feed currently has only the legacy
+Testing used local packages. The public CMLauncher feed currently has only the legacy
 .NET release.
 
 ### 2026-12-02 Redux release selection
@@ -28,13 +28,13 @@ on the completed staging directory. Temporary game files, rendered screens and
 the user's thumbnail cache belong outside it.
 
 The owned-game regression tests exercise the actual Steam content. Set
-`CATAPULT_TEST_ART_STEAM` to a Steam client with both originals installed,
+`CMLAUNCHER_TEST_ART_STEAM` to a Steam client with both originals installed,
 `CM_TEST_BLOCK_CONTENT` to the CastleMiner Z Content directory, and
 `CM_TEST_BLOCK_ASSETS` to the matching prepared Redux assets directory. Run:
 
 ```
-cargo test --locked -p catapult reads_owned_game_menu_art -- --ignored
-cargo test --locked -p catapult owned_content_matches_prepared_terrain -- --ignored
+cargo test --locked -p cmlauncher reads_owned_game_menu_art -- --ignored
+cargo test --locked -p cmlauncher owned_content_matches_prepared_terrain -- --ignored
 ```
 
 CastleMiner Z and Warfare supplied their original 1280×720 backgrounds and
@@ -48,14 +48,14 @@ without Steam content. Physical Steam Deck rendering still needs verification.
 The Windows and Linux integration tests used a packaged release and independently
 found the actual CastleMiner Z Steam installation. Both completed the native
 conversion, registered the game in an isolated application menu, preserved a
-test save, and restored **Launch** after reopening Catapult. The source verifier
+test save, and restored **Launch** after reopening CMLauncher. The source verifier
 matched all 916 files in Steam manifest `4451772915347819054`. Release acquisition
 tests cover digest mismatches, failed HTTP requests, timeouts, and retries.
 
 The fallback test used the 916 original files from a previously downloaded Steam
 depot and a local helper completion receipt. It used the final `v0.1.0-preview.1`
 package, reopened the resulting installation, and launched the real Windows game
-through Catapult. It rendered 90 frames on an RTX 4070 using DX12, exercised save
+through CMLauncher. It rendered 90 frames on an RTX 4070 using DX12, exercised save
 and graphics recovery, and exited successfully.
 
 The launcher suites include an isolated check for missing Windows DirectX audio libraries.

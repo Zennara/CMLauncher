@@ -63,7 +63,7 @@ pub fn bundled_catalog(game: Game) -> Result<Vec<CatalogEntry>> {
 /// Network failures retain the previous good catalog, then fall back to bundled data.
 /// Call on a background thread; the request is bounded by a 15-second timeout.
 pub fn fetch_catalog(store: &LauncherStore, game: Game) -> Result<Catalog> {
-    let url = format!("https://raw.githubusercontent.com/Zennara/Catapult/refs/heads/main/data/{}-manifests.json", game.folder());
+    let url = format!("https://raw.githubusercontent.com/Zennara/CMLauncher/refs/heads/main/data/{}-manifests.json", game.folder());
     let cache = store
         .root()
         .join("catalog-cache")

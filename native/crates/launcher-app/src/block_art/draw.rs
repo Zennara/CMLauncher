@@ -92,7 +92,7 @@ pub(super) fn cube(atlas: &RgbaImage, tiles: [u8; 3]) -> RgbaImage {
     })
 }
 
-/// Small letterforms drawn directly by Catapult for its empty-library badges.
+/// Small letterforms drawn directly by CMLauncher for its empty-library badges.
 fn glyph(letter: u8) -> [u8; 5] {
     match letter {
         b'A' => [2, 5, 7, 5, 5],

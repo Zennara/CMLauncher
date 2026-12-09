@@ -238,7 +238,7 @@ impl Installer {
             .truncate(false)
             .open(path)?;
         fs2::FileExt::try_lock_exclusive(&lock)
-            .context("Another Catapult is installing CMZ Redux")?;
+            .context("Another CMLauncher is installing CMZ Redux")?;
         self.recover_activation()?;
         Ok(lock)
     }
@@ -548,7 +548,7 @@ impl Installer {
             Ok(items) => {
                 candidates.extend(items.into_iter().map(|i| i.game_path().join("Content")))
             }
-            Err(e) => reason = format!("Could not read the Catapult CastleMiner Z library: {e:#}."),
+            Err(e) => reason = format!("Could not read the CMLauncher CastleMiner Z library: {e:#}."),
         }
         candidates.push(
             self.store

@@ -23,7 +23,7 @@ class ArtworkAuditTests(unittest.TestCase):
         self.root = Path(self.temp.name)
 
     def test_rejects_unapproved_png_and_accepts_decoder_signatures(self):
-        exe = self.root / "catapult"
+        exe = self.root / "cmlauncher"
         exe.write_bytes(audit.PNG + audit.CACHE + b"\x01" + bytes(72) + audit.JPEG)
         self.assertEqual(audit.check_binary(exe, set()), set())
         exe.write_bytes(b"program" + sample_png() + b"trailer")
@@ -36,25 +36,25 @@ class ArtworkAuditTests(unittest.TestCase):
             '{"runtimeTarget":{"name":"linux"},"targets":{"linux":{"app":{"runtime":{"SteamHelper.dll":{}}}}}}')
         (self.root / "steam-helper/SteamHelper.dll").write_bytes(b"program")
         (self.root / "steam-helper/SteamHelper").write_bytes(b"program")
-        (self.root / "catapult").write_bytes(b"old launcher")
-        with self.assertRaisesRegex(ValueError, "missing the reviewed Catapult branding"):
+        (self.root / "cmlauncher").write_bytes(b"old launcher")
+        with self.assertRaisesRegex(ValueError, "missing the reviewed CMLauncher branding"):
             audit.audit(self.root)
 
     def test_rejects_renamed_launcher_and_unlisted_nested_executable(self):
-        (self.root / "catapult-pre-logo-running.exe").write_bytes(b"MZ")
+        (self.root / "cmlauncher-pre-logo-running.exe").write_bytes(b"MZ")
         with self.assertRaisesRegex(ValueError, "Unexpected native package entries"):
             audit.audit(self.root)
-        (self.root / "catapult-pre-logo-running.exe").unlink()
+        (self.root / "cmlauncher-pre-logo-running.exe").unlink()
         helper = self.root / "steam-helper"
         helper.mkdir()
         (helper / "junk.bin").write_bytes(b"MZ" + bytes(128))
         with self.assertRaisesRegex(ValueError, "Unexpected executable"):
-            audit.check_tree(self.root, binaries={"catapult"})
+            audit.check_tree(self.root, binaries={"cmlauncher"})
 
     def test_legacy_staging_rejects_old_executable_before_archiving(self):
         (self.root / "CMLauncher.deps.json").write_text(
             '{"runtimeTarget":{"name":"test"},"targets":{"test":{"app":{"runtime":{"CMLauncher.dll":{}}}}}}')
-        (self.root / "catapult-old.exe").write_bytes(b"MZ")
+        (self.root / "cmlauncher-old.exe").write_bytes(b"MZ")
         with self.assertRaisesRegex(ValueError, "Unexpected executable"):
             audit.audit(self.root, legacy=True)
 

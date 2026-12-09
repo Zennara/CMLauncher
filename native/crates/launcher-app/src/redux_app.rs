@@ -1,4 +1,4 @@
-//! Native Redux launch and per-user OS registration. Shortcuts never invoke Catapult.
+//! Native Redux launch and per-user OS registration. Shortcuts never invoke CMLauncher.
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -13,12 +13,12 @@ use std::{
 
 const APP_ID: &str = "cmz-redux";
 const APP_TITLE: &str = "CMZ Redux";
-const RECORD_FILE: &str = ".catapult-cmz-redux-registration.json";
+const RECORD_FILE: &str = ".cmlauncher-cmz-redux-registration.json";
 #[cfg(windows)]
 const WINDOWS_SHORTCUT: &str = "CMZ Redux.lnk";
 #[cfg(target_os = "linux")]
 const LINUX_SHORTCUT: &str = "io.github.zennara.CMZRedux.desktop";
-const LINUX_WRAPPER: &str = ".catapult-cmz-redux-launch.sh";
+const LINUX_WRAPPER: &str = ".cmlauncher-cmz-redux-launch.sh";
 
 #[derive(Debug, Clone)]
 pub struct NativeApp {
@@ -27,7 +27,7 @@ pub struct NativeApp {
     pub executable: PathBuf,
     pub assets: PathBuf,
     pub data: PathBuf,
-    /// Runtime directory supplied by the installation workflow, not Catapult's cwd.
+    /// Runtime directory supplied by the installation workflow, not CMLauncher's cwd.
     pub working_directory: PathBuf,
     pub icon: Option<PathBuf>,
 }
@@ -132,7 +132,7 @@ impl NativeApp {
     }
 }
 
-/// Launches the game directly. No helper or Catapult command is involved.
+/// Launches the game directly. No helper or CMLauncher command is involved.
 pub fn launch(app: &NativeApp) -> Result<Child> {
     app.validate()?;
     fs::create_dir_all(&app.data)?;
@@ -184,7 +184,7 @@ fn ownership_path(app: &NativeApp, applications: &Path) -> PathBuf {
     applications.join(if app.id == APP_ID {
         RECORD_FILE.to_owned()
     } else {
-        format!(".catapult-{}-registration.json", app.id)
+        format!(".cmlauncher-{}-registration.json", app.id)
     })
 }
 
@@ -197,7 +197,7 @@ fn read_ownership(app: &NativeApp, record_path: &Path) -> Result<Option<Ownershi
             "Native registration record is too large"
         );
         let record: Ownership = serde_json::from_reader(file)
-            .context("Native registration record is not owned by Catapult")?;
+            .context("Native registration record is not owned by CMLauncher")?;
         ensure!(
             record.schema == 1 && record.id == app.id,
             "Native registration record belongs to another application"
@@ -234,7 +234,7 @@ pub fn register_in(app: &NativeApp, applications: &Path) -> Result<Registration>
     launcher_core::ensure_no_links(applications)?;
     fs::create_dir_all(applications)?;
     launcher_core::ensure_no_links(applications)?;
-    let lock_path = applications.join(".catapult-cmz-redux-registration.lock");
+    let lock_path = applications.join(".cmlauncher-cmz-redux-registration.lock");
     launcher_core::ensure_no_links(&lock_path)?;
     let registration_lock = fs::OpenOptions::new()
         .read(true)
@@ -390,7 +390,7 @@ fn wrapper_name(app: &NativeApp) -> String {
     if app.id == APP_ID {
         LINUX_WRAPPER.into()
     } else {
-        format!(".catapult-{}-launch.sh", app.id)
+        format!(".cmlauncher-{}-launch.sh", app.id)
     }
 }
 
@@ -471,7 +471,7 @@ fn linux_wrapper(app: &NativeApp) -> Result<String> {
         .parent()
         .context("Executable has no parent")?;
     Ok(format!(
-        "#!/bin/sh\n# Catapult managed CMZ Redux launcher, schema 1.\nLD_LIBRARY_PATH={}\"${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}\"\nexport LD_LIBRARY_PATH\nCDPATH= cd {} || exit 1\nexec {} --assets {} --data-dir {}\n",
+        "#!/bin/sh\n# CMLauncher managed CMZ Redux launcher, schema 1.\nLD_LIBRARY_PATH={}\"${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}\"\nexport LD_LIBRARY_PATH\nCDPATH= cd {} || exit 1\nexec {} --assets {} --data-dir {}\n",
         shell_quote(path_text(directory)?), shell_quote(path_text(&app.working_directory)?),
         shell_quote(path_text(&app.executable)?), shell_quote(path_text(&app.assets)?), shell_quote(path_text(&app.data)?),
     ))
@@ -524,7 +524,7 @@ fn linux_desktop(app: &NativeApp, wrapper: &Path) -> Result<String> {
         None => "applications-games".to_owned(),
     };
     Ok(format!(
-        "[Desktop Entry]\nVersion=1.0\nType=Application\nName={}\nComment=Play CMZ Redux\nExec={}\nPath={}\nIcon={}\nTerminal=false\nCategories=Game;\nStartupNotify=false\nX-Catapult-Owner=cmz-redux-v1\n",
+        "[Desktop Entry]\nVersion=1.0\nType=Application\nName={}\nComment=Play CMZ Redux\nExec={}\nPath={}\nIcon={}\nTerminal=false\nCategories=Game;\nStartupNotify=false\nX-CMLauncher-Owner=cmz-redux-v1\n",
         desktop_string(&app.title), desktop_argument(path_text(wrapper)?), desktop_string(path_text(&app.working_directory)?), icon,
     ))
 }
@@ -554,7 +554,7 @@ fn windows_argument(value: &str) -> String {
 #[cfg(windows)]
 fn windows_shortcut(app: &NativeApp, applications: &Path) -> Result<Vec<u8>> {
     let temp = tempfile::Builder::new()
-        .prefix(".catapult-")
+        .prefix(".cmlauncher-")
         .suffix(".lnk")
         .tempfile_in(applications)?;
     let payload = serde_json::json!({
@@ -563,7 +563,7 @@ fn windows_shortcut(app: &NativeApp, applications: &Path) -> Result<Vec<u8>> {
         "working_directory": app.working_directory,
         "icon": app.icon.as_ref().unwrap_or(&app.executable),
     });
-    let script = r#"$ErrorActionPreference='Stop'; [Console]::InputEncoding=[Text.UTF8Encoding]::new($false); $p=[Console]::In.ReadToEnd()|ConvertFrom-Json; $s=New-Object -ComObject WScript.Shell; $l=$s.CreateShortcut($p.shortcut); $l.TargetPath=$p.target; $l.Arguments=$p.arguments; $l.WorkingDirectory=$p.working_directory; $l.Description='CMZ Redux (Catapult managed shortcut)'; $l.IconLocation=$p.icon+',0'; $l.Save(); [Runtime.InteropServices.Marshal]::FinalReleaseComObject($l)|Out-Null; [Runtime.InteropServices.Marshal]::FinalReleaseComObject($s)|Out-Null"#;
+    let script = r#"$ErrorActionPreference='Stop'; [Console]::InputEncoding=[Text.UTF8Encoding]::new($false); $p=[Console]::In.ReadToEnd()|ConvertFrom-Json; $s=New-Object -ComObject WScript.Shell; $l=$s.CreateShortcut($p.shortcut); $l.TargetPath=$p.target; $l.Arguments=$p.arguments; $l.WorkingDirectory=$p.working_directory; $l.Description='CMZ Redux (CMLauncher managed shortcut)'; $l.IconLocation=$p.icon+',0'; $l.Save(); [Runtime.InteropServices.Marshal]::FinalReleaseComObject($l)|Out-Null; [Runtime.InteropServices.Marshal]::FinalReleaseComObject($s)|Out-Null"#;
     powershell_json(script, &payload)?;
     Ok(fs::read(temp.path())?)
 }
@@ -604,7 +604,7 @@ mod tests {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let base = std::env::var_os("CM_LAUNCHER_TEST_ROOT")
             .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("catapult-tests"));
+            .unwrap_or_else(|| std::env::temp_dir().join("cmlauncher-tests"));
         let root = base.join(format!(
             "registration-{}-{}-{}",
             std::process::id(),
@@ -752,7 +752,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn linux_registered_wrapper_launches_without_catapult_and_sets_library_path() {
+    fn linux_registered_wrapper_launches_without_cmlauncher_and_sets_library_path() {
         use std::os::unix::fs::PermissionsExt;
         let (root, app) = fixture();
         let output = root.join("arguments.txt");
@@ -793,7 +793,7 @@ mod tests {
                 path_text(&app.data).unwrap()
             ]
         );
-        assert!(!desktop.contains("catapult --"));
+        assert!(!desktop.contains("cmlauncher --"));
         fs::set_permissions(
             profile.join(LINUX_WRAPPER),
             fs::Permissions::from_mode(0o600),

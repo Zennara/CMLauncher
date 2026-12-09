@@ -1,4 +1,4 @@
-//! Catapult's side of CMZ Redux's version 1 C interface.
+//! CMLauncher's side of CMZ Redux's version 1 C interface.
 use super::Progress;
 use crate::redux_package::VerifiedPackage;
 use anyhow::{bail, ensure, Context, Result};
@@ -53,7 +53,7 @@ impl Converter {
             let abi = lib.get::<unsafe extern "C" fn() -> u32>(b"cmz_prepare_abi_version")?();
             ensure!(
                 abi == 1,
-                "Update Catapult to use Redux converter ABI {abi}."
+                "Update CMLauncher to use Redux converter ABI {abi}."
             );
             let format = lib.get::<unsafe extern "C" fn() -> u32>(b"cmz_prepare_asset_format")?();
             ensure!(

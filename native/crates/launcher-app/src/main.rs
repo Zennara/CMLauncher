@@ -14,7 +14,7 @@ mod self_update;
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("Catapult: {error:#}");
+        eprintln!("CMLauncher: {error:#}");
         std::process::exit(1);
     }
 }
@@ -52,7 +52,7 @@ fn run() -> anyhow::Result<()> {
                 )
             }
             "--help" | "-h" => {
-                println!("catapult [--data-dir PATH] [--helper PATH] [--fullscreen] [--opengl]\nValidation: --data-dir ISOLATED_PATH --smoke-output NEW_DIRECTORY");
+                println!("cmlauncher [--data-dir PATH] [--helper PATH] [--fullscreen] [--opengl]\nValidation: --data-dir ISOLATED_PATH --smoke-output NEW_DIRECTORY");
                 return Ok(());
             }
             _ => anyhow::bail!("Unknown argument: {arg}"),
@@ -69,7 +69,7 @@ fn run() -> anyhow::Result<()> {
     }
     let native = native_options(&options, opengl);
     eframe::run_native(
-        "Catapult",
+        "CMLauncher",
         native,
         Box::new(move |cc| Ok(Box::new(app::Launcher::new(cc, options)))),
     )
@@ -77,7 +77,7 @@ fn run() -> anyhow::Result<()> {
     if app::restart_requested() {
         anyhow::ensure!(
             self_update::run_pending()?,
-            "Could not restart the updated Catapult."
+            "Could not restart the updated CMLauncher."
         );
     }
     Ok(())
@@ -87,8 +87,8 @@ fn native_options(options: &app::Options, _opengl: bool) -> eframe::NativeOption
     let native = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_icon(
-                eframe::icon_data::from_png_bytes(include_bytes!("../assets/catapult.png"))
-                    .expect("embedded Catapult icon must decode"),
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/cmlauncher.png"))
+                    .expect("embedded CMLauncher icon must decode"),
             )
             .with_inner_size([1000., 600.])
             .with_min_inner_size([800., 600.])

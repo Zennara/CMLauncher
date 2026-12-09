@@ -1,18 +1,18 @@
-# Catapult (native launcher)
+# CMLauncher (native launcher)
 
 Rust/egui launcher with a private C# SteamKit2 helper for CastleMiner Z and
 CastleMiner Warfare. It does not invoke or link the old DepotDownloader project.
-Catapult also installs CMZ Redux from its native Windows and Linux releases.
+CMLauncher also installs CMZ Redux from its native Windows and Linux releases.
 The WPF implementation remains alongside it during development.
 
 ## Run
 
-Windows: extract the complete package and run `catapult.exe`.
+Windows: extract the complete package and run `cmlauncher.exe`.
 Windows uses Direct3D 12 with synchronized presentation. Use `--opengl` to
 compare the previous renderer if troubleshooting display behavior. Linux retains
 the OpenGL renderer. Physical display flicker still requires device validation.
-Linux: extract the complete package, keep `steam-helper/` beside `catapult`, and
-run `./catapult`. Linux packages target x86-64 glibc systems. The .NET helper is
+Linux: extract the complete package, keep `steam-helper/` beside `cmlauncher`, and
+run `./cmlauncher`. Linux packages target x86-64 glibc systems. The .NET helper is
 self-contained; users do not need to install the .NET runtime.
 
 The launcher uses the existing `.castleminer` data format. On Windows the default
@@ -28,38 +28,38 @@ download. Open the account header to sign in later.
 
 ### Launcher artwork
 
-The original Catapult app icon is approved for distribution. On a fresh
-installation Catapult draws a neutral background, title text and picker badges.
+The original CMLauncher app icon is approved for distribution. On a fresh
+installation CMLauncher draws a neutral background, title text and picker badges.
 All launcher actions work with these defaults. Artwork discovery runs in the
-background. For Resurrection, Catapult first uses Steam's local artwork. After
+background. For Resurrection, CMLauncher first uses Steam's local artwork. After
 sign-in it downloads a missing logo from DigitalDNA and a missing background
 and sidebar icon from Steam. It caches these images under `artwork/resurrection/` for offline play.
 
 For CastleMiner Z and Warfare the launcher reads the named `Logo` sprite from
 the installed game's `Content/UI/SpriteSheet.xnb`. It loads the title's menu
 background and looks in Steam's library artwork cache for missing images,
-including sidebar icons. Catapult game installations and cached versions are
+including sidebar icons. CMLauncher game installations and cached versions are
 also searched. On Linux this includes Steam Deck and Flatpak Steam locations.
 
 The installation picker renders block thumbnails using local CastleMiner Z
 terrain or prepared Redux terrain. It caches the results in the library's
 `artwork/` folder and preserves the saved icon names. **Refresh** on the
 Installations tab checks artwork again after an external Steam installation.
-Catapult also refreshes it after its own installation work.
+CMLauncher also refreshes it after its own installation work.
 
 ### CMZ Redux
 
-1. Choose **CMZ Redux** in the sidebar and select **Download**. Catapult fetches
+1. Choose **CMZ Redux** in the sidebar and select **Download**. CMLauncher fetches
    the native release for Windows or Linux x86-64. This step works without a Steam login.
-2. Select **Install**. Catapult checks CastleMiner Z in your Steam libraries,
-   your Catapult installations, and the compatible depot cache. If the 916 original
+2. Select **Install**. CMLauncher checks CastleMiner Z in your Steam libraries,
+   your CMLauncher installations, and the compatible depot cache. If the 916 original
    files match the release, installation can finish offline. Otherwise, sign in
    with a Steam account that owns CastleMiner Z to fetch the compatible depot.
    The bottom bar shows download and conversion progress.
 3. Select **Play**. **Latest Stable** follows the newest compatible regular
    release. **Latest Preview** follows that same release until a higher-version
    preview is available. Both check for updates on Play. The selector shows the installed
-   version alongside the channel. When an update is available, Catapult downloads
+   version alongside the channel. When an update is available, CMLauncher downloads
    it, prepares the files, then starts the game. An unreachable release service
    leaves the installed version playable. The Start menu and Linux applications
    menu shortcuts open their registered installations directly.
@@ -73,10 +73,10 @@ Switching keeps the same save folder. Players are responsible for backing up sav
 before opening them in another build. A channel with no compatible release yet can
 be selected for a new installation and downloaded once a release exists.
 
-Catapult lists the game under **CMZ Redux > Installations**. Program files come
+CMLauncher lists the game under **CMZ Redux > Installations**. Program files come
 from the public [CMZ Redux releases](https://github.com/Zennara/CMZ-Redux-Releases/releases).
 On Windows, Install checks for the two legacy DirectX audio libraries used by the game.
-If they are missing, follow Catapult's **Get the DirectX runtime** link and run Microsoft's
+If they are missing, follow CMLauncher's **Get the DirectX runtime** link and run Microsoft's
 setup. Select **Install** again to finish registering the already-prepared files.
 
 ### Original CastleMiner games
@@ -109,15 +109,15 @@ release summaries retain their original labels instead of being assigned to beta
 The comparisons establish source changes, not runtime or compiled-asset behavior.
 Native compatibility settings remain in Launcher Settings.
 
-### Catapult updates
+### CMLauncher updates
 
-At startup Catapult checks its public GitHub releases in the background. A newer
+At startup CMLauncher checks its public GitHub releases in the background. A newer
 native package for this platform opens a popup with the version, changelog, and
 GitHub release link. Select **Update and restart** to verify and activate it, or
 **Later** to keep using the current version. Select **Don't show again** to turn
 off future startup checks. You can turn them back on in **Launcher Settings**.
 Use **What's New → Check for Updates** for a fresh check at any time. A manual
-offer includes **Update and restart** and **Later**. Updating Catapult preserves
+offer includes **Update and restart** and **Later**. Updating CMLauncher preserves
 the game library and saves.
 
 Steam credentials travel through private stdin/stdout pipes, never process
@@ -148,7 +148,7 @@ can override the Steam folder and Proton/Wine executable. Proton must point to i
 `proton` script, not the Steam executable. Per-installation compatibility prefixes
 live in `Data/proton` or `Data/wine`.
 
-For Gaming Mode, add `catapult` as a non-Steam game and set launch options to
+For Gaming Mode, add `cmlauncher` as a non-Steam game and set launch options to
 `--fullscreen`. Do not force the launcher itself through Proton: it is a Linux
 executable. Select a Gamepad layout for native controller input. Alternatively,
 Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
@@ -185,7 +185,7 @@ dotnet <build-cache>/bin/SteamHelper/debug/SteamHelper.dll --self-test
 ```
 
 Set `CM_LAUNCHER_TEST_HELPER` to a built helper and run
-`cargo test --manifest-path native/Cargo.toml -p catapult real_helper_pipe -- --ignored`
+`cargo test --manifest-path native/Cargo.toml -p cmlauncher real_helper_pipe -- --ignored`
 for the real private-pipe handshake/pre-login rejection test. It does not contact
 Steam. Core test fixtures use `CM_LAUNCHER_TEST_ROOT` when configured.
 On Windows, the ignored `windows_vault_persists_across_reopened_entries` test
@@ -199,7 +199,7 @@ Package Windows with `native/scripts/build.ps1 -OutputDirectory <new-folder>
 packages only; they do not push, publish, update the old launcher, or touch saves.
 Ship the helper's `third-party/` folder with it.
 
-Use `catapult --data-dir <isolated-fixture> --smoke-output <new-folder>` for
+Use `cmlauncher --data-dir <isolated-fixture> --smoke-output <new-folder>` for
 nineteen native screenshots and a JSON report, including Redux installation progress and patch notes,
 starting with the sign-in gate and
 then explicitly proceeding offline. This mode never accesses the credential vault, authenticates, or
@@ -209,6 +209,6 @@ or game compatibility proof.
 For a native update release, set `native/VERSION` to the intended release version
 before building. Pass `-UpdateArchiveDirectory <release-dir>` to the Windows build
 or pass `<release-dir>` as the Linux build's third argument. Attach the generated
-`catapult-native-windows-x64.tar.gz` and `catapult-native-linux-x64.tar.gz` to
-the corresponding Catapult GitHub release and put the user-facing changelog in
+`cmlauncher-native-windows-x64.tar.gz` and `cmlauncher-native-linux-x64.tar.gz` to
+the corresponding CMLauncher GitHub release and put the user-facing changelog in
 the release body. The existing .NET alpha package does not trigger this updater.

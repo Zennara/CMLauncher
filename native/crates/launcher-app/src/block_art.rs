@@ -90,7 +90,7 @@ const BLOCKS: &[Block] = &[
 
 pub type Icons = Vec<(&'static str, RgbaImage)>;
 
-/// Original two-letter Catapult badges keep every picker choice usable before a game is installed.
+/// Original two-letter CMLauncher badges keep every picker choice usable before a game is installed.
 pub fn fallbacks() -> Icons {
     BLOCKS.iter().map(|b| (b.key, draw::badge(b))).collect()
 }

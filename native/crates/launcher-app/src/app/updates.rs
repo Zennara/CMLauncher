@@ -47,7 +47,7 @@ mod tests {
                 })
                 .collect();
             for expected in [
-                "Catapult v1.0.1 is available",
+                "CMLauncher v1.0.1 is available",
                 "Added Linux support.",
                 "View release on GitHub",
                 "Later",
@@ -212,7 +212,7 @@ impl Launcher {
 
     pub(super) fn launcher_update_check_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(format!("Catapult {}", self_update::current_version()));
+            ui.label(format!("CMLauncher {}", self_update::current_version()));
             if ui
                 .add_enabled(
                     !self.updates.installing()
@@ -240,9 +240,9 @@ impl Launcher {
         let mut suppress = !self.settings.show_launcher_update_prompts;
         let mut preference_changed = false;
         let ready = self.available() && !self.game_running && self.vault_pending == 0;
-        egui::Modal::new(egui::Id::new("catapult-update")).show(ctx, |ui| {
+        egui::Modal::new(egui::Id::new("cmlauncher-update")).show(ctx, |ui| {
             ui.set_width(440.0_f32.min(ctx.content_rect().width() - 48.0));
-            ui.heading(format!("Catapult {} is available", update.version));
+            ui.heading(format!("CMLauncher {} is available", update.version));
             ui.label(format!(
                 "Installed version: {}",
                 self_update::current_version()

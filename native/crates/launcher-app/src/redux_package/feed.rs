@@ -80,7 +80,7 @@ fn candidates(releases: Vec<Release>, target: Option<&ReleaseTarget>) -> Result<
 
 pub(super) fn client(timeout: Duration) -> Result<Client> {
     Ok(Client::builder()
-        .user_agent("Catapult-Redux-installer/2")
+        .user_agent("CMLauncher-Redux-installer/2")
         .connect_timeout(Duration::from_secs(5))
         .timeout(timeout)
         .https_only(true)

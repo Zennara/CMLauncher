@@ -17,9 +17,9 @@ use std::{
     time::Duration,
 };
 
-const REPO: &str = "https://github.com/Zennara/Catapult";
-const API: &str = "https://api.github.com/repos/Zennara/Catapult/releases";
-const STATE_DIR: &str = ".catapult-updates";
+const REPO: &str = "https://github.com/Zennara/CMLauncher";
+const API: &str = "https://api.github.com/repos/Zennara/CMLauncher/releases";
+const STATE_DIR: &str = ".cmlauncher-updates";
 const MAX_PACKAGE: u64 = 512 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 2 * 1024 * 1024 * 1024;
 const VERSION: &str = include_str!("../../../VERSION");
@@ -53,9 +53,9 @@ struct Release {
 
 fn archive_name() -> Result<&'static str> {
     match (env::consts::OS, env::consts::ARCH) {
-        ("windows", "x86_64") => Ok("catapult-native-windows-x64.tar.gz"),
-        ("linux", "x86_64") => Ok("catapult-native-linux-x64.tar.gz"),
-        _ => bail!("There is no native Catapult update package for this platform."),
+        ("windows", "x86_64") => Ok("cmlauncher-native-windows-x64.tar.gz"),
+        ("linux", "x86_64") => Ok("cmlauncher-native-linux-x64.tar.gz"),
+        _ => bail!("There is no native CMLauncher update package for this platform."),
     }
 }
 
@@ -97,7 +97,7 @@ fn candidate(release: Release, current: &Version, name: &str) -> Option<(Version
 
 fn client(timeout: Duration) -> Result<Client> {
     Ok(Client::builder()
-        .user_agent("Catapult-native-updater/1")
+        .user_agent("CMLauncher-native-updater/1")
         .https_only(true)
         .connect_timeout(Duration::from_secs(8))
         .timeout(timeout)
@@ -106,7 +106,7 @@ fn client(timeout: Duration) -> Result<Client> {
 
 pub fn check() -> Result<Option<Update>> {
     let name = archive_name()?;
-    let current = parse_version(current_version()).context("Invalid installed Catapult version")?;
+    let current = parse_version(current_version()).context("Invalid installed CMLauncher version")?;
     let client = client(Duration::from_secs(20))?;
     let mut newest = None;
     for page in 1.. {
@@ -120,7 +120,7 @@ pub fn check() -> Result<Option<Update>> {
             .read_to_end(&mut bytes)?;
         ensure!(
             bytes.len() <= 4 * 1024 * 1024,
-            "Oversized Catapult release listing"
+            "Oversized CMLauncher release listing"
         );
         let releases: Vec<Release> = serde_json::from_slice(&bytes)?;
         let last = releases.len() < 100;
@@ -141,9 +141,9 @@ pub fn check() -> Result<Option<Update>> {
 
 fn launcher() -> &'static str {
     if cfg!(windows) {
-        "catapult.exe"
+        "cmlauncher.exe"
     } else {
-        "catapult"
+        "cmlauncher"
     }
 }
 fn helper() -> &'static str {
@@ -163,7 +163,7 @@ fn slot(name: &str) -> bool {
 }
 
 fn state_dir(exe: &Path) -> Result<PathBuf> {
-    let parent = exe.parent().context("Catapult executable directory")?;
+    let parent = exe.parent().context("CMLauncher executable directory")?;
     if parent
         .file_name()
         .and_then(|s| s.to_str())
@@ -202,14 +202,14 @@ fn receipt(state: &Path) -> Result<Option<Active>> {
     };
     ensure!(
         file.metadata()?.len() <= 4096,
-        "Oversized Catapult update receipt"
+        "Oversized CMLauncher update receipt"
     );
     let mut bytes = Vec::new();
     Read::by_ref(&mut file).take(4097).read_to_end(&mut bytes)?;
     let active: Active = serde_json::from_slice(&bytes)?;
     ensure!(
         slot(&active.bundle) && active.previous.as_deref().is_none_or(slot),
-        "Invalid Catapult update receipt"
+        "Invalid CMLauncher update receipt"
     );
     Ok(Some(active))
 }
@@ -311,7 +311,7 @@ fn extract(archive: &mut File, dir: &Path) -> Result<()> {
     );
     ensure!(
         dir.join(launcher()).is_file() && dir.join("steam-helper").join(helper()).is_file(),
-        "Native update is missing Catapult or its Steam helper"
+        "Native update is missing CMLauncher or its Steam helper"
     );
     Ok(())
 }
@@ -334,7 +334,7 @@ fn receive(
         received += n as u64;
         ensure!(
             received <= total,
-            "Catapult update exceeds the published size"
+            "CMLauncher update exceeds the published size"
         );
         hash.update(&buf[..n]);
         dest.write_all(&buf[..n])?;
@@ -343,7 +343,7 @@ fn receive(
     ensure!(
         received == total
             && Some(format!("{:x}", hash.finalize()).as_str()) == digest(&update.asset),
-        "Catapult update failed the GitHub SHA-256 or size check"
+        "CMLauncher update failed the GitHub SHA-256 or size check"
     );
     Ok(())
 }
@@ -358,7 +358,7 @@ fn lock_file(path: &Path) -> Result<File> {
         .open(path)?)
 }
 
-// A running version holds a shared lock so another Catapult cannot prune it.
+// A running version holds a shared lock so another CMLauncher cannot prune it.
 static RUNNING: OnceLock<File> = OnceLock::new();
 
 fn prune(state: &Path, active: &Active) {
@@ -393,12 +393,12 @@ fn prune(state: &Path, active: &Active) {
 pub fn stage_and_restart(update: &Update, mut progress: impl FnMut(u64, u64)) -> Result<()> {
     let exe = env::current_exe()?;
     let state = state_dir(&exe)?;
-    let base = state.parent().context("Catapult installation")?;
-    ensure!(base.join(launcher()).is_file() && base.join("steam-helper").join(helper()).is_file(), "Install this update from a packaged Catapult installation. The GitHub release also provides the native download.");
+    let base = state.parent().context("CMLauncher installation")?;
+    ensure!(base.join(launcher()).is_file() && base.join("steam-helper").join(helper()).is_file(), "Install this update from a packaged CMLauncher installation. The GitHub release also provides the native download.");
     create_safe_dir(&state)
-        .context("The Catapult installation must be writable to install an update")?;
+        .context("The CMLauncher installation must be writable to install an update")?;
     let lock = lock_file(&state.join("update.lock"))?;
-    FileExt::try_lock_exclusive(&lock).context("Another Catapult is installing an update")?;
+    FileExt::try_lock_exclusive(&lock).context("Another CMLauncher is installing an update")?;
     let active = receipt(&state)?;
     // A second launcher may already have activated this version or a newer one.
     if active
@@ -457,14 +457,14 @@ fn validate_binary(dir: &Path, version: &str) -> Result<()> {
         "The update is missing its Steam helper"
     );
     let output = Command::new(dir.join(launcher()))
-        .arg("--catapult-bundle-version")
+        .arg("--cmlauncher-bundle-version")
         .output()
-        .context("The updated Catapult executable could not start")?;
+        .context("The updated CMLauncher executable could not start")?;
     let reported = String::from_utf8(output.stdout)?;
     ensure!(
         output.status.success()
             && parse_version(reported.trim()).is_some_and(|v| Some(v) == parse_version(version)),
-        "The downloaded Catapult executable does not match its release version"
+        "The downloaded CMLauncher executable does not match its release version"
     );
     Ok(())
 }
@@ -472,7 +472,7 @@ fn validate_binary(dir: &Path, version: &str) -> Result<()> {
 pub fn run_pending() -> Result<bool> {
     if env::args_os()
         .nth(1)
-        .is_some_and(|v| v == "--catapult-bundle-version")
+        .is_some_and(|v| v == "--cmlauncher-bundle-version")
     {
         println!("{}", current_version());
         return Ok(true);
