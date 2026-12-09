@@ -3,7 +3,6 @@
 Rust/egui launcher with a private C# SteamKit2 helper for CastleMiner Z and
 CastleMiner Warfare. It does not invoke or link the old DepotDownloader project.
 CMLauncher also installs CMZ Redux from its native Windows and Linux releases.
-The WPF implementation remains alongside it during development.
 
 ## Run
 

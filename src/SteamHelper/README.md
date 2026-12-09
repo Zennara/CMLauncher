@@ -2,7 +2,7 @@
 
 This .NET 9 process provides Steam authentication and verified depot downloads to
 the native launcher. It uses SteamKit2 3.3.0 directly. It neither starts nor links
-the bundled DepotDownloader project. Only CastleMiner Z (253430/253431) and
+the former DepotDownloader-based launcher. Only CastleMiner Z (253430/253431) and
 CastleMiner Warfare (675210/675211) are accepted.
 
 Build and run offline checks:
