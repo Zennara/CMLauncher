@@ -87,14 +87,16 @@ fn candidate(
     name: &str,
     previews: bool,
 ) -> Option<(Version, Update)> {
+    let (version, update) = compatible(release, name)?;
+    (version > *current && (previews || !update.preview)).then_some((version, update))
+}
+
+fn compatible(release: Release, name: &str) -> Option<(Version, Update)> {
     if release.draft {
         return None;
     }
     let version = parse_version(&release.tag_name)?;
     let preview = release.prerelease || version.is_prerelease();
-    if &version <= current || (preview && !previews) {
-        return None;
-    }
     let asset = release
         .assets
         .into_iter()
@@ -121,11 +123,8 @@ fn client(timeout: Duration) -> Result<Client> {
         .build()?)
 }
 
-pub fn check(previews: bool) -> Result<Option<Update>> {
-    let name = archive_name()?;
-    let current = parse_version(current_version()).context("Invalid installed CMLauncher version")?;
+fn visit_releases(mut visit: impl FnMut(Release)) -> Result<()> {
     let client = client(Duration::from_secs(20))?;
-    let mut newest = None;
     for page in 1.. {
         let mut bytes = Vec::new();
         client
@@ -141,19 +140,34 @@ pub fn check(previews: bool) -> Result<Option<Update>> {
         );
         let releases: Vec<Release> = serde_json::from_slice(&bytes)?;
         let last = releases.len() < 100;
-        for (version, update) in releases
-            .into_iter()
-            .filter_map(|r| candidate(r, &current, name, previews))
-        {
-            if newest.as_ref().is_none_or(|(v, _)| &version > v) {
-                newest = Some((version, update));
-            }
-        }
+        releases.into_iter().for_each(&mut visit);
         if last {
             break;
         }
     }
+    Ok(())
+}
+
+pub fn check(previews: bool) -> Result<Option<Update>> {
+    let name = archive_name()?;
+    let current = parse_version(current_version()).context("Invalid installed CMLauncher version")?;
+    let mut newest = None;
+    visit_releases(|release| {
+        if let Some((version, update)) = candidate(release, &current, name, previews) {
+            if newest.as_ref().is_none_or(|(v, _)| &version > v) {
+                newest = Some((version, update));
+            }
+        }
+    })?;
     Ok(newest.map(|(_, update)| update))
+}
+
+pub(crate) fn installable_releases() -> Result<Vec<Update>> {
+    let name = archive_name()?;
+    let mut releases = Vec::new();
+    visit_releases(|release| releases.extend(compatible(release, name)))?;
+    releases.sort_by(|(a, _), (b, _)| b.cmp(a));
+    Ok(releases.into_iter().map(|(_, update)| update).collect())
 }
 
 fn launcher() -> &'static str {
@@ -229,6 +243,12 @@ fn receipt(state: &Path) -> Result<Option<Active>> {
         "Invalid CMLauncher update receipt"
     );
     Ok(Some(active))
+}
+
+pub(crate) fn installed_update_version(root: &Path) -> Option<String> {
+    let active = receipt(&root.join(STATE_DIR)).ok()??;
+    parse_version(&active.version)?;
+    Some(active.version)
 }
 
 fn pkg_path(relative: &Path) -> bool {
@@ -434,19 +454,7 @@ pub fn stage_and_restart(update: &Update, mut progress: impl FnMut(u64, u64)) ->
         let stage = tempfile::Builder::new()
             .prefix("stage-")
             .tempdir_in(&state)?;
-        let mut archive = tempfile::tempfile_in(&state)?;
-        let url = format!(
-            "{REPO}/releases/download/{}/{}",
-            update.version,
-            archive_name()?
-        );
-        let response = client(Duration::from_secs(600))?
-            .get(url)
-            .send()?
-            .error_for_status()?;
-        receive(response, &mut archive, update, &mut progress)?;
-        extract(&mut archive, stage.path())?;
-        validate_binary(stage.path(), &update.version)?;
+        download_package(update, stage.path(), &mut progress)?;
         // Only directories with our lease file are owned by the updater.
         drop(lock_file(&stage.path().join("in-use.lock"))?);
         fs::rename(stage.path(), &target)?;
@@ -464,6 +472,19 @@ pub fn stage_and_restart(update: &Update, mut progress: impl FnMut(u64, u64)) ->
     atomic_json(&state.join("active.json"), &active)?;
     prune(&state, &active);
     Ok(())
+}
+
+pub(crate) fn download_package(
+    update: &Update,
+    directory: &Path,
+    mut progress: impl FnMut(u64, u64),
+) -> Result<()> {
+    let mut archive = tempfile::tempfile()?;
+    let url = format!("{REPO}/releases/download/{}/{}", update.version, archive_name()?);
+    let response = client(Duration::from_secs(600))?.get(url).send()?.error_for_status()?;
+    receive(response, &mut archive, update, &mut progress)?;
+    extract(&mut archive, directory)?;
+    validate_binary(directory, &update.version)
 }
 
 fn validate_binary(dir: &Path, version: &str) -> Result<()> {

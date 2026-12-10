@@ -1,5 +1,8 @@
 mod files;
+mod online;
 mod steam;
+#[cfg(windows)]
+mod windows;
 
 use anyhow::{ensure, Context, Result};
 use eframe::egui;
@@ -19,6 +22,15 @@ pub(crate) fn run_requested() -> Result<bool> {
     };
     if action == "--cmlauncher-full-version" {
         println!("{}", env!("CMLAUNCHER_VERSION"));
+        return Ok(true);
+    }
+    if action == "--setup-online" {
+        #[cfg(windows)]
+        let platform = windows::Setup::from_args(&mut args)?;
+        #[cfg(not(windows))]
+        let platform = online::Platform;
+        ensure!(args.next().is_none(), "Unexpected setup argument.");
+        open_setup(online::Setup::new(platform)?)?;
         return Ok(true);
     }
     #[cfg(windows)]
@@ -68,8 +80,13 @@ pub(crate) fn run_requested() -> Result<bool> {
         return Ok(false);
     };
     ensure!(args.next().is_none(), "Unexpected setup argument.");
-    let state = Setup::new(mode)?;
-    let mut options = crate::native_options(&crate::app::Options::default(), false);
+    open_setup(Setup::new(mode)?)?;
+    Ok(true)
+}
+
+fn open_setup(state: impl eframe::App + 'static) -> Result<()> {
+    // Setup uses the lightweight renderer so opening it does not require a DX12 device.
+    let mut options = crate::native_options(&crate::app::Options::default(), true);
     options.viewport = egui::ViewportBuilder::default()
         .with_title("CMLauncher Setup")
         .with_inner_size([660., 480.])
@@ -86,18 +103,14 @@ pub(crate) fn run_requested() -> Result<bool> {
         }),
     )
     .map_err(|error| anyhow::anyhow!("Open CMLauncher setup: {error}"))?;
-    Ok(true)
+    Ok(())
 }
 
 struct Setup {
     mode: Mode,
     target: String,
-    profiles: Vec<steam::Profile>,
-    selected: Option<usize>,
     desktop: bool,
-    add_steam: bool,
-    steam_running: bool,
-    restart_allowed: bool,
+    steam: steam::Options,
     pending: Option<mpsc::Receiver<Result<(), String>>>,
     installed: bool,
     error: Option<String>,
@@ -105,8 +118,6 @@ struct Setup {
 
 impl Setup {
     fn new(mode: Mode) -> Result<Self> {
-        let profiles = steam::profiles();
-        let selected = (profiles.len() == 1).then_some(0);
         let target = match &mode {
             Mode::Install(_) => files::destination()?,
             Mode::Steam(executable) => executable
@@ -115,17 +126,12 @@ impl Setup {
                 .into(),
             Mode::Uninstall(target) => target.clone(),
         };
-        let add_steam =
-            matches!(mode, Mode::Steam(_)) || (cfg!(target_os = "linux") && selected.is_some());
+        let steam = steam::Options::new(matches!(mode, Mode::Steam(_)))?;
         Ok(Self {
             mode,
             target: target.to_string_lossy().into_owned(),
-            profiles,
-            selected,
             desktop: false,
-            add_steam,
-            steam_running: steam::running()?,
-            restart_allowed: false,
+            steam,
             pending: None,
             installed: false,
             error: None,
@@ -143,15 +149,8 @@ impl Setup {
             Mode::Steam(path) => path.clone(),
             _ => target.join(files::executable()),
         };
-        let profile = self
-            .add_steam
-            .then(|| {
-                self.selected
-                    .and_then(|index| self.profiles.get(index).cloned())
-            })
-            .flatten();
+        let steam = self.steam.selection();
         let desktop = self.desktop;
-        let restart = self.restart_allowed;
         let (sender, receiver) = mpsc::channel();
         self.error = None;
         self.pending = Some(receiver);
@@ -163,7 +162,7 @@ impl Setup {
                     if let Some(source) = source {
                         files::install(&source, &target, desktop)?;
                     }
-                    if let Some(profile) = profile {
+                    if let Some((profile, restart)) = steam {
                         steam::add(&profile, &executable, restart)?;
                     }
                 }
@@ -186,7 +185,7 @@ impl eframe::App for Setup {
                 Ok(Err(error)) => {
                     self.error = Some(error);
                     self.pending = None;
-                    self.steam_running = steam::running().unwrap_or(true);
+                    self.steam.refresh_running();
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.error = Some("Setup stopped unexpectedly. Try again.".into());
@@ -229,25 +228,10 @@ impl eframe::App for Setup {
                         ui.label("Application files and generated desktop shortcuts will be removed. Your game library, saves, and Steam controller settings are kept.");
                         ui.add_space(12.);
                     } else {
-                        if !steam_only { ui.checkbox(&mut self.add_steam, "Add CMLauncher to Steam"); }
-                        if self.add_steam {
-                            egui::ComboBox::from_id_salt("steam-profile")
-                                .selected_text(self.selected.map(|index| self.profiles[index].label.as_str()).unwrap_or("Choose your Steam account"))
-                                .show_ui(ui, |ui| {
-                                    for (index, profile) in self.profiles.iter().enumerate() {
-                                        ui.selectable_value(&mut self.selected, Some(index), &profile.label);
-                                    }
-                                });
-                            if self.profiles.is_empty() { ui.label("Sign in to Steam once, then reopen setup to create its Gaming Mode shortcut."); }
-                            if self.steam_running {
-                                ui.add_space(8.);
-                                ui.label("Steam is running. Save and close any games before allowing a restart.");
-                                ui.checkbox(&mut self.restart_allowed, "Allow Steam to close and restart for shortcut setup");
-                            }
-                        }
+                        self.steam.show(ui, steam_only);
                     }
                     ui.add_space(16.);
-                    let ready = uninstall || (!self.add_steam || (self.selected.is_some() && (!self.steam_running || self.restart_allowed)));
+                    let ready = uninstall || self.steam.ready();
                     let label = if uninstall { "Uninstall" } else if steam_only { "Add to Steam" } else { "Install" };
                     if ui.add_enabled(ready, egui::Button::new(label).fill(egui::Color32::from_rgb(183, 28, 28))).clicked() { self.start(); }
                 });

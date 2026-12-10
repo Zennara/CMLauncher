@@ -17,6 +17,76 @@ pub(super) struct Profile {
     pub label: String,
 }
 
+pub(super) struct Options {
+    profiles: Vec<Profile>,
+    selected: Option<usize>,
+    enabled: bool,
+    running: bool,
+    restart: bool,
+}
+
+impl Options {
+    pub(super) fn new(steam_only: bool) -> Result<Self> {
+        let profiles = profiles();
+        let selected = (profiles.len() == 1).then_some(0);
+        let enabled = steam_only || (cfg!(target_os = "linux") && selected.is_some());
+        Ok(Self {
+            profiles,
+            selected,
+            enabled,
+            running: running()?,
+            restart: false,
+        })
+    }
+
+    pub(super) fn show(&mut self, ui: &mut eframe::egui::Ui, steam_only: bool) {
+        if !steam_only {
+            ui.checkbox(&mut self.enabled, "Add CMLauncher to Steam");
+        }
+        if !self.enabled {
+            return;
+        }
+        eframe::egui::ComboBox::from_id_salt("steam-profile")
+            .selected_text(
+                self.selected
+                    .map(|i| self.profiles[i].label.as_str())
+                    .unwrap_or("Choose your Steam account"),
+            )
+            .show_ui(ui, |ui| {
+                for (index, profile) in self.profiles.iter().enumerate() {
+                    ui.selectable_value(&mut self.selected, Some(index), &profile.label);
+                }
+            });
+        if self.profiles.is_empty() {
+            ui.label(
+                "Sign in to Steam once, then reopen setup to create its Gaming Mode shortcut.",
+            );
+        }
+        if self.running {
+            ui.label("Steam is running. Save and close any games before allowing a restart.");
+            ui.checkbox(
+                &mut self.restart,
+                "Allow Steam to close and restart for shortcut setup",
+            );
+        }
+    }
+
+    pub(super) fn selection(&self) -> Option<(Profile, bool)> {
+        if !self.enabled {
+            return None;
+        }
+        Some((self.profiles.get(self.selected?)?.clone(), self.restart))
+    }
+
+    pub(super) fn ready(&self) -> bool {
+        !self.enabled || (self.selected.is_some() && (!self.running || self.restart))
+    }
+
+    pub(super) fn refresh_running(&mut self) {
+        self.running = running().unwrap_or(true);
+    }
+}
+
 pub(super) fn profiles() -> Vec<Profile> {
     let mut profiles = Vec::new();
     for root in launcher_core::steam_roots() {

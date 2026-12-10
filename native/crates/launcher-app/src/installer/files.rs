@@ -10,11 +10,14 @@ use std::{
 
 const RECEIPT: &str = ".cmlauncher-install.json";
 const ID: &str = "cmlauncher-native-v1";
+const DESKTOP_ENTRY: &str = "io.github.zennara.CMLauncher.desktop";
 
 #[derive(Default, Serialize, Deserialize)]
 struct Receipt {
     id: String,
     files: BTreeMap<String, String>,
+    #[serde(default)]
+    version: Option<String>,
     #[serde(default)]
     shortcuts: BTreeMap<PathBuf, Vec<String>>,
     #[serde(default)]
@@ -102,10 +105,108 @@ fn receipt(target: &Path) -> Result<Option<Receipt>> {
 
 fn valid_shortcut_name(path: &Path) -> bool {
     path.file_name().is_some_and(|name| {
-        name == "io.github.zennara.CMLauncher.desktop"
+        name == DESKTOP_ENTRY
             || (cfg!(windows)
                 && (name == "CMLauncher.lnk" || name == "CMLauncher Installer Validation.lnk"))
     })
+}
+
+pub(super) fn installed(target: &Path) -> Result<bool> {
+    Ok(receipt(target)?.is_some_and(|r| r.phase != Phase::Removed))
+}
+
+#[cfg(windows)]
+pub(super) fn owns_shortcut(target: &Path, path: &Path) -> Result<bool> {
+    Ok(receipt(target)?.is_some_and(|r| r.shortcuts.contains_key(path)))
+}
+
+pub(super) fn installed_version(target: &Path) -> Option<String> {
+    let record = receipt(target).ok()??;
+    if record.phase == Phase::Installing && record.version.is_some() {
+        return record.version;
+    }
+    if let Some(version) = crate::self_update::installed_update_version(target) {
+        return Some(version);
+    }
+    if let Some(version) = record.version {
+        return Some(version);
+    }
+    // Receipts from the original installer did not record the version.
+    let exe = target.join(executable());
+    launcher_core::ensure_no_links(&exe).ok()?;
+    let output =
+        super::steam::hidden(std::process::Command::new(exe).arg("--cmlauncher-bundle-version"))
+            .output()
+            .ok()?;
+    let version = String::from_utf8(output.stdout).ok()?.trim().to_owned();
+    (output.status.success() && crate::release_version::parse(&version).is_some())
+        .then_some(version)
+}
+
+#[cfg(target_os = "linux")]
+fn location_record() -> Result<PathBuf> {
+    Ok(data_home()?.join("cmlauncher/install-location.json"))
+}
+
+#[cfg(target_os = "linux")]
+fn recorded_location() -> Result<Option<PathBuf>> {
+    let path = location_record()?;
+    launcher_core::ensure_no_links(&path)?;
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let root: PathBuf = serde_json::from_slice(&fs::read(path)?)?;
+    ensure!(root.is_absolute(), "The installation location is invalid.");
+    Ok(Some(root))
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn installed_location() -> Result<Option<PathBuf>> {
+    if let Some(root) = recorded_location()? {
+        if installed(&root)? {
+            return Ok(Some(root));
+        }
+    }
+    // The original Linux installer only registered its location in the menu entry.
+    let path = data_home()?.join("applications").join(DESKTOP_ENTRY);
+    let entry = match fs::read_to_string(&path) {
+        Ok(entry) => entry,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let Some(icon) = entry.lines().find_map(|line| line.strip_prefix("Icon=")) else {
+        return Ok(None);
+    };
+    // Decode the escapes used by desktop_string to locate custom installation folders.
+    let mut decoded = String::new();
+    let mut chars = icon.chars();
+    while let Some(c) = chars.next() {
+        decoded.push(if c == '\\' {
+            match chars.next() {
+                Some('\\') => '\\',
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some('t') => '\t',
+                _ => return Ok(None),
+            }
+        } else {
+            c
+        });
+    }
+    let icon = Path::new(&decoded);
+    if let Some(root) = icon
+        .parent()
+        .filter(|_| icon.is_absolute() && icon.ends_with("cmlauncher.png"))
+    {
+        if receipt(root)
+            .ok()
+            .flatten()
+            .is_some_and(|r| r.phase != Phase::Removed && r.shortcuts.contains_key(&path))
+        {
+            return Ok(Some(root.to_path_buf()));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(windows)]
@@ -256,6 +357,15 @@ fn launch_guard_at(exe: &Path) -> Result<Option<fs::File>> {
 }
 
 pub(super) fn install(source: &Path, target: &Path, desktop: bool) -> Result<()> {
+    install_version(source, target, desktop, env!("CMLAUNCHER_BASE_VERSION"))
+}
+
+pub(super) fn install_version(
+    source: &Path,
+    target: &Path,
+    desktop: bool,
+    version: &str,
+) -> Result<()> {
     let source = source
         .canonicalize()
         .context("Open the installer package")?;
@@ -282,7 +392,7 @@ pub(super) fn install(source: &Path, target: &Path, desktop: bool) -> Result<()>
         package.contains_key(helper),
         "The Steam helper is missing from the setup package."
     );
-    install_locked(&package, target, desktop, previous)
+    install_locked(&package, target, desktop, version, previous)
 }
 
 fn validate_existing_target(target: &Path) -> Result<Option<Receipt>> {
@@ -298,15 +408,33 @@ fn validate_existing_target(target: &Path) -> Result<Option<Receipt>> {
     Ok(previous)
 }
 
+pub(super) fn check_destination(target: &Path) -> Result<()> {
+    ensure!(
+        target.is_absolute(),
+        "Choose an absolute installation folder."
+    );
+    launcher_core::ensure_no_links(target)?;
+    validate_existing_target(target)?;
+    Ok(())
+}
+
 fn install_locked(
     package: &BTreeMap<String, PathBuf>,
     target: &Path,
     desktop: bool,
+    version: &str,
     previous: Option<Receipt>,
 ) -> Result<()> {
     let mut next = previous.unwrap_or_default();
     next.id = ID.into();
     next.phase = Phase::Installing;
+    let obsolete: Vec<_> = next
+        .files
+        .iter()
+        .filter(|(name, _)| name.as_str() != "cmlauncher.png" && !package.contains_key(*name))
+        .map(|(name, checksum)| (name.clone(), checksum.clone()))
+        .collect();
+    next.version = Some(version.into());
     for (name, path) in package {
         let destination = target.join(name);
         launcher_core::ensure_no_links(&destination)?;
@@ -320,11 +448,17 @@ fn install_locked(
     }
     let icon = include_bytes!("../../assets/cmlauncher.png");
     let icon_path = target.join("cmlauncher.png");
+    launcher_core::ensure_no_links(&icon_path)?;
     ensure!(
         !icon_path.exists() || next.files.contains_key("cmlauncher.png"),
         "An unregistered icon is in the installation folder."
     );
     next.files.insert("cmlauncher.png".into(), digest(icon));
+    let active = target.join(".cmlauncher-updates/active.json");
+    launcher_core::ensure_no_links(&active)?;
+    for (name, _) in &obsolete {
+        launcher_core::ensure_no_links(&target.join(name))?;
+    }
     launcher_core::atomic_json(&target.join(RECEIPT), &next)?;
     for (name, path) in package
         .iter()
@@ -340,8 +474,15 @@ fn install_locked(
             "An installed file could not be verified: {name}"
         );
     }
+    for (name, checksum) in obsolete {
+        let path = target.join(&name);
+        launcher_core::ensure_no_links(&path)?;
+        if path.is_file() && digest(&fs::read(&path)?) == checksum {
+            fs::remove_file(path)?;
+        }
+        next.files.remove(&name);
+    }
     // A new installer package supersedes an old updater activation, while keeping its cache available.
-    let active = target.join(".cmlauncher-updates/active.json");
     launcher_core::ensure_no_links(&active)?;
     if active.is_file() {
         fs::remove_file(active)?;
@@ -365,13 +506,13 @@ fn register_linux(target: &Path, desktop: bool, receipt: &mut Receipt) -> Result
         target.join("steam-helper/SteamHelper"),
         fs::Permissions::from_mode(0o755),
     )?;
+    launcher_core::atomic_json(&location_record()?, &target)?;
     let quote = crate::redux_app::desktop_argument;
     let entry = format!("[Desktop Entry]\nVersion=1.0\nType=Application\nName=CMLauncher\nComment=Launch CastleMiner games\nExec={}\nIcon={}\nTerminal=false\nCategories=Game;\nActions=Uninstall;\nX-CMLauncher-Owner=launcher-v1\n\n[Desktop Action Uninstall]\nName=Uninstall CMLauncher\nExec={} --uninstall-launcher\n",
         quote(exe.to_str().context("Launcher path is not Unicode")?),
         crate::redux_app::desktop_string(target.join("cmlauncher.png").to_str().context("Icon path is not Unicode")?),
         quote(exe.to_str().unwrap()));
-    let filename = "io.github.zennara.CMLauncher.desktop";
-    let mut shortcuts = vec![data_home()?.join("applications").join(filename)];
+    let mut shortcuts = vec![data_home()?.join("applications").join(DESKTOP_ENTRY)];
     if desktop {
         let home = PathBuf::from(std::env::var_os("HOME").context("HOME is unavailable")?);
         let output = std::process::Command::new("xdg-user-dir")
@@ -385,14 +526,28 @@ fn register_linux(target: &Path, desktop: bool, receipt: &mut Receipt) -> Result
         let directory = path
             .filter(|path| path.is_absolute() && path != &home)
             .unwrap_or_else(|| home.join("Desktop"));
-        shortcuts.push(directory.join(filename));
+        shortcuts.push(directory.join(DESKTOP_ENTRY));
+    }
+    // Repair also restores a previously selected desktop shortcut if it went missing.
+    for path in receipt.shortcuts.keys() {
+        if !shortcuts.contains(path) {
+            shortcuts.push(path.clone());
+        }
     }
     for path in shortcuts {
         launcher_core::ensure_no_links(&path)?;
         if path.exists() {
             let existing = fs::read(&path)?;
-            ensure!(receipt.shortcuts.get(&path).is_some_and(|known| known.contains(&digest(&existing))),
-                "The shortcut at {} has been edited or belongs to another installation. Move or rename it, then try again.", path.display());
+            let known = receipt.shortcuts.get(&path).with_context(|| {
+                format!(
+                    "The shortcut at {} is already in use. Move or rename it, then try again.",
+                    path.display()
+                )
+            })?;
+            if !known.contains(&digest(&existing)) {
+                println!("Kept the edited shortcut at {}.", path.display());
+                continue;
+            }
         }
         let digest = digest(entry.as_bytes());
         receipt
@@ -484,7 +639,13 @@ pub(super) fn uninstall(target: &Path) -> Result<()> {
         launcher_core::atomic_json(&target.join(RECEIPT), &receipt)?;
     }
     #[cfg(not(windows))]
-    fs::remove_file(target.join(RECEIPT))?;
+    {
+        #[cfg(target_os = "linux")]
+        if recorded_location()?.as_deref() == Some(target) {
+            fs::remove_file(location_record()?)?;
+        }
+        fs::remove_file(target.join(RECEIPT))?;
+    }
     Ok(())
 }
 
@@ -533,6 +694,32 @@ mod tests {
             b"helper",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn rejected_version_change_keeps_old_dependencies_and_ready_receipt() {
+        let work = tempfile::tempdir().unwrap();
+        let source = work.path().join("source");
+        let target = work.path().join("target");
+        package(&source);
+        fs::create_dir_all(target.join("steam-helper")).unwrap();
+        let obsolete = "steam-helper/old-dependency.dll";
+        fs::write(target.join(obsolete), b"old dependency").unwrap();
+        fs::write(target.join("cmlauncher.png"), b"unregistered icon").unwrap();
+        let previous = Receipt {
+            id: ID.into(),
+            files: BTreeMap::from([(obsolete.into(), digest(b"old dependency"))]),
+            version: Some("v2.0.0".into()),
+            ..Default::default()
+        };
+        launcher_core::atomic_json(&target.join(RECEIPT), &previous).unwrap();
+
+        let error = install_version(&source, &target, false, "v1.0.0").unwrap_err();
+        assert!(error.to_string().contains("unregistered icon"));
+        assert_eq!(fs::read(target.join(obsolete)).unwrap(), b"old dependency");
+        let after = receipt(&target).unwrap().unwrap();
+        assert!(after.phase == Phase::Ready);
+        assert_eq!(after.version.as_deref(), Some("v2.0.0"));
     }
 
     #[test]

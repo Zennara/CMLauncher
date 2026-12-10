@@ -23,12 +23,16 @@ ShowInstDetails show
 ShowUninstDetails show
 
 !define MUI_ABORTWARNING
+!ifdef ONLINE
+SilentInstall silent
+!else
 !define MUI_FINISHPAGE_RUN "$INSTDIR\cmlauncher.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open CMLauncher"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
+!endif
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
@@ -59,6 +63,16 @@ Function un.onInit
     !insertmacro SetupLock
 FunctionEnd
 
+!ifdef ONLINE
+Section "CMLauncher Setup"
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File "${PACKAGE}/cmlauncher.exe"
+    WriteUninstaller "$PLUGINSDIR\Uninstall.exe"
+    ExecWait '"$PLUGINSDIR\cmlauncher.exe" --setup-online ${PRODUCT_ID} "$PLUGINSDIR\Uninstall.exe" "$SMPROGRAMS" "$DESKTOP"' $0
+    SetErrorLevel $0
+SectionEnd
+!else
 Section "CMLauncher (required)" APP
     SectionIn RO
     ReadRegStr $0 HKCU "Software\${PRODUCT_ID}" "InstallDir"
@@ -113,6 +127,7 @@ Section /o "Add CMLauncher to Steam" STEAM
     ; The launcher asks which Steam account to use and collects restart permission.
     ExecWait '"$INSTDIR\cmlauncher.exe" --setup-steam'
 SectionEnd
+!endif
 
 Section "Uninstall"
     InitPluginsDir

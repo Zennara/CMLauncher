@@ -8,6 +8,18 @@ CMLauncher also installs CMZ Redux from its native Windows and Linux releases.
 
 Download the installer for your platform from the [CMLauncher releases](https://github.com/Zennara/CMLauncher/releases).
 
+The online setup downloads the latest stable compatible launcher by default. If
+only previews are available, it defaults to the latest preview. Pick any listed
+version to install it. On a computer with a registered copy, open the same setup
+file to change versions, repair the installed version, or uninstall. Repair
+requires that version to still be available for download. Uninstall works without
+internet. After setup, CMLauncher handles updates through its usual update prompt.
+
+- Windows online setup: `CMLauncher-Online-Setup-windows-x64.exe`.
+- Linux and SteamOS online setup: `CMLauncher-Online-Install-linux-x64.desktop`.
+
+The complete installers also work offline:
+
 - On Windows, open `CMLauncher-Setup-windows-x64.exe`. Setup installs for the current user, creates a Start menu shortcut, and registers an uninstaller in Installed Apps. Desktop and Steam shortcuts are optional.
 - On Linux, Steam Deck, and Steam Machine, open `CMLauncher-Install-linux-x64.desktop` and approve the desktop's launch prompt. This single file contains the complete package and opens graphical setup. The default installation folder is `$XDG_DATA_HOME/cmlauncher/app`, or `~/.local/share/cmlauncher/app`. Setup creates an application menu entry and offers desktop and Steam shortcuts.
 
@@ -212,6 +224,11 @@ packages only; they do not push, publish, update the old launcher, or touch save
 Ship the helper's `third-party/` folder with it.
 
 Add `-InstallerDirectory <new-installer-folder>` to the Windows build to create its setup executable. NSIS must be installed on the build machine. On Linux use `bash native/scripts/build.sh <new-package> <build-cache> "" <new-installer-folder>` to create the self-contained desktop installer. Installer builds use the clean release version from `native/VERSION`. Both installers can also be built from an existing complete package with `python3 native/scripts/package-installer.py <package> windows-x64|linux-x64 <new-installer-folder>`. The packager uses the executable's actual version, including a development commit suffix when present, and writes a SHA-256 file beside the installer.
+
+Add `--bootstrap` to `package-installer.py` to build the online setup file for
+that platform. Reuse it across launcher releases. Each new launcher release
+still needs the platform update archives described below. Online setup uses
+the same archives and verifies the size and SHA-256 reported by GitHub.
 
 Use `cmlauncher --data-dir <isolated-fixture> --smoke-output <new-folder>` for
 nineteen native screenshots and a JSON report, including Redux installation progress and patch notes,

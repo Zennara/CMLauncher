@@ -23,8 +23,8 @@ def nsis_string(value):
     return value.replace('$', '$$').replace('"', '$\\"')
 
 
-def windows(package, destination, version, makensis, validation):
-    target = destination / 'CMLauncher-Setup-windows-x64.exe'
+def windows(package, destination, version, makensis, validation, bootstrap):
+    target = destination / ('CMLauncher-Online-Setup-windows-x64.exe' if bootstrap else 'CMLauncher-Setup-windows-x64.exe')
     script = Path(__file__).with_name('installer-windows.nsi').resolve()
     icon = script.parents[1] / 'crates/launcher-app/assets/cmlauncher.ico'
     compiler = makensis or shutil.which('makensis')
@@ -43,6 +43,8 @@ def windows(package, destination, version, makensis, validation):
                                     for path in sorted(directories, key=lambda p: len(p.parts), reverse=True)) + '\n', encoding='utf-8')
         output = work / target.name
         values = {'PACKAGE': str(package), 'OUTPUT': str(output), 'ICON': str(icon), 'EMPTY_DIRS': str(cleanup), 'VERSION': version}
+        if bootstrap:
+            values['ONLINE'] = '1'
         if validation:
             values.update(PRODUCT_ID='CMLauncherInstallerValidation', APP_TITLE='CMLauncher Installer Validation')
         prefix = '/D' if os.name == 'nt' else '-D'
@@ -52,13 +54,13 @@ def windows(package, destination, version, makensis, validation):
     return target
 
 
-def linux(package, destination, version):
-    target = destination / 'CMLauncher-Install-linux-x64.desktop'
+def linux(package, destination, version, bootstrap):
+    target = destination / ('CMLauncher-Online-Install-linux-x64.desktop' if bootstrap else 'CMLauncher-Install-linux-x64.desktop')
     with tempfile.TemporaryDirectory(dir=destination) as work:
         work = Path(work)
         archive = work / 'package.tar.gz'
         with tarfile.open(archive, 'w:gz', compresslevel=6) as out:
-            for file in sorted(package.rglob('*')):
+            for file in ([package / 'cmlauncher'] if bootstrap else sorted(package.rglob('*'))):
                 if file.is_file():
                     out.add(file, arcname=file.relative_to(package).as_posix(), recursive=False)
         checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -84,6 +86,10 @@ tar -xzf "$work/package.tar.gz" -C "$work/package" || fail 'The setup package co
 chmod +x "$work/package/cmlauncher" "$work/package/steam-helper/SteamHelper"
 "$work/package/cmlauncher" --install-from "$work/package" > "$work/setup.log" 2>&1 || fail "$(cat "$work/setup.log")"
 '''.replace('CHECKSUM', checksum)
+        if bootstrap:
+            script = script.replace('chmod +x "$work/package/cmlauncher" "$work/package/steam-helper/SteamHelper"',
+                                    'chmod +x "$work/package/cmlauncher"')
+            script = script.replace('--install-from "$work/package"', '--setup-online')
         # Keep the multiline shell program inside one Desktop Entry argument.
         script = 'eval "$(printf %s ' + "'" + base64.b64encode(script.encode()).decode() + "'" + ' | base64 -d)"'
         output = work / target.name
@@ -107,6 +113,7 @@ def main():
     parser.add_argument('destination', type=Path)
     parser.add_argument('--makensis', type=Path)
     parser.add_argument('--validation', action='store_true', help='Use isolated Windows registration names for installer tests.')
+    parser.add_argument('--bootstrap', action='store_true', help='Build an online installer that downloads a published release at setup time.')
     args = parser.parse_args()
     package = args.package.resolve(strict=True)
     destination = args.destination.resolve()
@@ -124,9 +131,9 @@ def main():
         parser.error('The packaged launcher version does not match native/VERSION.')
     destination.mkdir(parents=True, exist_ok=True)
     if args.platform == 'windows-x64':
-        target = windows(package, destination, version, args.makensis, args.validation)
+        target = windows(package, destination, version, args.makensis, args.validation, args.bootstrap)
     else:
-        target = linux(package, destination, version)
+        target = linux(package, destination, version, args.bootstrap)
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     target.with_name(target.name + '.sha256').write_text(f'{digest}  {target.name}\n', encoding='ascii')
     print(f'Built {target}')
