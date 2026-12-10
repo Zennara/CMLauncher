@@ -256,4 +256,6 @@ before building. Pass `-UpdateArchiveDirectory <release-dir>` to the Windows bui
 or pass `<release-dir>` as the Linux build's third argument. Attach the generated
 `cmlauncher-native-windows-x64.tar.gz` and `cmlauncher-native-linux-x64.tar.gz` to
 the corresponding CMLauncher GitHub release and put the user-facing changelog in
-the release body.
+the release body. Reuse the existing online setup files for routine releases.
+Build complete offline installers only when needed. For routine releases, omit
+`-InstallerDirectory` on Windows and the fourth build argument on Linux.
