@@ -1,14 +1,15 @@
 param(
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
     [string]$ArtifactsDirectory = "$env:LOCALAPPDATA/CMLauncher/build",
-    [string]$UpdateArchiveDirectory
+    [string]$UpdateArchiveDirectory,
+    [string]$InstallerDirectory
 )
 $ErrorActionPreference = 'Stop'
 $nativeRoot = Split-Path $PSScriptRoot -Parent
 $repoRoot = Split-Path $nativeRoot -Parent
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw 'OutputDirectory must be new. Existing packages are never overwritten.' }
-if ($UpdateArchiveDirectory) { $env:CMLAUNCHER_RELEASE_BUILD = '1' }
+if ($UpdateArchiveDirectory -or $InstallerDirectory) { $env:CMLAUNCHER_RELEASE_BUILD = '1' }
 if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $ArtifactsDirectory 'rust' }
 & cargo build --locked --release --manifest-path (Join-Path $nativeRoot 'Cargo.toml') -p cmlauncher
 if ($LASTEXITCODE -ne 0) { throw 'Rust build failed.' }
@@ -26,5 +27,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Package artwork audit failed.' }
 if ($UpdateArchiveDirectory) {
     & python (Join-Path $PSScriptRoot 'package-update.py') $output windows-x64 $UpdateArchiveDirectory
     if ($LASTEXITCODE -ne 0) { throw 'Native update package failed.' }
+}
+if ($InstallerDirectory) {
+    & python (Join-Path $PSScriptRoot 'package-installer.py') $output windows-x64 $InstallerDirectory
+    if ($LASTEXITCODE -ne 0) { throw 'Windows installer packaging failed.' }
 }
 Write-Output "Built $output. Run cmlauncher.exe. No installation or user-data migration was performed."

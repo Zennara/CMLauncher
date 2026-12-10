@@ -4,7 +4,20 @@ Rust/egui launcher with a private C# SteamKit2 helper for CastleMiner Z and
 CastleMiner Warfare. It does not invoke or link the old DepotDownloader project.
 CMLauncher also installs CMZ Redux from its native Windows and Linux releases.
 
-## Run
+## Install
+
+Download the installer for your platform from the [CMLauncher releases](https://github.com/Zennara/CMLauncher/releases).
+
+- On Windows, open `CMLauncher-Setup-windows-x64.exe`. Setup installs for the current user, creates a Start menu shortcut, and registers an uninstaller in Installed Apps. Desktop and Steam shortcuts are optional.
+- On Linux, Steam Deck, and Steam Machine, open `CMLauncher-Install-linux-x64.desktop` and approve the desktop's launch prompt. This single file contains the complete package and opens graphical setup. The default installation folder is `$XDG_DATA_HOME/cmlauncher/app`, or `~/.local/share/cmlauncher/app`. Setup creates an application menu entry and offers desktop and Steam shortcuts.
+
+For SteamOS Gaming Mode, select **Add CMLauncher to Steam** and choose the Steam account to use. If Steam is open, setup asks permission to close and restart it. Save and close any active games before allowing that restart. Setup keeps the other Steam shortcuts and creates a backup before changing the shortcut file. The new shortcut opens CMLauncher fullscreen, where **Play** launches the selected game.
+
+The included Steam helper is self-contained. Installing CMLauncher does not require a .NET or Rust SDK. Linux still requires the graphical runtime libraries listed below. The launcher uses the same game library and saves after setup and subsequent updates.
+
+Uninstall from Windows Installed Apps, or use the Linux application entry's **Uninstall CMLauncher** action. Linux also supports `cmlauncher --uninstall-launcher`. Uninstall removes application files and matching generated OS shortcuts. Game libraries, saves, edited shortcuts, and Steam shortcut/controller settings are retained.
+
+## Portable packages
 
 Windows: extract the complete package and run `cmlauncher.exe`.
 Windows uses Direct3D 12 with synchronized presentation. Use `--opengl` to
@@ -197,6 +210,8 @@ Package Windows with `native/scripts/build.ps1 -OutputDirectory <new-folder>
 `bash native/scripts/build.sh <new-folder> <build-cache>`. These build local
 packages only; they do not push, publish, update the old launcher, or touch saves.
 Ship the helper's `third-party/` folder with it.
+
+Add `-InstallerDirectory <new-installer-folder>` to the Windows build to create its setup executable. NSIS must be installed on the build machine. On Linux use `bash native/scripts/build.sh <new-package> <build-cache> "" <new-installer-folder>` to create the self-contained desktop installer. Installer builds use the clean release version from `native/VERSION`. Both installers can also be built from an existing complete package with `python3 native/scripts/package-installer.py <package> windows-x64|linux-x64 <new-installer-folder>`. The packager uses the executable's actual version, including a development commit suffix when present, and writes a SHA-256 file beside the installer.
 
 Use `cmlauncher --data-dir <isolated-fixture> --smoke-output <new-folder>` for
 nineteen native screenshots and a JSON report, including Redux installation progress and patch notes,
