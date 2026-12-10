@@ -258,7 +258,7 @@ impl Keyboard {
             let height = ((ctx.content_rect().height() - 120.) / 5.).clamp(22., 40.);
             ui.set_width(width);
             ui.horizontal(|ui| {
-                ui.heading("On-screen keyboard");
+                ui.label(field_name);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button("×").on_hover_text("Cancel").clicked() {
                         ui.close();
@@ -266,7 +266,6 @@ impl Keyboard {
                 });
             });
             ui.separator();
-            ui.label(field_name);
             let id = egui::Id::new(DRAFT_ID);
             if self.selection_changed {
                 let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
