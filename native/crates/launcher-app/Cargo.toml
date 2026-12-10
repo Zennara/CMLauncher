@@ -10,6 +10,7 @@ anyhow = "1"
 libloading = "0.8"
 tempfile = "3"
 sha2 = "0.10"
+crc32fast = "1"
 semver = "1"
 flate2 = "1"
 tar = { version = "0.4", default-features = false }

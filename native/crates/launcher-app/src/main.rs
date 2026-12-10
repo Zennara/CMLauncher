@@ -4,6 +4,7 @@ mod app;
 mod block_art;
 mod controller;
 mod helper;
+mod installer;
 mod keyboard;
 mod local_art;
 mod platform_keyboard;
@@ -21,6 +22,10 @@ fn main() {
 }
 
 fn run() -> anyhow::Result<()> {
+    if installer::run_requested()? {
+        return Ok(());
+    }
+    let _installation_guard = installer::launch_guard()?;
     if self_update::run_pending()? {
         return Ok(());
     }

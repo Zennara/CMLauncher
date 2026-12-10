@@ -644,6 +644,7 @@ name = "cmlauncher"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "crc32fast",
  "eframe",
  "embed-resource",
  "flate2",

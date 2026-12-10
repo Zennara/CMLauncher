@@ -424,7 +424,7 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn atomic_write(path: &Path, bytes: &[u8], executable: bool) -> Result<()> {
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8], executable: bool) -> Result<()> {
     launcher_core::ensure_no_links(path)?;
     let parent = path.parent().context("Registration file has no parent")?;
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
@@ -493,7 +493,7 @@ fn library_path(app: &NativeApp) -> Result<OsString> {
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn desktop_string(value: &str) -> String {
+pub(crate) fn desktop_string(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('\n', "\\n")
@@ -502,7 +502,7 @@ fn desktop_string(value: &str) -> String {
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn desktop_argument(value: &str) -> String {
+pub(crate) fn desktop_argument(value: &str) -> String {
     let mut argument = String::from("\"");
     for character in value.chars() {
         if matches!(character, '"' | '`' | '$' | '\\') {
@@ -569,7 +569,7 @@ fn windows_shortcut(app: &NativeApp, applications: &Path) -> Result<Vec<u8>> {
 }
 
 #[cfg(windows)]
-fn powershell_json(script: &str, payload: &serde_json::Value) -> Result<Vec<u8>> {
+pub(crate) fn powershell_json(script: &str, payload: &serde_json::Value) -> Result<Vec<u8>> {
     use std::os::windows::process::CommandExt;
     let system =
         PathBuf::from(std::env::var_os("SystemRoot").context("SystemRoot is unavailable")?);
