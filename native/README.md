@@ -45,10 +45,12 @@ back to `~/.local/share/.castleminer`. Use `--data-dir PATH` for another library
 No saved WPF passwords are imported. Native settings use a separate
 `native-launcher-settings.json` file.
 
-At startup, sign in to Steam or choose **Proceed offline**. A saved Steam session
-is restored automatically. Offline mode allows local games, folder imports, and
-cached versions; the Install button is disabled for versions that need a Steam
-download. Open the account header to sign in later.
+At startup, choose **Sign in with QR code**, **Sign in with password**, or
+**Proceed offline**. Scan the QR code with Steam Mobile and approve it in the app.
+Password sign-in still supports the verification method Steam requires, including
+email codes for accounts that use them. A saved Steam session is restored
+automatically. Offline mode allows local games, folder imports, and cached
+versions. Open the account header to sign in later.
 
 ### Launcher artwork
 

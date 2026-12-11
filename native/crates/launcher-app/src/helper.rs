@@ -19,11 +19,15 @@ pub struct Event {
     #[serde(default)]
     pub protocol: Option<u32>,
     #[serde(default)]
+    pub operations: Vec<String>,
+    #[serde(default)]
     pub operation: String,
     #[serde(default)]
     pub message: String,
     #[serde(default)]
     pub challenge_id: String,
+    #[serde(default)]
+    pub qr_url: String,
     #[serde(default)]
     pub method: String,
     #[serde(default)]
@@ -195,6 +199,10 @@ mod tests {
         assert_eq!(hello.id, "hello-42");
         assert_eq!(hello.kind, "hello");
         assert_eq!(hello.protocol, Some(2));
+        assert!(hello
+            .operations
+            .iter()
+            .any(|operation| operation == "login_qr"));
         helper.send(serde_json::json!({"id":"download-43","command":"download","app_id":253430,"depot_id":253431,"manifest_id":"4451772915347819054","destination":"unused"})).unwrap();
         let error = helper
             .events

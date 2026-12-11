@@ -76,7 +76,7 @@ internal sealed class Host : IAsyncDisposable
                 switch (command)
                 {
                     case "hello":
-                        Wire.Send(new { id, type = "hello", protocol = 2, version = "1.1.0", operations = new[] { "login", "login_refresh", "download", "auth_response", "cancel", "quit" } });
+                        Wire.Send(new { id, type = "hello", protocol = 2, version = "1.2.0", operations = new[] { "login", "login_qr", "login_refresh", "download", "auth_response", "cancel", "quit" } });
                         break;
                     case "auth_response":
                         var challenge = Wire.Text(request, "challenge_id", 128);
@@ -92,6 +92,7 @@ internal sealed class Host : IAsyncDisposable
                     case "quit":
                         return;
                     case "login":
+                    case "login_qr":
                     case "login_refresh":
                     case "download":
                         if (operation is { IsCompleted: false }) throw new UserError("Another Steam operation is active.");
@@ -113,16 +114,18 @@ internal sealed class Host : IAsyncDisposable
     private async Task Execute(string id, string command, JsonElement request, CancellationToken token)
     {
         var completed = false;
+        var signingIn = command is "login" or "login_qr" or "login_refresh";
         try
         {
-            if (command is "login" or "login_refresh")
+            if (signingIn)
             {
-                var username = Wire.Text(request, "username", 256);
+                var qr = command == "login_qr";
+                var username = qr ? "" : Wire.Text(request, "username", 256);
                 var restoring = command == "login_refresh";
-                var password = restoring ? "" : Wire.Text(request, "password", 1024);
+                var password = qr || restoring ? "" : Wire.Text(request, "password", 1024);
                 var refreshToken = restoring ? Wire.Text(request, "refresh_token", 16384) : "";
                 if (restoring) AuthValidation.ValidateRefresh(username, refreshToken);
-                else if (string.IsNullOrWhiteSpace(username) || password.Length == 0)
+                else if (!qr && (string.IsNullOrWhiteSpace(username) || password.Length == 0))
                     throw new UserError("Enter a Steam account name and password.");
                 if (steam != null) await steam.DisposeAsync();
                 steam = new SteamSession(message =>
@@ -132,6 +135,7 @@ internal sealed class Host : IAsyncDisposable
                 }, profile => Wire.Send(new { id = "", type = "profile", steam_id = profile.SteamId, persona_name = profile.PersonaName, avatar_hash = profile.AvatarHash }));
                 Wire.Send(new { id, type = "status", message = "Connecting to Steam." });
                 if (restoring) await steam.LoginRefresh(username, refreshToken, token);
+                else if (qr) await steam.LoginQr(url => Wire.Send(new { id, type = "qr_challenge", qr_url = url }), token);
                 else await steam.Login(username, password, new Authenticator(this, id, token), token);
                 steam.AnnounceLogin(() =>
                 {
@@ -165,7 +169,7 @@ internal sealed class Host : IAsyncDisposable
         {
             foreach (var challenge in challenges)
                 if (challenges.TryRemove(challenge.Key, out var pending)) pending.TrySetCanceled();
-            if ((command is "login" or "login_refresh") && !completed && steam != null)
+            if (signingIn && !completed && steam != null)
             {
                 await steam.DisposeAsync();
                 steam = null;

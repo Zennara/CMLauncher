@@ -104,6 +104,36 @@ internal sealed class SteamSession : IAsyncDisposable
         await LogOn(username, refreshToken, true, timeout.Token);
     }
 
+    public async Task LoginQr(Action<string> showCode, CancellationToken cancellation)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation, state.Disconnected);
+        timeout.CancelAfter(TimeSpan.FromMinutes(5));
+        var token = timeout.Token;
+        Client.Connect();
+        await connected.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
+        var session = await Client.Authentication.BeginAuthSessionViaQRAsync(new AuthSessionDetails
+        {
+            DeviceFriendlyName = "CastleMiner Launcher",
+            IsPersistentSession = true
+        }).WaitAsync(token);
+        void PublishCode()
+        {
+            if (!token.IsCancellationRequested) showCode(session.ChallengeURL);
+        }
+        session.ChallengeURLChanged = PublishCode;
+        try
+        {
+            PublishCode();
+            var result = await session.PollingWaitForResultAsync(token);
+            await LogOn(result.AccountName, result.RefreshToken, false, token);
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested && !state.Disconnected.IsCancellationRequested)
+        {
+            throw new UserError("Steam QR sign-in timed out. Request a new code.");
+        }
+        finally { session.ChallengeURLChanged = null; }
+    }
+
     private async Task LogOn(string username, string refreshToken, bool restoring, CancellationToken token)
     {
         user.LogOn(new SteamUser.LogOnDetails

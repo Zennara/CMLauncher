@@ -129,6 +129,7 @@ enum VaultResult {
 enum LoginSecret {
     Password(String),
     Refresh(String),
+    Qr,
 }
 enum Job {
     Artwork(Box<assets::Artwork>),
@@ -195,6 +196,8 @@ pub struct Launcher {
     avatar_hash: String,
     avatar: Option<egui::TextureHandle>,
     login_pending: Option<(String, LoginSecret)>,
+    show_password_sign_in: bool,
+    qr_sign_in: Option<auth::QrSignIn>,
     operation: String,
     challenge: Option<Challenge>,
     pending_download: Option<PendingDownload>,
@@ -321,6 +324,8 @@ impl Launcher {
             avatar_hash: String::new(),
             avatar: None,
             login_pending: None,
+            show_password_sign_in: false,
+            qr_sign_in: None,
             operation: String::new(),
             challenge: None,
             pending_download: None,
@@ -572,6 +577,7 @@ impl Launcher {
             self.active_request.clear();
             self.operation.clear();
             self.challenge = None;
+            self.qr_sign_in = None;
             self.message = "Sign-in canceled.".into();
         } else {
             let id = self.request_id("cancel");
@@ -579,7 +585,7 @@ impl Launcher {
             self.message = "Canceling…".into();
         }
     }
-    fn poll_helper(&mut self) {
+    fn poll_helper(&mut self, ctx: &egui::Context) {
         let events: Vec<_> = self
             .helper
             .as_ref()
@@ -597,6 +603,7 @@ impl Launcher {
                     self.redux.clear_depot();
                     self.login_pending = None;
                     self.challenge = None;
+                    self.qr_sign_in = None;
                     self.pending_download = None;
                     break;
                 }
@@ -629,6 +636,19 @@ impl Launcher {
                         self.helper = None;
                         self.operation.clear();
                         self.login_pending = None;
+                        self.qr_sign_in = None;
+                        break;
+                    }
+                    if matches!(&self.login_pending, Some((_, LoginSecret::Qr)))
+                        && !event.operations.iter().any(|op| op == "login_qr")
+                    {
+                        if self.retry_packaged_helper() {
+                            continue;
+                        }
+                        self.cancel();
+                        self.error = Some(
+                            "This Steam helper does not support QR sign-in. Use password sign-in or reinstall CMLauncher.".into(),
+                        );
                         break;
                     }
                     self.helper_ready = true;
@@ -642,8 +662,18 @@ impl Launcher {
                             LoginSecret::Refresh(refresh_token) => {
                                 json!({"id":id,"command":"login_refresh","username":username,"refresh_token":refresh_token})
                             }
+                            LoginSecret::Qr => json!({"id":id,"command":"login_qr"}),
                         };
-                        self.send(request);
+                        if !self.send(request) {
+                            self.qr_sign_in = None;
+                        }
+                    }
+                }
+                "qr_challenge" if self.qr_sign_in.is_some() => {
+                    if self.set_steam_qr(ctx, &event.qr_url).is_err() {
+                        self.cancel();
+                        self.error = Some("Steam sent an invalid sign-in code. Try again.".into());
+                        break;
                     }
                 }
                 "status" => self.message = event.message,
@@ -675,6 +705,7 @@ impl Launcher {
                     self.error = Some(self.redux.steam_error(&event.code, event.message));
                     self.operation.clear();
                     self.challenge = None;
+                    self.qr_sign_in = None;
                     self.pending_download = None;
                     self.login_pending = None;
                 }
@@ -709,6 +740,7 @@ impl Launcher {
             self.helper = None;
             self.login_pending = None;
             self.operation.clear();
+            self.qr_sign_in = None;
             self.error = Some("Steam helper did not respond. Check its path in Settings.".into());
         }
     }
@@ -1202,8 +1234,16 @@ impl Launcher {
                 }
                 _ => Page::Settings,
             };
+            if self.smoke_index == 4 {
+                self.set_steam_qr(ctx, "https://s.team/q/1/0")
+                    .expect("valid QR screenshot fixture");
+            }
+            if self.smoke_index == 5 {
+                self.qr_sign_in = None;
+            }
             if self.smoke_index == 9 {
                 self.offline_mode = false;
+                self.show_password_sign_in = true;
                 self.password = "sample".into();
             }
             if self.smoke_index == 10 {
@@ -1761,12 +1801,26 @@ mod tests {
         app.active_request = "hello-1".into();
         app.operation = "Signing in".into();
         app.cancel();
-        app.poll_helper();
+        app.poll_helper(&egui::Context::default());
         assert!(app.login_pending.is_none());
         assert!(app.helper.is_none());
         assert!(app.active_request.is_empty());
         assert!(app.available());
         assert!(!app.signed_in);
+    }
+
+    #[test]
+    fn cancel_qr_login_clears_the_code_and_unlocks_the_password_form() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.operation = "Signing in to Steam".into();
+        app.active_request = "login-1".into();
+        app.set_steam_qr(&ctx, "https://s.team/q/1/0").unwrap();
+        assert!(app.qr_sign_in.is_some());
+        app.cancel();
+        assert!(app.qr_sign_in.is_none());
+        assert!(app.active_request.is_empty());
+        assert!(app.available() && !app.signed_in);
     }
 }
 
@@ -1779,9 +1833,14 @@ impl eframe::App for Launcher {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.poll_jobs(ctx);
         self.poll_artwork(ctx);
-        self.poll_helper();
+        if self.qr_sign_in.is_some() && self.page != Page::Steam {
+            self.cancel();
+        }
+        self.poll_helper(ctx);
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            if self.updates.show_offer || self.installation_dialog_open() {
+            if self.qr_sign_in.is_some() {
+                self.cancel();
+            } else if self.updates.show_offer || self.installation_dialog_open() {
                 self.dismiss_dialog();
             } else {
                 self.page = Page::Play;
@@ -1792,7 +1851,8 @@ impl eframe::App for Launcher {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         if ctx.input(|i| i.viewport().close_requested())
-            && (self.vault_pending > 0 || (!self.available() && !self.game_running))
+            && (self.vault_pending > 0
+                || (!self.available() && !self.game_running && self.qr_sign_in.is_none()))
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_confirmation = true;

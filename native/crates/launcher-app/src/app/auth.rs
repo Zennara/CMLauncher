@@ -1,6 +1,36 @@
 use super::*;
 use crate::account;
 
+pub(super) enum QrSignIn {
+    Waiting,
+    Code(egui::TextureHandle),
+}
+
+fn steam_qr_image(url: &str) -> Result<egui::ColorImage> {
+    // Only encode the Steam sign-in URL. Do not open or log the challenge.
+    anyhow::ensure!(
+        url.len() <= 512
+            && url.bytes().all(|byte| byte.is_ascii_graphic())
+            && url
+                .strip_prefix("https://s.team/q/")
+                .is_some_and(|path| !path.is_empty()),
+        "Invalid Steam QR challenge"
+    );
+    let code = qrcode::QrCode::new(url.as_bytes()).context("Invalid Steam QR challenge")?;
+    let width = code.width();
+    // Four white modules around each edge keep the QR readable against the dark UI.
+    let padded = width + 8;
+    let mut image = egui::ColorImage::filled([padded; 2], Color32::WHITE);
+    for (y, row) in code.to_colors().chunks_exact(width).enumerate() {
+        for (x, color) in row.iter().enumerate() {
+            if *color == qrcode::types::Color::Dark {
+                image[(x + 4, y + 4)] = Color32::BLACK;
+            }
+        }
+    }
+    Ok(image)
+}
+
 // One queue orders save/delete operations, including logout during an in-flight save.
 pub(super) fn run_vault(rx: Receiver<VaultCommand>, tx: Sender<Job>) {
     for command in rx {
@@ -113,6 +143,7 @@ impl Launcher {
         self.signed_in = false;
         self.helper = None;
         self.helper_ready = false;
+        self.qr_sign_in = None;
         self.avatar = None;
         self.avatar_hash.clear();
         self.steam_id.clear();
@@ -122,15 +153,45 @@ impl Launcher {
         match Helper::start(&PathBuf::from(&self.helper_path)) {
             Ok(helper) => {
                 self.helper = Some(helper);
+                if matches!(secret, LoginSecret::Qr) {
+                    self.qr_sign_in = Some(QrSignIn::Waiting);
+                }
                 self.login_pending = Some((username, secret));
                 self.operation = "Signing in to Steam".into();
                 self.last_operation = Instant::now();
                 let id = self.request_id("hello");
                 self.active_request = id.clone();
-                self.send(json!({"id":id,"command":"hello"}));
+                if !self.send(json!({"id":id,"command":"hello"})) {
+                    self.helper = None;
+                    self.login_pending = None;
+                    self.qr_sign_in = None;
+                }
             }
             Err(e) => self.error = Some(format!("{e:#}")),
         }
+    }
+
+    fn begin_qr_login(&mut self) {
+        self.show_password_sign_in = false;
+        self.password.clear();
+        self.guard.clear();
+        self.cancel_keyboard_request();
+        self.begin_login(String::new(), LoginSecret::Qr);
+    }
+
+    pub(super) fn set_steam_qr(&mut self, ctx: &egui::Context, url: &str) -> Result<()> {
+        let image = steam_qr_image(url)?;
+        if let Some(QrSignIn::Code(texture)) = &mut self.qr_sign_in {
+            texture.set(image, egui::TextureOptions::NEAREST);
+        } else {
+            self.qr_sign_in = Some(QrSignIn::Code(ctx.load_texture(
+                "steam-sign-in-code",
+                image,
+                egui::TextureOptions::NEAREST,
+            )));
+        }
+        self.message = "Waiting for Steam Mobile approval.".into();
+        Ok(())
     }
 
     pub(super) fn complete_login(&mut self, event: helper::Event) {
@@ -141,6 +202,8 @@ impl Launcher {
         self.restoring = false;
         self.operation.clear();
         self.challenge = None;
+        self.qr_sign_in = None;
+        self.show_password_sign_in = false;
         self.guard.clear();
         self.password.clear();
         self.username = event.username.clone();
@@ -201,6 +264,8 @@ impl Launcher {
         self.helper = None;
         self.helper_ready = false;
         self.login_pending = None;
+        self.qr_sign_in = None;
+        self.show_password_sign_in = false;
         self.active_request.clear();
         self.operation.clear();
         self.challenge = None;
@@ -271,19 +336,20 @@ impl Launcher {
                     ui.label("Restoring saved login...");
                 });
             }
-            ui.add_enabled_ui(self.available(), |ui| {
-                self.text_field(ui, Field::Username, false);
-                self.text_field(ui, Field::Password, true);
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("Sign in").color(Color32::WHITE))
-                            .fill(Color32::from_rgb(183, 28, 28)),
-                    )
-                    .clicked()
-                {
-                    self.login();
-                }
-            });
+            if self.show_password_sign_in {
+                ui.add_enabled_ui(self.available(), |ui| {
+                    self.text_field(ui, Field::Username, false);
+                    self.text_field(ui, Field::Password, true);
+                    if ui.add(sign_in_button("Sign in")).clicked() {
+                        self.login();
+                    }
+                    if ui.button("Use QR code instead").clicked() {
+                        self.begin_qr_login();
+                    }
+                });
+            } else {
+                self.qr_form(ui);
+            }
             if let Some(challenge) = &self.challenge {
                 let id = challenge.id.clone();
                 let approval = challenge.method == "approval";
@@ -300,7 +366,8 @@ impl Launcher {
                     }
                 }
             }
-            if self.settings.on_screen_keyboard != OnScreenKeyboard::None
+            if self.show_password_sign_in
+                && self.settings.on_screen_keyboard != OnScreenKeyboard::None
                 && ui.small_button("On-screen keyboard").clicked()
             {
                 self.request_keyboard(false);
@@ -310,11 +377,60 @@ impl Launcher {
                 self.proceed_offline();
             }
             ui.small("Offline mode supports local games and cached versions. Steam downloads require sign-in.");
-            ui.small("Your login is saved in the system keyring. Your password is not saved.");
+            if self.show_password_sign_in {
+                ui.small("Your password is never saved.");
+            }
         }
         if !self.persistence_notice.is_empty() {
             ui.add_space(8.);
             ui.label(&self.persistence_notice);
+        }
+    }
+
+    fn qr_form(&mut self, ui: &mut egui::Ui) {
+        match &self.qr_sign_in {
+            Some(QrSignIn::Waiting) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Requesting a Steam sign-in code...");
+                });
+            }
+            Some(QrSignIn::Code(texture)) => {
+                ui.vertical_centered(|ui| {
+                    ui.label("Scan with the Steam Mobile app, then approve the sign-in.");
+                    let scale = ui.ctx().pixels_per_point();
+                    let modules = texture.size()[0] as f32;
+                    let module_pixels = (ui.available_width().min(224.) * scale / modules)
+                        .floor()
+                        .max(1.);
+                    let side = modules * module_pixels / scale;
+                    ui.image((texture.id(), egui::Vec2::splat(side)));
+                });
+            }
+            None => {
+                if ui
+                    .add_enabled(self.available(), sign_in_button("Sign in with QR code"))
+                    .clicked()
+                {
+                    self.begin_qr_login();
+                }
+            }
+        }
+        if self.qr_sign_in.is_some() && ui.button("Cancel QR sign-in").clicked() {
+            self.cancel();
+        }
+        if ui
+            .add_enabled(
+                self.available() || self.qr_sign_in.is_some(),
+                egui::Button::new("Sign in with password"),
+            )
+            .clicked()
+        {
+            if self.qr_sign_in.is_some() {
+                self.cancel();
+            }
+            self.error = None;
+            self.show_password_sign_in = true;
         }
     }
 
@@ -352,4 +468,9 @@ impl Launcher {
                 });
             });
     }
+}
+
+fn sign_in_button(label: &str) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(label).color(Color32::WHITE))
+        .fill(Color32::from_rgb(183, 28, 28))
 }

@@ -20,7 +20,11 @@ impl Launcher {
     pub(super) fn operation_progress(&mut self, ctx: &egui::Context) {
         // Steam Guard must remain accessible. A running game is not a pending
         // file operation and must not leave a progress dialog on screen.
-        if self.game_running || self.challenge.is_some() || self.redux.progress.is_some() {
+        if self.game_running
+            || self.challenge.is_some()
+            || self.qr_sign_in.is_some()
+            || self.redux.progress.is_some()
+        {
             return;
         }
         let active = self.busy || !self.operation.is_empty() || self.restoring;
