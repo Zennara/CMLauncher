@@ -16,6 +16,7 @@ WINDOW_PNG = "a6740d50dad7d08ec40aabe87b112ab8fc7bbdfe5f82c88e10b3be29a6e5fe0b"
 WINDOWS_ICO = "25674fffbf8f5f185a7d0bade209db3ebf202158fdefaff4dd314c2b19a3ca5a"
 # Bundled by eframe 0.33.3.
 EFRAME_PNG = "31bbc7de655ccdf16efb6adb9959b5c6b9318befa0cdae88499b072549a55e3f"
+REDUX_PNG = "727af9fa3aea32a60059721c3cebf2695fc2505c50d85bfba7fb799753ece7b6"
 PNG = b"\x89PNG\r\n\x1a\n"
 JPEG = b"\xff\xd8\xff"
 CACHE = b"CATBLOCK"
@@ -203,8 +204,11 @@ def audit(root, legacy=False, replacing_zip=None):
         check_tree(root, binaries={launcher.name} | {"steam-helper/" + name for name in helper})
         check_binary(root / "steam-helper" / ("SteamHelper.exe" if windows else "SteamHelper"), allowed)
         check_binary(root / "steam-helper/SteamHelper.dll", allowed)
+        allowed.add(REDUX_PNG)
     embedded = check_binary(launcher, allowed)
     required = frames if launcher.suffix == ".exe" else {WINDOW_PNG}
+    if not legacy:
+        required = required | {REDUX_PNG}
     if not required.issubset(embedded):
         raise ValueError(f"{launcher.name} is missing the reviewed CMLauncher branding")
 

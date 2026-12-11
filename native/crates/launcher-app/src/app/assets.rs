@@ -13,6 +13,7 @@ pub(super) struct TitleArt {
 }
 
 pub(super) struct Artwork {
+    redux_icon: TextureHandle,
     originals: [TitleArt; 3],
     has_local_blocks: bool,
     pub(super) blocks: Vec<(String, TextureHandle)>,
@@ -21,6 +22,7 @@ pub(super) struct Artwork {
 impl Artwork {
     pub(super) fn fallback(ctx: &egui::Context) -> Self {
         Self {
+            redux_icon: redux_icon(ctx),
             originals: Default::default(),
             has_local_blocks: false,
             blocks: block_textures(ctx, block_art::fallbacks()),
@@ -63,6 +65,7 @@ impl Artwork {
         );
         (
             Self {
+                redux_icon: redux_icon(ctx),
                 originals,
                 has_local_blocks: icons.is_some(),
                 blocks: block_textures(ctx, icons.unwrap_or_else(block_art::fallbacks)),
@@ -85,11 +88,9 @@ impl Artwork {
     }
 
     pub(super) fn sidebar_icon(&self, entry: Entry) -> Option<&TextureHandle> {
-        if matches!(entry, Entry::Port(_)) && !self.has_local_blocks {
-            return None;
-        }
         let key = match entry {
-            Entry::Port(Port::CmzRedux) => "Bloodstone.png",
+            Entry::Port(Port::CmzRedux) => return Some(&self.redux_icon),
+            Entry::Port(_) if !self.has_local_blocks => return None,
             Entry::Port(Port::CmwRedux) => "StoneCrate.png",
             Entry::Port(Port::CmRedux) => "Grass.png",
             _ => return self.title(entry)?.icon.as_ref(),
@@ -99,6 +100,14 @@ impl Artwork {
             .find(|(name, _)| name == key)
             .map(|(_, t)| t)
     }
+}
+
+fn redux_icon(ctx: &egui::Context) -> TextureHandle {
+    let image = image::load_from_memory(include_bytes!("../../assets/cmz-redux.png"))
+        .expect("bundled CMZ Redux icon")
+        .thumbnail(128, 128)
+        .into_rgba8();
+    texture(ctx, "CMZ Redux icon", image)
 }
 
 fn title_texture(ctx: &egui::Context, art: local_art::GameArt) -> TitleArt {
