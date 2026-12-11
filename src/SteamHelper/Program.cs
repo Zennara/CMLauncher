@@ -76,7 +76,7 @@ internal sealed class Host : IAsyncDisposable
                 switch (command)
                 {
                     case "hello":
-                        Wire.Send(new { id, type = "hello", protocol = 2, version = "1.2.1", operations = new[] { "login", "login_qr", "login_refresh", "download", "auth_response", "cancel", "quit" } });
+                        Wire.Send(new { id, type = "hello", protocol = 2, version = "1.2.2", operations = new[] { "login", "login_qr", "login_refresh", "download", "auth_response", "cancel", "quit" } });
                         break;
                     case "auth_response":
                         var challenge = Wire.Text(request, "challenge_id", 128);
@@ -194,8 +194,11 @@ internal sealed class Host : IAsyncDisposable
 
     private async Task LoginWithQr(string id, CancellationToken cancellation)
     {
+        var sessionLength = TimeSpan.FromMinutes(5);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(TimeSpan.FromMinutes(5));
+        timeout.CancelAfter(sessionLength);
+        Wire.Send(new { id, type = "status", code = "qr_started", qr_session_ms = (long)sessionLength.TotalMilliseconds,
+            message = "Requesting a Steam sign-in code." });
         var token = timeout.Token;
         try
         {

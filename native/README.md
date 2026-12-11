@@ -47,6 +47,8 @@ No saved WPF passwords are imported. Native settings use a separate
 
 At startup, choose **Sign in with QR code**, **Sign in with password**, or
 **Proceed offline**. Scan the QR code with Steam Mobile and approve it in the app.
+The countdown shows how much time is left in the sign-in session. Steam refreshes
+the code during the session.
 Password sign-in still supports the verification method Steam requires, including
 email codes for accounts that use them. A saved Steam session is restored
 automatically. Offline mode allows local games, folder imports, and cached

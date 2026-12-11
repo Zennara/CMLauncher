@@ -30,10 +30,11 @@ The stdin loop remains available for challenge responses and cancellation.
   `type:"complete",operation:"login",username,refresh_token,steam_id,persona_name,avatar_hash`.
   The username is the canonical account name from Steam authentication.
 - `login_qr`: advertised in `hello.operations`. Takes no account credentials and
-  emits `{id,type:"qr_challenge",qr_url}` with the Steam challenge URL. Replace
+  starts with status `code:"qr_started"` and `qr_session_ms` for the countdown.
+  It emits `{id,type:"qr_challenge",qr_url}` with the Steam challenge URL. Replace
   the displayed code whenever Steam refreshes the challenge. If Steam closes an
   unapproved session, a status with `code:"qr_renewing"` clears the expired code
-  until a new challenge arrives. Completion uses
+  until a new challenge arrives, while the original countdown continues. Completion uses
   the same fields as `login`. Keep the challenge URL out of logs and storage.
 - `login_refresh`: fields `username`, `refresh_token`. Restores the launcher's
   saved session and returns the same login completion fields. The token is a

@@ -28,6 +28,7 @@ pub struct Event {
     pub challenge_id: String,
     #[serde(default)]
     pub qr_url: String,
+    pub qr_session_ms: Option<u32>,
     #[serde(default)]
     pub method: String,
     #[serde(default)]

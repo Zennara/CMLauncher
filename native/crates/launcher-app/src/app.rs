@@ -677,8 +677,8 @@ impl Launcher {
                     }
                 }
                 "status" => {
-                    if event.code == "qr_renewing" && self.qr_sign_in.is_some() {
-                        self.qr_sign_in = Some(auth::QrSignIn::Waiting);
+                    if let Some(session) = &mut self.qr_sign_in {
+                        session.apply_status(&event.code, event.qr_session_ms, Instant::now());
                     }
                     self.message = event.message;
                 }
@@ -1242,6 +1242,11 @@ impl Launcher {
             if self.smoke_index == 4 {
                 self.set_steam_qr(ctx, "https://s.team/q/1/0")
                     .expect("valid QR screenshot fixture");
+                self.qr_sign_in.as_mut().unwrap().apply_status(
+                    "qr_started",
+                    Some(300_000),
+                    Instant::now(),
+                );
             }
             if self.smoke_index == 5 {
                 self.qr_sign_in = None;

@@ -1,9 +1,34 @@
 use super::*;
 use crate::account;
 
-pub(super) enum QrSignIn {
-    Waiting,
-    Code(egui::TextureHandle),
+#[derive(Default)]
+pub(super) struct QrSignIn {
+    texture: Option<egui::TextureHandle>,
+    deadline: Option<Instant>,
+}
+
+impl QrSignIn {
+    pub(super) fn apply_status(&mut self, code: &str, session_ms: Option<u32>, now: Instant) {
+        match code {
+            "qr_started" if self.deadline.is_none() => {
+                if let Some(ms) = session_ms {
+                    self.deadline = Some(now + Duration::from_millis(ms.into()));
+                }
+            }
+            "qr_renewing" => self.texture = None,
+            _ => {}
+        }
+    }
+
+    fn time_left(&self, now: Instant) -> Option<String> {
+        let remaining = self.deadline?.saturating_duration_since(now);
+        let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() != 0);
+        Some(format!(
+            "Sign-in time left {}:{:02}",
+            seconds / 60,
+            seconds % 60
+        ))
+    }
 }
 
 fn steam_qr_image(url: &str) -> Result<egui::ColorImage> {
@@ -154,7 +179,7 @@ impl Launcher {
             Ok(helper) => {
                 self.helper = Some(helper);
                 if matches!(secret, LoginSecret::Qr) {
-                    self.qr_sign_in = Some(QrSignIn::Waiting);
+                    self.qr_sign_in = Some(QrSignIn::default());
                 }
                 self.login_pending = Some((username, secret));
                 self.operation = "Signing in to Steam".into();
@@ -181,14 +206,12 @@ impl Launcher {
 
     pub(super) fn set_steam_qr(&mut self, ctx: &egui::Context, url: &str) -> Result<()> {
         let image = steam_qr_image(url)?;
-        if let Some(QrSignIn::Code(texture)) = &mut self.qr_sign_in {
+        let session = self.qr_sign_in.get_or_insert_with(QrSignIn::default);
+        if let Some(texture) = &mut session.texture {
             texture.set(image, egui::TextureOptions::NEAREST);
         } else {
-            self.qr_sign_in = Some(QrSignIn::Code(ctx.load_texture(
-                "steam-sign-in-code",
-                image,
-                egui::TextureOptions::NEAREST,
-            )));
+            session.texture =
+                Some(ctx.load_texture("steam-sign-in-code", image, egui::TextureOptions::NEAREST));
         }
         self.message = "Waiting for Steam Mobile approval.".into();
         Ok(())
@@ -388,14 +411,8 @@ impl Launcher {
     }
 
     fn qr_form(&mut self, ui: &mut egui::Ui) {
-        match &self.qr_sign_in {
-            Some(QrSignIn::Waiting) => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Requesting a Steam sign-in code...");
-                });
-            }
-            Some(QrSignIn::Code(texture)) => {
+        if let Some(session) = &self.qr_sign_in {
+            if let Some(texture) = &session.texture {
                 ui.vertical_centered(|ui| {
                     ui.label("Scan with the Steam Mobile app, then approve the sign-in.");
                     let scale = ui.ctx().pixels_per_point();
@@ -406,15 +423,20 @@ impl Launcher {
                     let side = modules * module_pixels / scale;
                     ui.image((texture.id(), egui::Vec2::splat(side)));
                 });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Requesting a Steam sign-in code...");
+                });
             }
-            None => {
-                if ui
-                    .add_enabled(self.available(), sign_in_button("Sign in with QR code"))
-                    .clicked()
-                {
-                    self.begin_qr_login();
-                }
+            if let Some(time_left) = session.time_left(Instant::now()) {
+                ui.vertical_centered(|ui| ui.label(time_left));
             }
+        } else if ui
+            .add_enabled(self.available(), sign_in_button("Sign in with QR code"))
+            .clicked()
+        {
+            self.begin_qr_login();
         }
         if self.qr_sign_in.is_some() && ui.button("Cancel QR sign-in").clicked() {
             self.cancel();
@@ -473,4 +495,32 @@ impl Launcher {
 fn sign_in_button(label: &str) -> egui::Button<'_> {
     egui::Button::new(RichText::new(label).color(Color32::WHITE))
         .fill(Color32::from_rgb(183, 28, 28))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qr_regeneration_keeps_the_original_session_deadline() {
+        let start = Instant::now();
+        let mut session = QrSignIn::default();
+        session.apply_status("qr_started", Some(300_000), start);
+        let renewed = start + Duration::from_secs(63);
+        session.apply_status("qr_renewing", None, renewed);
+        assert_eq!(
+            session.time_left(renewed).as_deref(),
+            Some("Sign-in time left 3:57")
+        );
+        let expiry = start + Duration::from_secs(300);
+        let just_before = expiry - Duration::from_millis(1);
+        assert_eq!(
+            session.time_left(just_before).as_deref(),
+            Some("Sign-in time left 0:01")
+        );
+        assert_eq!(
+            session.time_left(expiry).as_deref(),
+            Some("Sign-in time left 0:00")
+        );
+    }
 }
