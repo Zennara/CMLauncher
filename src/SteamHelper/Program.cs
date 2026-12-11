@@ -76,7 +76,7 @@ internal sealed class Host : IAsyncDisposable
                 switch (command)
                 {
                     case "hello":
-                        Wire.Send(new { id, type = "hello", protocol = 2, version = "1.2.0", operations = new[] { "login", "login_qr", "login_refresh", "download", "auth_response", "cancel", "quit" } });
+                        Wire.Send(new { id, type = "hello", protocol = 2, version = "1.2.1", operations = new[] { "login", "login_qr", "login_refresh", "download", "auth_response", "cancel", "quit" } });
                         break;
                     case "auth_response":
                         var challenge = Wire.Text(request, "challenge_id", 128);
@@ -127,22 +127,23 @@ internal sealed class Host : IAsyncDisposable
                 if (restoring) AuthValidation.ValidateRefresh(username, refreshToken);
                 else if (!qr && (string.IsNullOrWhiteSpace(username) || password.Length == 0))
                     throw new UserError("Enter a Steam account name and password.");
-                if (steam != null) await steam.DisposeAsync();
-                steam = new SteamSession(message =>
+                if (qr)
                 {
-                    operationCancellation?.Cancel();
-                    Wire.Send(new { id = "", type = "session", authenticated = false, message });
-                }, profile => Wire.Send(new { id = "", type = "profile", steam_id = profile.SteamId, persona_name = profile.PersonaName, avatar_hash = profile.AvatarHash }));
-                Wire.Send(new { id, type = "status", message = "Connecting to Steam." });
-                if (restoring) await steam.LoginRefresh(username, refreshToken, token);
-                else if (qr) await steam.LoginQr(url => Wire.Send(new { id, type = "qr_challenge", qr_url = url }), token);
-                else await steam.Login(username, password, new Authenticator(this, id, token), token);
-                steam.AnnounceLogin(() =>
+                    await LoginWithQr(id, token);
+                }
+                else
                 {
-                    var profile = steam.Profile;
+                    var next = await ConnectSession(id);
+                    if (restoring) await next.LoginRefresh(username, refreshToken, token);
+                    else await next.Login(username, password, new Authenticator(this, id, token), token);
+                }
+                var loggedIn = steam!;
+                loggedIn.AnnounceLogin(() =>
+                {
+                    var profile = loggedIn.Profile;
                     // Refresh tokens are secret protocol payloads, never diagnostics.
-                    Wire.Send(new { id, type = "complete", operation = "login", username = steam.AccountName,
-                        refresh_token = steam.RefreshToken, steam_id = profile.SteamId,
+                    Wire.Send(new { id, type = "complete", operation = "login", username = loggedIn.AccountName,
+                        refresh_token = loggedIn.RefreshToken, steam_id = profile.SteamId,
                         persona_name = profile.PersonaName, avatar_hash = profile.AvatarHash });
                 });
             }
@@ -174,6 +175,50 @@ internal sealed class Host : IAsyncDisposable
                 await steam.DisposeAsync();
                 steam = null;
             }
+        }
+    }
+
+    private async Task<SteamSession> ConnectSession(string id)
+    {
+        if (steam != null) await steam.DisposeAsync();
+        steam = null;
+        steam = new SteamSession(message =>
+        {
+            operationCancellation?.Cancel();
+            Wire.Send(new { id = "", type = "session", authenticated = false, message });
+        }, profile => Wire.Send(new { id = "", type = "profile", steam_id = profile.SteamId,
+            persona_name = profile.PersonaName, avatar_hash = profile.AvatarHash }));
+        Wire.Send(new { id, type = "status", message = "Connecting to Steam." });
+        return steam;
+    }
+
+    private async Task LoginWithQr(string id, CancellationToken cancellation)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromMinutes(5));
+        var token = timeout.Token;
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                var next = await ConnectSession(id);
+                try
+                {
+                    await next.LoginQr(url => Wire.Send(new { id, type = "qr_challenge", qr_url = url }), token);
+                    return;
+                }
+                catch (QrChallengeExpiredError)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Wire.Send(new { id, type = "status", code = "qr_renewing", message = "Requesting a new Steam sign-in code." });
+                    await Task.Delay(TimeSpan.FromSeconds(1), token);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested && token.IsCancellationRequested)
+        {
+            throw new UserError("Steam QR sign-in timed out. Request a new code.");
         }
     }
 

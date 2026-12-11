@@ -676,7 +676,12 @@ impl Launcher {
                         break;
                     }
                 }
-                "status" => self.message = event.message,
+                "status" => {
+                    if event.code == "qr_renewing" && self.qr_sign_in.is_some() {
+                        self.qr_sign_in = Some(auth::QrSignIn::Waiting);
+                    }
+                    self.message = event.message;
+                }
                 "challenge" => {
                     self.challenge = Some(Challenge {
                         id: event.challenge_id,

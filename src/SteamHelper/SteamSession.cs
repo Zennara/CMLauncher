@@ -3,6 +3,8 @@ using SteamKit2.Authentication;
 
 namespace CMLauncher.SteamHelper;
 
+internal sealed class QrChallengeExpiredError : Exception;
+
 internal sealed class SteamSession : IAsyncDisposable
 {
     public SteamClient Client { get; } = new();
@@ -107,7 +109,6 @@ internal sealed class SteamSession : IAsyncDisposable
     public async Task LoginQr(Action<string> showCode, CancellationToken cancellation)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation, state.Disconnected);
-        timeout.CancelAfter(TimeSpan.FromMinutes(5));
         var token = timeout.Token;
         Client.Connect();
         await connected.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
@@ -121,17 +122,23 @@ internal sealed class SteamSession : IAsyncDisposable
             if (!token.IsCancellationRequested) showCode(session.ChallengeURL);
         }
         session.ChallengeURLChanged = PublishCode;
+        AuthPollResult result;
         try
         {
             PublishCode();
-            var result = await session.PollingWaitForResultAsync(token);
-            await LogOn(result.AccountName, result.RefreshToken, false, token);
+            result = await session.PollingWaitForResultAsync(token).WaitAsync(token);
         }
-        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested && !state.Disconnected.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested && state.Disconnected.IsCancellationRequested)
         {
-            throw new UserError("Steam QR sign-in timed out. Request a new code.");
+            // Steam can drop the connection before a QR sign-in is approved.
+            throw new QrChallengeExpiredError();
+        }
+        catch (AuthenticationException error) when (error.Result == EResult.Expired)
+        {
+            throw new QrChallengeExpiredError();
         }
         finally { session.ChallengeURLChanged = null; }
+        await LogOn(result.AccountName, result.RefreshToken, false, token);
     }
 
     private async Task LogOn(string username, string refreshToken, bool restoring, CancellationToken token)
