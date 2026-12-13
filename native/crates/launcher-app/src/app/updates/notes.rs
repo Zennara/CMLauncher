@@ -204,7 +204,7 @@ impl Span {
             let offset = egui::vec2(1. / ui.ctx().pixels_per_point(), 0.);
             let mut ink = egui::epaint::TextShape::new(pos + offset, galley, color);
             if link.is_some() && (response.hovered() || response.has_focus()) {
-                ink.underline = egui::Stroke::new(1., color);
+                ink.underline = egui::Stroke::new(1.0_f32, color);
             }
             ui.painter().add(ink);
         }
