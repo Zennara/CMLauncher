@@ -19,9 +19,16 @@ impl Update {
     }
 }
 
+fn candidate(release: Release, current: &str, name: &str, previews: bool) -> Option<Update> {
+    Check::from_releases(vec![release.published(Some(name))?], current)
+        .unwrap()
+        .offer(previews)
+        .cloned()
+}
+
 #[test]
 fn only_newer_native_release_assets_trigger_an_update() {
-    let current = parse_version("1.0.1.17").unwrap();
+    let current = "1.0.1.17";
     let make = |tag: &str, name: &str| Release {
         tag_name: tag.into(),
         draft: false,
@@ -33,16 +40,10 @@ fn only_newer_native_release_assets_trigger_an_update() {
         }],
     };
     let name = archive_name().unwrap();
-    assert!(candidate(
-        make("v2.3.0", "CMLauncher_2.3.0.zip"),
-        &current,
-        name,
-        false
-    )
-    .is_none());
-    assert!(candidate(make("v1.0.1.16", name), &current, name, false).is_none());
-    assert!(candidate(make("../3.0.0", name), &current, name, false).is_none());
-    let (_, release) = candidate(make("v1.0.1.18", name), &current, name, false).unwrap();
+    assert!(candidate(make("v2.3.0", "CMLauncher_2.3.0.zip"), current, name, false).is_none());
+    assert!(candidate(make("v1.0.1.16", name), current, name, false).is_none());
+    assert!(candidate(make("../3.0.0", name), current, name, false).is_none());
+    let release = candidate(make("v1.0.1.18", name), current, name, false).unwrap();
     assert_eq!(release.url, format!("{REPO}/releases/tag/v1.0.1.18"));
     assert_eq!(release.changelog, "Changed the installation picker.");
     assert!(parse_version("v2.0.0-preview.10") > parse_version("v2.0.0-preview.9"));
@@ -229,8 +230,87 @@ fn channel_release(tag: &str, prerelease: bool) -> Release {
 }
 
 #[test]
+fn history_uses_installed_channel_and_includes_older_and_unavailable_packages() {
+    let tags = |installed: &str| {
+        let mut old = channel_release("v0.2.0", false);
+        old.assets.clear();
+        old.body = Some("First **stable** build".into());
+        let mut draft = channel_release("v2.0.0", false);
+        draft.draft = true;
+        let releases = [
+            old,
+            channel_release("v0.10.0-beta.2", false),
+            channel_release("v0.11.0", true),
+            channel_release("v0.10.0", false),
+            channel_release("v0.10.0-beta.10", true),
+            draft,
+            channel_release("not-a-version", false),
+        ]
+        .into_iter()
+        .filter_map(|r| r.published(Some(archive_name().unwrap())))
+        .collect();
+        let entries = Check::from_releases(releases, installed).unwrap().history;
+        assert_eq!(entries.last().unwrap().body, "First **stable** build");
+        entries.into_iter().map(|e| e.tag).collect::<Vec<_>>()
+    };
+    assert_eq!(tags("0.10.0"), ["v0.10.0", "v0.2.0"]);
+    assert_eq!(tags("0.11.0"), tags("0.10.0-beta.2"));
+    assert_eq!(tags("0.11.0.0"), tags("0.10.0"));
+    assert_eq!(
+        tags("0.10.0-beta.2"),
+        [
+            "v0.11.0",
+            "v0.10.0",
+            "v0.10.0-beta.10",
+            "v0.10.0-beta.2",
+            "v0.2.0"
+        ]
+    );
+}
+
+#[test]
+#[ignore = "contacts the public CMLauncher GitHub releases API"]
+fn live_launcher_history() {
+    let check = check().unwrap();
+    let tags: Vec<_> = check
+        .history
+        .iter()
+        .map(|entry| entry.tag.as_str())
+        .collect();
+    println!(
+        "Installed {}. Visible releases: {tags:?}",
+        current_version()
+    );
+    assert!(tags
+        .windows(2)
+        .all(|pair| parse_version(pair[0]) >= parse_version(pair[1])));
+    if parse_version(current_version()).unwrap().is_prerelease() {
+        assert!(!tags.is_empty());
+    }
+    assert!(check.offer(false).is_none_or(|update| !update.preview));
+}
+
+#[test]
+fn a_single_check_can_offer_either_channel_without_changing_installed_history() {
+    let current = "0.1.0";
+    let releases = [("v0.3.0-alpha", true), ("v0.2.1", false), ("v0.2.0", false)]
+        .into_iter()
+        .map(|(tag, flagged)| {
+            channel_release(tag, flagged)
+                .published(Some(archive_name().unwrap()))
+                .unwrap()
+        })
+        .collect();
+    let check = Check::from_releases(releases, current).unwrap();
+    assert_eq!(check.offer(true).unwrap().version, "v0.3.0-alpha");
+    assert_eq!(check.offer(false).unwrap().version, "v0.2.1");
+    assert_eq!(check.history.len(), 2);
+    assert_eq!(check.history[0].tag, "v0.2.1");
+}
+
+#[test]
 fn stable_channel_skips_flagged_and_suffixed_prereleases() {
-    let current = parse_version("0.1.0").unwrap();
+    let current = "0.1.0";
     let name = archive_name().unwrap();
     for (tag, flagged) in [
         ("v0.2.0-rc.1", true),
@@ -238,23 +318,23 @@ fn stable_channel_skips_flagged_and_suffixed_prereleases() {
         ("v0.2.0", true),
     ] {
         assert!(
-            candidate(channel_release(tag, flagged), &current, name, false).is_none(),
+            candidate(channel_release(tag, flagged), current, name, false).is_none(),
             "{tag}"
         );
-        let (_, update) = candidate(channel_release(tag, flagged), &current, name, true).unwrap();
+        let update = candidate(channel_release(tag, flagged), current, name, true).unwrap();
         assert!(update.preview, "{tag}");
     }
-    let (_, update) = candidate(channel_release("v0.2.0", false), &current, name, false).unwrap();
+    let update = candidate(channel_release("v0.2.0", false), current, name, false).unwrap();
     assert!(!update.preview);
 }
 
 #[test]
 fn turning_previews_off_never_downgrades() {
-    let current = parse_version("0.4.0-rc.2").unwrap();
+    let current = "0.4.0-rc.2";
     let name = archive_name().unwrap();
-    assert!(candidate(channel_release("v0.3.9", false), &current, name, false).is_none());
-    assert!(candidate(channel_release("v0.4.0-rc.1", true), &current, name, true).is_none());
-    assert!(candidate(channel_release("v0.4.0", false), &current, name, false).is_some());
+    assert!(candidate(channel_release("v0.3.9", false), current, name, false).is_none());
+    assert!(candidate(channel_release("v0.4.0-rc.1", true), current, name, true).is_none());
+    assert!(candidate(channel_release("v0.4.0", false), current, name, false).is_some());
 }
 
 #[test]

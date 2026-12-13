@@ -41,6 +41,16 @@ pub struct Update {
     asset: Asset,
 }
 
+pub(crate) struct Changelog {
+    pub tag: String,
+    pub body: String,
+}
+
+pub(crate) struct Check {
+    pub history: Vec<Changelog>,
+    pub updates: Vec<Update>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 struct Asset {
     name: String,
@@ -56,6 +66,13 @@ struct Release {
     #[serde(default)]
     prerelease: bool,
     assets: Vec<Asset>,
+}
+
+struct Published {
+    version: Version,
+    preview: bool,
+    notes: Changelog,
+    package: Option<Asset>,
 }
 
 fn archive_name() -> Result<&'static str> {
@@ -78,40 +95,41 @@ fn digest(asset: &Asset) -> Option<&str> {
         })
 }
 
-/// Stable skips a release when GitHub marks it pre-release or its tag carries a
-/// pre-release suffix, so a missed checkbox cannot push a test build to stable users.
-/// Never offers a version at or below the installed one, so switching channels never downgrades.
-fn candidate(
-    release: Release,
-    current: &Version,
-    name: &str,
-    previews: bool,
-) -> Option<(Version, Update)> {
-    let (version, update) = compatible(release, name)?;
-    (version > *current && (previews || !update.preview)).then_some((version, update))
+impl Release {
+    // A release can have useful notes even without a verified package for this platform.
+    fn published(self, archive: Option<&str>) -> Option<Published> {
+        if self.draft {
+            return None;
+        }
+        let version = parse_version(&self.tag_name)?;
+        let preview = self.prerelease || version.is_prerelease();
+        let package = archive.and_then(|name| {
+            self.assets.into_iter().find(|a| {
+                a.name == name && a.size > 0 && a.size <= MAX_PACKAGE && digest(a).is_some()
+            })
+        });
+        Some(Published {
+            version,
+            preview,
+            notes: Changelog {
+                tag: self.tag_name,
+                body: self.body.unwrap_or_default(),
+            },
+            package,
+        })
+    }
 }
 
-fn compatible(release: Release, name: &str) -> Option<(Version, Update)> {
-    if release.draft {
-        return None;
+impl Published {
+    fn update(&self) -> Option<Update> {
+        Some(Update {
+            asset: self.package.clone()?,
+            url: format!("{REPO}/releases/tag/{}", self.notes.tag),
+            version: self.notes.tag.clone(),
+            changelog: self.notes.body.clone(),
+            preview: self.preview,
+        })
     }
-    let version = parse_version(&release.tag_name)?;
-    let preview = release.prerelease || version.is_prerelease();
-    let asset = release
-        .assets
-        .into_iter()
-        .find(|a| a.name == name && a.size > 0 && a.size <= MAX_PACKAGE && digest(a).is_some())?;
-    let tag = release.tag_name;
-    Some((
-        version,
-        Update {
-            url: format!("{REPO}/releases/tag/{tag}"),
-            version: tag,
-            changelog: release.body.unwrap_or_default(),
-            preview,
-            asset,
-        },
-    ))
 }
 
 fn client(timeout: Duration) -> Result<Client> {
@@ -123,7 +141,9 @@ fn client(timeout: Duration) -> Result<Client> {
         .build()?)
 }
 
-fn visit_releases(mut visit: impl FnMut(Release)) -> Result<()> {
+fn published_releases() -> Result<Vec<Published>> {
+    let archive = archive_name()?;
+    let mut published = Vec::new();
     let client = client(Duration::from_secs(20))?;
     for page in 1.. {
         let mut bytes = Vec::new();
@@ -140,34 +160,70 @@ fn visit_releases(mut visit: impl FnMut(Release)) -> Result<()> {
         );
         let releases: Vec<Release> = serde_json::from_slice(&bytes)?;
         let last = releases.len() < 100;
-        releases.into_iter().for_each(&mut visit);
+        published.extend(
+            releases
+                .into_iter()
+                .filter_map(|r| r.published(Some(archive))),
+        );
         if last {
             break;
         }
     }
-    Ok(())
+    Ok(published)
 }
 
-pub fn check(previews: bool) -> Result<Option<Update>> {
-    let name = archive_name()?;
-    let current = parse_version(current_version()).context("Invalid installed CMLauncher version")?;
-    let mut newest = None;
-    visit_releases(|release| {
-        if let Some((version, update)) = candidate(release, &current, name, previews) {
-            if newest.as_ref().is_none_or(|(v, _)| &version > v) {
-                newest = Some((version, update));
+impl Check {
+    // The user can change channels while a background request is in flight.
+    pub(crate) fn offer(&self, previews: bool) -> Option<&Update> {
+        self.updates.iter().find(|u| previews || !u.preview)
+    }
+
+    fn from_releases(mut releases: Vec<Published>, base: &str) -> Result<Self> {
+        let installed = parse_version(base).context("Invalid installed CMLauncher version")?;
+        releases.sort_by(|a, b| b.version.cmp(&a.version));
+        // GitHub can flag a numeric tag as a preview. Match the exact tag here
+        // since the ordering treats 1.2.3 and 1.2.3.0 as equivalent.
+        let include_previews = installed.is_prerelease()
+            || releases
+                .iter()
+                .any(|r| r.preview && r.notes.tag.trim_start_matches('v') == base);
+        let mut history = Vec::new();
+        let mut updates: Vec<Update> = Vec::new();
+        for release in releases {
+            // Keep the newest package on each channel until we know the user's current preference.
+            if release.version > installed && !updates.iter().any(|u| u.preview == release.preview)
+            {
+                updates.extend(release.update());
+            }
+            if include_previews || !release.preview {
+                history.push(release.notes);
             }
         }
-    })?;
-    Ok(newest.map(|(_, update)| update))
+        Ok(Self { history, updates })
+    }
+}
+
+/// Replay a captured GitHub page in the isolated render smoke test. Never offer an install.
+pub(crate) fn smoke_history() -> Result<Check> {
+    let releases: Vec<Release> = match env::var_os("CMLAUNCHER_SMOKE_RELEASES") {
+        Some(path) => serde_json::from_reader(File::open(path)?.take(4 * 1024 * 1024))?,
+        None => Vec::new(),
+    };
+    let published = releases
+        .into_iter()
+        .filter_map(|r| r.published(None))
+        .collect();
+    Check::from_releases(published, current_version())
+}
+
+pub(crate) fn check() -> Result<Check> {
+    Check::from_releases(published_releases()?, current_version())
 }
 
 pub(crate) fn installable_releases() -> Result<Vec<Update>> {
-    let name = archive_name()?;
-    let mut releases = Vec::new();
-    visit_releases(|release| releases.extend(compatible(release, name)))?;
-    releases.sort_by(|(a, _), (b, _)| b.cmp(a));
-    Ok(releases.into_iter().map(|(_, update)| update).collect())
+    let mut releases = published_releases()?;
+    releases.sort_by(|a, b| b.version.cmp(&a.version));
+    Ok(releases.iter().filter_map(Published::update).collect())
 }
 
 fn launcher() -> &'static str {

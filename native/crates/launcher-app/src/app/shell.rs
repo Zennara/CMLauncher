@@ -118,6 +118,7 @@ impl Launcher {
                             .clicked()
                         {
                             self.page = Page::Changelog;
+                            self.load_launcher_history();
                         }
                     });
                 }
@@ -125,7 +126,11 @@ impl Launcher {
 
         let game_page = !matches!(self.page, Page::Steam | Page::Settings | Page::Changelog);
         egui::TopBottomPanel::top("edition-header")
-            .exact_height(60.)
+            .exact_height(if self.page == Page::Changelog {
+                0.
+            } else {
+                60.
+            })
             .frame(egui::Frame::new().fill(HEADER))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
@@ -215,6 +220,8 @@ impl Launcher {
                 }
                 if hero {
                     self.hero(ui);
+                } else if content_page == Page::Changelog {
+                    self.whats_new(ui);
                 } else {
                     egui::ScrollArea::vertical().show(ui, |ui| match content_page {
                         Page::Library | Page::Install => self.library(ui),
@@ -222,20 +229,6 @@ impl Launcher {
                         Page::Steam => self.steam_page(ui),
                         Page::Settings => self.settings_page(ui),
                         Page::PatchNotes => self.patch_notes(ui),
-                        Page::Changelog => {
-                            ui.heading("What's New");
-                            self.launcher_update_check_ui(ui);
-                            ui.add_space(12.);
-                            ui.label(RichText::new("Native launcher preview").size(18.).strong());
-                            for line in [
-                                "Original CastleMiner Launcher interface",
-                                "Windows and Linux support",
-                                "Steam account sign-in and version downloads",
-                                "Controller navigation and on-screen keyboard",
-                            ] {
-                                ui.label(format!("• {line}"));
-                            }
-                        }
                         _ => {}
                     });
                 }

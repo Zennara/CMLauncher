@@ -1251,6 +1251,12 @@ impl Launcher {
             if self.smoke_index == 5 {
                 self.qr_sign_in = None;
             }
+            if self.smoke_index == 6 {
+                match crate::self_update::smoke_history() {
+                    Ok(history) => self.launcher_update_event(updates::Event::Checked(Ok(history))),
+                    Err(e) => self.error = Some(format!("Loading release notes fixture: {e:#}")),
+                }
+            }
             if self.smoke_index == 9 {
                 self.offline_mode = false;
                 self.show_password_sign_in = true;

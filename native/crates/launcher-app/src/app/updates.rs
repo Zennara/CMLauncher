@@ -1,5 +1,5 @@
 use super::{Job, Launcher};
-use crate::self_update::{self, Update};
+use crate::self_update::{self, Check, Update};
 use eframe::egui;
 use std::{
     sync::atomic::{AtomicBool, Ordering},
@@ -26,7 +26,10 @@ mod tests {
             "or **CMLauncher-Online-Install-linux-x64.desktop**."
         )
         .into();
-        app.launcher_update_event(Event::Checked(Ok(Some(update))));
+        app.launcher_update_event(Event::Checked(Ok(Check {
+            updates: vec![update],
+            history: vec![],
+        })));
         let ctx = egui::Context::default();
         let mut draw = || {
             let input = egui::RawInput {
@@ -68,6 +71,61 @@ mod tests {
     }
 
     #[test]
+    fn browsing_history_is_silent_and_failed_refresh_keeps_the_notes() {
+        let mut app = app();
+        app.updates.source = CheckSource::History;
+        app.updates.checking = true;
+        app.launcher_update_event(Event::Checked(Ok(Check {
+            updates: vec![Update::popup_fixture()],
+            history: vec![
+                self_update::Changelog {
+                    tag: "v1.0.1".into(),
+                    body: "\u{feff}**Fixed** a bug.".into(),
+                },
+                self_update::Changelog {
+                    tag: "v1.0.0".into(),
+                    body: "Initial release.".into(),
+                },
+            ],
+        })));
+        assert!(!app.updates.show_offer);
+        app.load_launcher_history();
+        assert!(!app.updates.checking);
+        app.updates.source = CheckSource::Manual;
+        app.launcher_update_event(Event::Checked(Err("offline".into())));
+        let ctx = egui::Context::default();
+        let frame = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.whats_new(ui));
+        });
+        let labels: Vec<_> = frame
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(text) => Some(text.galley.text()),
+                _ => None,
+            })
+            .collect();
+        for expected in [
+            "What's New",
+            concat!("Installed version: ", env!("CMLAUNCHER_DISPLAY_VERSION")),
+            "Check for Updates",
+            "Could not check for updates: offline",
+            "v1.0.1",
+            "Fixed",
+            "v1.0.0",
+            "Initial release.",
+        ] {
+            assert!(
+                labels.contains(&expected),
+                "Missing {expected} in {labels:?}"
+            );
+        }
+        assert!(!labels
+            .iter()
+            .any(|s| s.contains("**") || s.contains('\u{feff}')));
+    }
+
+    #[test]
     fn manual_check_bypasses_saved_opt_out_and_reuses_the_release_dialog() {
         let mut app = app();
         let ctx = egui::Context::default();
@@ -86,7 +144,10 @@ mod tests {
                 app.updates.checking = true;
                 app.check_launcher_update(CheckSource::Manual);
             }
-            app.launcher_update_event(Event::Checked(Ok(Some(Update::popup_fixture()))));
+            app.launcher_update_event(Event::Checked(Ok(Check {
+                updates: vec![Update::popup_fixture()],
+                history: vec![],
+            })));
             let draw = |app: &mut Launcher| {
                 ctx.run(Default::default(), |ctx| app.launcher_update_dialog(ctx))
             };
@@ -127,7 +188,7 @@ pub(crate) fn restart_requested() -> bool {
 }
 
 pub(super) enum Event {
-    Checked(Result<Option<Update>, String>),
+    Checked(Result<Check, String>),
     Progress(u64, u64),
     Staged(Result<(), String>),
 }
@@ -136,6 +197,7 @@ pub(super) enum Event {
 pub(super) enum CheckSource {
     #[default]
     Startup,
+    History,
     Manual,
 }
 
@@ -143,6 +205,7 @@ pub(super) enum CheckSource {
 pub(super) struct State {
     source: CheckSource,
     offer: Option<(Update, notes::Notes)>,
+    history: Option<Vec<(String, notes::Notes)>>,
     checking: bool,
     pub(super) show_offer: bool,
     progress: Option<(u64, u64)>,
@@ -157,6 +220,12 @@ impl State {
 }
 
 impl Launcher {
+    pub(super) fn load_launcher_history(&mut self) {
+        if self.smoke_output.is_none() && self.updates.history.is_none() && !self.updates.checking {
+            self.check_launcher_update(CheckSource::History);
+        }
+    }
+
     pub(super) fn check_launcher_update(&mut self, source: CheckSource) {
         if self.updates.installing()
             || (source == CheckSource::Startup && !self.settings.show_launcher_update_prompts)
@@ -168,11 +237,15 @@ impl Launcher {
             return;
         }
         self.updates.checking = true;
-        self.updates.status = "Checking GitHub for a new release...".into();
+        self.updates.status = if source == CheckSource::History {
+            "Loading release notes from GitHub..."
+        } else {
+            "Checking GitHub for a new release..."
+        }
+        .into();
         let tx = self.tx.clone();
-        let previews = self_update::previews_enabled(self.settings.preview_launcher_updates);
         std::thread::spawn(move || {
-            let update = self_update::check(previews).map_err(|e| format!("{e:#}"));
+            let update = self_update::check().map_err(|e| format!("{e:#}"));
             let _ = tx.send(Job::LauncherUpdate(Event::Checked(update)));
         });
     }
@@ -181,30 +254,34 @@ impl Launcher {
         match event {
             Event::Checked(result) => {
                 self.updates.checking = false;
-                match result {
-                    // A check started before previews were switched off can still return one.
-                    Ok(Some(update))
-                        if update.preview
-                            && !self_update::previews_enabled(
-                                self.settings.preview_launcher_updates,
-                            ) =>
-                    {
-                        self.updates.offer = None;
-                        self.updates.status = "No newer native release is available.".into();
+                let check = match result {
+                    Ok(check) => check,
+                    Err(e) => {
+                        self.updates.status = format!("Could not check for updates: {e}");
+                        return;
                     }
-                    Ok(Some(update)) => {
-                        self.updates.status = format!("{} is available.", update.version);
-                        let notes = notes::Notes::parse(&update.changelog);
-                        self.updates.offer = Some((update, notes));
-                        self.updates.show_offer = self.updates.source == CheckSource::Manual
-                            || self.settings.show_launcher_update_prompts;
-                        self.updates.failure = None;
-                    }
-                    Ok(None) => {
-                        self.updates.offer = None;
-                        self.updates.status = "No newer native release is available.".into();
-                    }
-                    Err(e) => self.updates.status = format!("Could not check for updates: {e}"),
+                };
+                let previews =
+                    self_update::previews_enabled(self.settings.preview_launcher_updates);
+                let update = check.offer(previews).cloned();
+                self.updates.history = Some(
+                    check
+                        .history
+                        .into_iter()
+                        .map(|entry| (entry.tag, notes::Notes::parse(&entry.body)))
+                        .collect(),
+                );
+                if let Some(update) = update {
+                    self.updates.status = format!("{} is available.", update.version);
+                    let notes = notes::Notes::parse(&update.changelog);
+                    self.updates.offer = Some((update, notes));
+                    self.updates.show_offer = self.updates.source == CheckSource::Manual
+                        || (self.updates.source == CheckSource::Startup
+                            && self.settings.show_launcher_update_prompts);
+                    self.updates.failure = None;
+                } else {
+                    self.updates.offer = None;
+                    self.updates.status = "No updates available.".into();
                 }
             }
             Event::Progress(bytes, total) => self.updates.progress = Some((bytes, total)),
@@ -251,7 +328,10 @@ impl Launcher {
     }
 
     pub(super) fn launcher_update_settings(&mut self, ui: &mut egui::Ui) {
-        self.launcher_update_check_ui(ui);
+        self.launcher_update_check_ui(ui, "CMLauncher");
+        if !self.updates.status.is_empty() {
+            ui.small(&self.updates.status);
+        }
         if self.updates.offer.is_some()
             && !self.updates.checking
             && ui.button("View update").clicked()
@@ -304,9 +384,9 @@ impl Launcher {
         }
     }
 
-    pub(super) fn launcher_update_check_ui(&mut self, ui: &mut egui::Ui) {
+    fn launcher_update_check_ui(&mut self, ui: &mut egui::Ui, label: &str) {
         ui.horizontal(|ui| {
-            ui.label(concat!("CMLauncher ", env!("CMLAUNCHER_DISPLAY_VERSION")));
+            ui.label(format!("{label} {}", env!("CMLAUNCHER_DISPLAY_VERSION")));
             if ui
                 .add_enabled(
                     !self.updates.installing()
@@ -318,9 +398,42 @@ impl Launcher {
                 self.check_launcher_update(CheckSource::Manual);
             }
         });
-        if !self.updates.status.is_empty() {
+    }
+
+    pub(super) fn whats_new(&mut self, ui: &mut egui::Ui) {
+        ui.heading("What's New");
+        self.launcher_update_check_ui(ui, "Installed version:");
+        if !self.updates.status.is_empty()
+            && (self.updates.checking
+                || self.updates.history.is_none()
+                || self.updates.source == CheckSource::Manual)
+        {
             ui.small(&self.updates.status);
         }
+        let Some(history) = &self.updates.history else {
+            return;
+        };
+        ui.add_space(8.);
+        ui.separator();
+        if history.is_empty() {
+            ui.label("No release notes are available for this channel yet.");
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("launcher-history")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (index, (tag, notes)) in history.iter().enumerate() {
+                    if index > 0 {
+                        ui.add_space(12.);
+                        ui.separator();
+                    }
+                    ui.add_space(6.);
+                    ui.label(egui::RichText::new(tag).size(18.).strong());
+                    ui.add_space(4.);
+                    notes.show(ui);
+                }
+            });
     }
 
     pub(super) fn launcher_update_dialog(&mut self, ctx: &egui::Context) {

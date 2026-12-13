@@ -144,7 +144,14 @@ native package for this platform opens a popup with the version, changelog, and
 GitHub release link. Select **Update and restart** to verify and activate it, or
 **Later** to keep using the current version. Select **Don't show again** to turn
 off future startup checks. You can turn them back on in **Launcher Settings**.
-Use **What's New → Check for Updates** for a fresh check at any time. A manual
+
+**What's New** shows the installed launcher version and GitHub release notes
+in descending version order. Stable builds show stable releases. Preview builds
+also show previews. **Receive preview launcher builds** controls update offers
+independently of this list. If startup checks are off, opening **What's New**
+loads the notes without opening an update prompt.
+
+Use **What's New → Check for Updates** to refresh the list and check for a newer build. A manual
 offer includes **Update and restart** and **Later**. Updating CMLauncher preserves
 the game library and saves.
 
@@ -239,7 +246,9 @@ nineteen native screenshots and a JSON report, including Redux installation prog
 starting with the sign-in gate and
 then explicitly proceeding offline. This mode never accesses the credential vault, authenticates, or
 launches a game automatically. It is render validation, not end-to-end download
-or game compatibility proof.
+or game compatibility proof. To render **What's New** offline, set
+`CMLAUNCHER_SMOKE_RELEASES` to a local JSON response from the GitHub releases
+API. The smoke test reads only the notes and cannot install an update from the file.
 
 `native/VERSION` is the single version source, for example `0.1.0-alpha`: no
 leading `v`, no `+` build metadata. Local builds embed `<version>+<7-char commit>`

@@ -1,4 +1,4 @@
-//! Render GitHub release notes with launcher widgets. Parse once per offer.
+//! Render GitHub release notes with launcher widgets. Parse once per release.
 use eframe::egui;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeStream};
 use std::sync::Arc;
@@ -32,6 +32,7 @@ fn web_link(raw: &str) -> Option<Arc<str>> {
 
 impl Notes {
     pub(super) fn parse(source: &str) -> Self {
+        let source = source.trim_start_matches('\u{feff}');
         let mut blocks = Vec::new();
         let mut line = Vec::new();
         let mut lists = Vec::new();
