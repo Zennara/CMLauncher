@@ -28,6 +28,11 @@ pub struct ReleaseChoice {
     pub prerelease: bool,
 }
 
+pub struct PatchNote {
+    pub release: ReleaseChoice,
+    pub body: String,
+}
+
 impl ReleaseChoice {
     pub(crate) fn supersedes(&self, installed: &str, installed_preview: bool) -> bool {
         matches!((version(&self.tag), version(installed)), (Some(new), Some(old))
@@ -64,9 +69,13 @@ impl std::error::Error for NoCompatibleRelease {}
 
 fn candidates(releases: Vec<Release>, target: Option<&ReleaseTarget>) -> Result<Vec<Release>> {
     let name = format!("redux-{}.json", platform()?);
+    Ok(ordered(
+        releases.into_iter().filter(|r| eligible(r, target, &name)),
+    ))
+}
+
+fn ordered(releases: impl Iterator<Item = Release>) -> Vec<Release> {
     let mut candidates: Vec<_> = releases
-        .into_iter()
-        .filter(|r| eligible(r, target, &name))
         .filter_map(|r| version(&r.tag_name).map(|v| (v, r)))
         .collect();
     candidates.sort_by(|(a, ar), (b, br)| {
@@ -75,7 +84,7 @@ fn candidates(releases: Vec<Release>, target: Option<&ReleaseTarget>) -> Result<
             .then_with(|| br.tag_name.cmp(&ar.tag_name))
     });
     candidates.dedup_by(|a, b| a.1.tag_name == b.1.tag_name);
-    Ok(candidates.into_iter().map(|(_, release)| release).collect())
+    candidates.into_iter().map(|(_, release)| release).collect()
 }
 
 pub(super) fn client(timeout: Duration) -> Result<Client> {
@@ -190,10 +199,41 @@ fn reader(client: &Client) -> impl FnMut(&str) -> Result<Box<dyn Read>> + '_ {
     |url| Ok(Box::new(client.get(url).send()?.error_for_status()?))
 }
 
-pub fn list_releases() -> Result<Vec<ReleaseChoice>> {
+fn published(feed: Vec<Release>) -> (Vec<Release>, Vec<PatchNote>) {
+    let mut releases = ordered(feed.into_iter().filter(|r| !r.draft));
+    let notes = releases
+        .iter_mut()
+        .map(|r| PatchNote {
+            release: ReleaseChoice {
+                tag: r.tag_name.clone(),
+                prerelease: r.prerelease,
+            },
+            body: r.body.take().unwrap_or_default(),
+        })
+        .collect();
+    (releases, notes)
+}
+
+pub fn smoke_patch_notes() -> Result<Vec<PatchNote>> {
+    let releases: Vec<Release> = match std::env::var_os("CMZ_REDUX_SMOKE_RELEASES") {
+        Some(path) => {
+            let input = std::io::BufReader::new(File::open(path)?.take(PAGE_LIMIT));
+            serde_json::from_reader(input)?
+        }
+        None => Vec::new(),
+    };
+    Ok(published(releases).1)
+}
+
+pub fn list_releases(on_notes: impl FnOnce(Vec<PatchNote>)) -> Result<Vec<ReleaseChoice>> {
     let client = client(Duration::from_secs(15))?;
+    let (releases, notes) = published(release_feed(&client, None)?);
+    // Publish the history before fetching manifests. Older or unavailable packages
+    // still have useful notes, and a failed manifest can't hide the history.
+    on_notes(notes);
+    let name = format!("redux-{}.json", platform()?);
     let mut result = Vec::new();
-    for release in candidates(release_feed(&client, None)?, None)? {
+    for release in releases.into_iter().filter(|r| eligible(r, None, &name)) {
         if manifest(&release, &mut reader(&client))?.is_some() {
             result.push(ReleaseChoice {
                 tag: release.tag_name,
@@ -279,6 +319,7 @@ mod tests {
     fn release(tag: &str, prerelease: bool) -> Release {
         Release {
             tag_name: tag.into(),
+            body: None,
             draft: false,
             prerelease,
             assets: vec![Asset {
@@ -315,6 +356,54 @@ mod tests {
         .into_iter()
         .map(|r| r.tag_name)
         .collect()
+    }
+
+    #[test]
+    fn notes_include_unavailable_packages_but_exclude_drafts_and_duplicate_tags() {
+        let mut draft = release("v1.0.0", false);
+        draft.draft = true;
+        let mut old = release("v0.2.0", false);
+        old.assets.clear();
+        old.body = Some("Original **release**.".into());
+        let feed = vec![
+            old,
+            draft,
+            release("bad-tag", false),
+            release("v0.10.0-beta.2", true),
+            release("v0.10.0-beta.10", true),
+            release("v0.10.0-beta.2", true),
+        ];
+        let (releases, notes) = published(feed);
+        let visible: Vec<_> = notes
+            .iter()
+            .map(|n| (n.release.tag.as_str(), n.release.prerelease))
+            .collect();
+        assert_eq!(
+            visible,
+            [
+                ("v0.10.0-beta.10", true),
+                ("v0.10.0-beta.2", true),
+                ("v0.2.0", false)
+            ]
+        );
+        assert_eq!(notes[2].body, "Original **release**.");
+        assert_eq!(candidates(releases, None).unwrap().len(), 2);
+    }
+
+    #[test]
+    #[ignore = "contacts the public CMZ Redux GitHub releases API and package manifests"]
+    fn live_redux_patch_notes() {
+        let mut notes = Vec::new();
+        let catalog = list_releases(|entries| notes = entries);
+        let tags: Vec<_> = notes.iter().map(|n| n.release.tag.as_str()).collect();
+        println!("Redux patch notes: {tags:?}");
+        assert!(notes.iter().any(|n| !n.body.trim().is_empty()));
+        assert!(tags
+            .windows(2)
+            .all(|pair| version(pair[0]) >= version(pair[1])));
+        for choice in catalog.unwrap() {
+            assert!(tags.contains(&choice.tag.as_str()));
+        }
     }
 
     #[test]

@@ -75,17 +75,22 @@ impl VersionDialog {
 }
 
 impl Launcher {
-    fn redux_catalog(&mut self) {
+    pub(super) fn redux_catalog(&mut self) {
         if self.redux.loading_catalog {
             return;
         }
         self.redux.loading_catalog = true;
+        self.redux.history_current = false;
         if matches!(self.redux.catalog, Some(Err(_))) {
             self.redux.catalog = None;
         }
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = redux_package::list_releases().map_err(|e| format!("{e:#}"));
+            let result = redux_package::list_releases(|notes| {
+                let history = super::patch_notes::ReduxHistory::new(notes);
+                let _ = tx.send(Job::ReduxPatchNotes(history));
+            })
+            .map_err(|e| format!("{e:#}"));
             let _ = tx.send(Job::ReduxCatalog(result));
         });
     }

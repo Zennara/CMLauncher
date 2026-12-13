@@ -5,6 +5,35 @@ use std::sync::Arc;
 
 pub(super) struct Notes(Vec<Block>);
 
+pub(super) fn history<'a>(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash,
+    entries: impl Iterator<Item = (&'a str, &'a Notes)>,
+) {
+    ui.add_space(8.);
+    ui.separator();
+    let mut entries = entries.peekable();
+    if entries.peek().is_none() {
+        ui.label("No release notes are available for this channel yet.");
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for (index, (tag, notes)) in entries.enumerate() {
+                if index > 0 {
+                    ui.add_space(12.);
+                    ui.separator();
+                }
+                ui.add_space(6.);
+                ui.label(egui::RichText::new(tag).size(18.).strong());
+                ui.add_space(4.);
+                notes.show(ui);
+            }
+        });
+}
+
 enum Block {
     Paragraph(Vec<Span>),
     Rule,
@@ -92,7 +121,12 @@ impl Notes {
                     style = parents.pop().unwrap_or_default();
                 }
                 Event::Text(text) => line.push(Span {
-                    text: text.into_string(),
+                    // The launcher's bundled font has no right arrow glyph.
+                    text: if !style.code && text.contains('→') {
+                        text.replace('→', ">")
+                    } else {
+                        text.into_string()
+                    },
                     style: style.clone(),
                 }),
                 Event::Code(text) => line.push(Span {
@@ -234,6 +268,13 @@ mod tests {
             Block::Paragraph(line) => line.as_slice(),
             Block::Rule => &[],
         })
+    }
+
+    #[test]
+    fn menu_paths_use_a_visible_separator_without_rewriting_code() {
+        let notes = Notes::parse("**CMZ Redux → Latest Preview** and `a → b`");
+        let text: Vec<_> = spans(&notes).map(|s| s.text.as_str()).collect();
+        assert_eq!(text, ["CMZ Redux > Latest Preview", " and ", "a → b"]);
     }
 
     #[test]

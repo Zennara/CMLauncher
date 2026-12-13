@@ -1,12 +1,10 @@
-use super::{Job, Launcher};
+use super::{notes, Job, Launcher};
 use crate::self_update::{self, Check, Update};
 use eframe::egui;
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
-
-mod notes;
 
 static RESTART_AFTER_UPDATE: AtomicBool = AtomicBool::new(false);
 
@@ -413,27 +411,11 @@ impl Launcher {
         let Some(history) = &self.updates.history else {
             return;
         };
-        ui.add_space(8.);
-        ui.separator();
-        if history.is_empty() {
-            ui.label("No release notes are available for this channel yet.");
-            return;
-        }
-        egui::ScrollArea::vertical()
-            .id_salt("launcher-history")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (index, (tag, notes)) in history.iter().enumerate() {
-                    if index > 0 {
-                        ui.add_space(12.);
-                        ui.separator();
-                    }
-                    ui.add_space(6.);
-                    ui.label(egui::RichText::new(tag).size(18.).strong());
-                    ui.add_space(4.);
-                    notes.show(ui);
-                }
-            });
+        notes::history(
+            ui,
+            "launcher-history",
+            history.iter().map(|(tag, notes)| (tag.as_str(), notes)),
+        );
     }
 
     pub(super) fn launcher_update_dialog(&mut self, ctx: &egui::Context) {

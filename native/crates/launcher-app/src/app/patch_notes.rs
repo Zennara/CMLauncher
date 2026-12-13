@@ -1,6 +1,42 @@
 use super::*;
+use crate::redux_package::{PatchNote, ReleaseChoice, ReleaseTarget};
 use serde::Deserialize;
 use std::sync::OnceLock;
+
+pub(super) struct ReduxHistory(Vec<(ReleaseChoice, notes::Notes)>);
+
+impl ReduxHistory {
+    pub(super) fn new(entries: Vec<PatchNote>) -> Self {
+        Self(
+            entries
+                .into_iter()
+                .map(|entry| (entry.release, notes::Notes::parse(&entry.body)))
+                .collect(),
+        )
+    }
+
+    fn visible(&self, target: &ReleaseTarget) -> impl Iterator<Item = (&str, &notes::Notes)> {
+        let channel = match target {
+            ReleaseTarget::Pinned(tag) => {
+                let preview = self
+                    .0
+                    .iter()
+                    .find(|(r, _)| r.tag == *tag)
+                    .map_or_else(|| tag.contains('-'), |(r, _)| r.prerelease);
+                if preview {
+                    ReleaseTarget::Preview
+                } else {
+                    ReleaseTarget::Stable
+                }
+            }
+            channel => channel.clone(),
+        };
+        self.0
+            .iter()
+            .filter(move |(release, _)| channel.accepts(&release.tag, release.prerelease))
+            .map(|(release, body)| (release.tag.as_str(), body))
+    }
+}
 
 #[derive(Deserialize)]
 struct ReleaseNotes {
@@ -155,6 +191,45 @@ fn ordered_builds(catalog: &[CatalogEntry]) -> Vec<&CatalogEntry> {
 }
 
 impl Launcher {
+    pub(super) fn redux_patch_notes(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("CMZ Redux Patch Notes");
+            let can_refresh = self.account_io_enabled
+                && self.smoke_output.is_none()
+                && !self.redux.loading_catalog;
+            if ui
+                .add_enabled(can_refresh, egui::Button::new("Refresh"))
+                .clicked()
+            {
+                self.redux_catalog();
+            }
+        });
+        if let (crate::redux_install::Action::Launch, Some(version)) =
+            (self.redux.status.action, &self.redux.status.version)
+        {
+            ui.label(format!("Installed version: {version}"));
+        }
+        if !self.redux.history_current {
+            if self.redux.loading_catalog {
+                ui.label("Loading CMZ Redux patch notes from GitHub...");
+            } else if let Some(Err(error)) = &self.redux.catalog {
+                ui.label(format!("Could not load CMZ Redux patch notes: {error}"));
+            } else if self.redux.history.is_none() {
+                ui.label("Select Refresh to load CMZ Redux patch notes from GitHub.");
+            }
+        }
+        let Some(history) = &self.redux.history else {
+            return;
+        };
+        let slot = self.redux.slot.as_ref();
+        let target = slot.map_or(&ReleaseTarget::Preview, |s| &s.target);
+        notes::history(
+            ui,
+            ("redux-history", slot.map(|s| &s.id)),
+            history.visible(target),
+        );
+    }
+
     pub(super) fn patch_notes(&self, ui: &mut egui::Ui) {
         ui.heading(format!("{} Patch Notes", self.game.title()));
         ui.add_space(8.);
@@ -252,6 +327,115 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redux_notes_follow_the_selected_channel_and_pin() {
+        let history = ReduxHistory::new(
+            [("v1.2.0-alpha", true), ("v1.1.0", true), ("v1.0.0", false)]
+                .into_iter()
+                .map(|(tag, preview)| PatchNote {
+                    release: ReleaseChoice {
+                        tag: tag.into(),
+                        prerelease: preview,
+                    },
+                    body: "Notes".into(),
+                })
+                .collect(),
+        );
+        let tags = |target| {
+            history
+                .visible(&target)
+                .map(|(tag, _)| tag)
+                .collect::<Vec<_>>()
+        };
+        let stable = tags(ReleaseTarget::Stable);
+        let preview = tags(ReleaseTarget::Preview);
+        assert_eq!(stable, ["v1.0.0"]);
+        assert_eq!(preview, ["v1.2.0-alpha", "v1.1.0", "v1.0.0"]);
+        assert_eq!(tags(ReleaseTarget::Pinned("v1.0.0".into())), stable);
+        assert_eq!(tags(ReleaseTarget::Pinned("v1.1.0".into())), preview);
+        assert_eq!(tags(ReleaseTarget::Pinned("v0.9.0-beta".into())), preview);
+    }
+
+    #[test]
+    fn redux_tab_opens_from_play_and_preserves_notes_after_a_failed_refresh() {
+        let mut app = super::super::tests::app();
+        app.proceed_offline();
+        app.open_entry(Entry::Port(Port::CmzRedux));
+        let ctx = egui::Context::default();
+        let draw = |app: &mut Launcher, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800., 600.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.shell(ctx),
+            )
+        };
+        let frame = draw(&mut app, vec![]);
+        let pos = frame
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Patch Notes" => {
+                    Some(t.pos + t.galley.rect.center().to_vec2())
+                }
+                _ => None,
+            })
+            .expect("Redux Play has a Patch Notes tab");
+        for pressed in [true, false] {
+            draw(
+                &mut app,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        pressed,
+                        button: egui::PointerButton::Primary,
+                        modifiers: Default::default(),
+                    },
+                ],
+            );
+        }
+        assert!(app.page == Page::ReduxPatchNotes);
+        let history = ReduxHistory::new(vec![PatchNote {
+            release: ReleaseChoice {
+                tag: "v1.0.0".into(),
+                prerelease: false,
+            },
+            body: "**Fixed**".into(),
+        }]);
+        app.tx.send(Job::ReduxPatchNotes(history)).unwrap();
+        app.tx
+            .send(Job::ReduxCatalog(Err("manifest unavailable".into())))
+            .unwrap();
+        app.poll_jobs(&ctx);
+        let labels = |app: &mut Launcher| {
+            draw(app, vec![])
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let loaded = labels(&mut app);
+        assert!(loaded.iter().any(|s| s == "Fixed"));
+        assert!(!loaded.iter().any(|s| s.contains("manifest unavailable")));
+        app.redux.history_current = false;
+        app.tx
+            .send(Job::ReduxCatalog(Err("offline".into())))
+            .unwrap();
+        app.poll_jobs(&ctx);
+        let cached = labels(&mut app);
+        assert!(cached.iter().any(|s| s == "Fixed"));
+        assert!(cached.iter().any(|s| s.contains("offline")));
+    }
 
     #[test]
     fn stable_release_skips_betas_but_beta_uses_adjacent_build() {

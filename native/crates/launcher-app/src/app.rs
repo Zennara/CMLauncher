@@ -3,6 +3,7 @@ mod auth;
 mod installation_cards;
 mod installation_form;
 mod keyboard_input;
+mod notes;
 mod patch_notes;
 mod progress;
 mod redux;
@@ -84,6 +85,7 @@ enum Page {
     Port(Port),
     Library,
     ReduxLibrary,
+    ReduxPatchNotes,
     Install,
     Steam,
     Settings,
@@ -142,6 +144,7 @@ enum Job {
     GameStarted,
     Progress(StoreProgress),
     LauncherUpdate(updates::Event),
+    ReduxPatchNotes(patch_notes::ReduxHistory),
     ReduxCatalog(Result<Vec<crate::redux_package::ReleaseChoice>, String>),
     ReduxProgress(crate::redux_install::Progress),
     ReduxDone(Result<redux::Outcome, redux::Failure>),
@@ -405,7 +408,7 @@ impl Launcher {
         match self.page {
             Page::Resurrection => Entry::Resurrection,
             Page::Port(port) => Entry::Port(port),
-            Page::ReduxLibrary => Entry::Port(Port::CmzRedux),
+            Page::ReduxLibrary | Page::ReduxPatchNotes => Entry::Port(Port::CmzRedux),
             _ => Entry::Game(self.game),
         }
     }
@@ -413,7 +416,7 @@ impl Launcher {
     fn product_page(&self) -> bool {
         matches!(
             self.page,
-            Page::Resurrection | Page::Port(_) | Page::ReduxLibrary
+            Page::Resurrection | Page::Port(_) | Page::ReduxLibrary | Page::ReduxPatchNotes
         )
     }
     fn open_entry(&mut self, entry: Entry) {
@@ -476,6 +479,10 @@ impl Launcher {
                     }
                 }
                 Job::LauncherUpdate(event) => self.launcher_update_event(event),
+                Job::ReduxPatchNotes(notes) => {
+                    self.redux.history = Some(notes);
+                    self.redux.history_current = true;
+                }
                 Job::ReduxCatalog(catalog) => {
                     self.redux.loading_catalog = false;
                     self.redux.catalog = Some(catalog);
@@ -1233,6 +1240,7 @@ impl Launcher {
                 13 => Page::Port(Port::CmwRedux),
                 14 => Page::Port(Port::CmRedux),
                 15..=18 => Page::ReduxLibrary,
+                19 => Page::ReduxPatchNotes,
                 8 => {
                     self.select_game(Game::Cmw);
                     Page::Play
@@ -1310,13 +1318,27 @@ impl Launcher {
                 let slot = self.redux.slot.clone();
                 self.open_version_dialog(slot.as_ref());
             }
-            if self.smoke_index >= 19 {
+            if self.smoke_index == 19 {
+                self.redux.dialog = None;
+                self.redux.catalog = None;
+                self.refresh_redux();
+                match crate::redux_package::smoke_patch_notes() {
+                    Ok(notes) => {
+                        self.redux.history = Some(patch_notes::ReduxHistory::new(notes));
+                        self.redux.history_current = true;
+                    }
+                    Err(e) => {
+                        self.error = Some(format!("Loading Redux patch notes fixture: {e:#}"))
+                    }
+                }
+            }
+            if self.smoke_index >= 20 {
                 let _ = std::fs::write(output.join("report.json"), json!({"screenshots":self.smoke_index,"installations":self.installations.len(),"error":self.error,"scope":"render-only; no login, game launch or library mutation"}).to_string());
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         self.frames += 1;
-        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 19 {
+        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 20 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
             self.smoke_waiting = true;
         }
@@ -1400,7 +1422,12 @@ impl Launcher {
                         self.open_entry(Entry::SIDEBAR[next]);
                     }
                     Action::Back => {
-                        self.page = Page::Play;
+                        self.page = match self.page {
+                            Page::ReduxPatchNotes | Page::ReduxLibrary => {
+                                Page::Port(Port::CmzRedux)
+                            }
+                            _ => Page::Play,
+                        };
                         self.editing = None;
                         self.delete_confirmation = None;
                         self.close_confirmation = false;
@@ -1480,6 +1507,18 @@ mod tests {
         );
         app.page = Page::ReduxLibrary;
         assert_eq!(app.entry(), Entry::Port(Port::CmzRedux));
+        app.page = Page::ReduxPatchNotes;
+        assert_eq!(app.entry(), Entry::Port(Port::CmzRedux));
+        assert!(app.product_page());
+        app.controller_input(
+            &egui::Context::default(),
+            &mut egui::RawInput {
+                focused: true,
+                ..Default::default()
+            },
+            vec![Action::Back],
+        );
+        assert!(app.page == Page::Port(Port::CmzRedux));
         app.open_entry(Entry::Game(Game::Cmz));
         assert_eq!(app.entry(), Entry::Game(Game::Cmz));
     }

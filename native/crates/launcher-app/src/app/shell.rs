@@ -157,6 +157,7 @@ impl Launcher {
                                 &[
                                     (Page::Port(Port::CmzRedux), "Play"),
                                     (Page::ReduxLibrary, "Installations"),
+                                    (Page::ReduxPatchNotes, "Patch Notes"),
                                 ]
                             } else {
                                 &[
@@ -222,6 +223,8 @@ impl Launcher {
                     self.hero(ui);
                 } else if content_page == Page::Changelog {
                     self.whats_new(ui);
+                } else if content_page == Page::ReduxPatchNotes {
+                    self.redux_patch_notes(ui);
                 } else {
                     egui::ScrollArea::vertical().show(ui, |ui| match content_page {
                         Page::Library | Page::Install => self.library(ui),

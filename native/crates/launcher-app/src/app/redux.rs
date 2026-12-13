@@ -18,6 +18,8 @@ pub(super) struct State {
     pub slots: Vec<Slot>,
     pub dialog: Option<VersionDialog>,
     pub catalog: Option<Result<Vec<ReleaseChoice>, String>>,
+    pub history: Option<super::patch_notes::ReduxHistory>,
+    pub history_current: bool,
     pub loading_catalog: bool,
     pub retry: Option<Intent>,
     pub offer_installed: bool,

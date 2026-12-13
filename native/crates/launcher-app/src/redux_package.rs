@@ -14,7 +14,8 @@ use std::{
 const SOURCE_MANIFEST: &str = "4451772915347819054";
 mod feed;
 pub use feed::{
-    list_releases, lookup_unavailable, resolve, ReleaseChoice, ReleaseTarget,
+    list_releases, lookup_unavailable, resolve, smoke_patch_notes, PatchNote, ReleaseChoice,
+    ReleaseTarget,
 };
 const DOWNLOAD_PREFIX: &str = "https://github.com/Zennara/CMZ-Redux-Releases/releases/download/";
 const MAX_FILE: u64 = 1024 * 1024 * 1024;
@@ -63,6 +64,7 @@ pub struct PackageProgress {
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    body: Option<String>,
     draft: bool,
     prerelease: bool,
     assets: Vec<Asset>,
@@ -457,6 +459,7 @@ pub(crate) fn acquire_fixture(
     });
     let release = Release {
         tag_name: metadata.release_tag.clone(),
+        body: None,
         draft: false,
         prerelease: metadata.release_tag.contains('-'),
         assets,

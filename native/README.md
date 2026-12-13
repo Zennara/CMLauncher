@@ -92,6 +92,12 @@ CMLauncher also refreshes it after its own installation work.
    leaves the installed version playable. The Start menu and Linux applications
    menu shortcuts open their registered installations directly.
 
+Open **CMZ Redux > Patch Notes** to read the game's GitHub release notes,
+newest version first. **Latest Stable** shows stable releases. **Latest Preview**
+includes previews. A pinned installation follows its release's channel. Change
+the selected installation in the bottom bar to switch histories. **Refresh**
+checks GitHub again without updating the game.
+
 Use **Installations > New installation** to create another installation with its own
 saves. Choose a block icon, name the installation, and pick a channel or a specific
 release. A pinned installation stays on that version. Existing preview installations retain their saves and follow Latest Preview.
@@ -242,13 +248,15 @@ still needs the platform update archives described below. Online setup uses
 the same archives and verifies the size and SHA-256 reported by GitHub.
 
 Use `cmlauncher --data-dir <isolated-fixture> --smoke-output <new-folder>` for
-nineteen native screenshots and a JSON report, including Redux installation progress and patch notes,
+twenty native screenshots and a JSON report, including Redux installation progress and patch notes,
 starting with the sign-in gate and
 then explicitly proceeding offline. This mode never accesses the credential vault, authenticates, or
 launches a game automatically. It is render validation, not end-to-end download
 or game compatibility proof. To render **What's New** offline, set
 `CMLAUNCHER_SMOKE_RELEASES` to a local JSON response from the GitHub releases
-API. The smoke test reads only the notes and cannot install an update from the file.
+API. For **CMZ Redux > Patch Notes** (screen 19), set `CMZ_REDUX_SMOKE_RELEASES`
+to a local JSON response from the CMZ-Redux-Releases feed. The smoke test
+reads only the notes and cannot install an update from either file.
 
 `native/VERSION` is the single version source, for example `0.1.0-alpha`: no
 leading `v`, no `+` build metadata. Local builds embed `<version>+<7-char commit>`
