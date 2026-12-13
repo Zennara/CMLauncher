@@ -102,12 +102,22 @@ impl Artwork {
     }
 }
 
+// The 36 px PNG frame from CMZ Redux's shell icon, at twice the sidebar size.
+const REDUX_ICON: &[u8] = include_bytes!("../../assets/cmz-redux.png");
+
 fn redux_icon(ctx: &egui::Context) -> TextureHandle {
-    let image = image::load_from_memory(include_bytes!("../../assets/cmz-redux.png"))
+    let image = image::load_from_memory(REDUX_ICON)
         .expect("bundled CMZ Redux icon")
-        .thumbnail(128, 128)
         .into_rgba8();
     texture(ctx, "CMZ Redux icon", image)
+}
+
+#[test]
+fn sidebar_uses_the_transparent_small_redux_mark() {
+    let icon = image::load_from_memory(REDUX_ICON).unwrap().into_rgba8();
+    assert_eq!(icon.dimensions(), (36, 36));
+    assert!(icon.pixels().any(|p| p[0] >= 192 && p[3] == 255));
+    assert!(icon.pixels().filter(|p| p[3] == 0).count() > 36 * 36 / 4);
 }
 
 fn title_texture(ctx: &egui::Context, art: local_art::GameArt) -> TitleArt {
