@@ -6,12 +6,66 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod notes;
+
 static RESTART_AFTER_UPDATE: AtomicBool = AtomicBool::new(false);
 
 #[cfg(test)]
 mod tests {
     use super::super::tests::app;
     use super::*;
+
+    #[test]
+    fn release_notes_wrap_and_emphasize_commands_and_installer_names() {
+        let mut app = app();
+        let mut update = Update::popup_fixture();
+        update.changelog = concat!(
+            "Open **Settings**, enable **Receive preview launcher builds**, ",
+            "and choose **Check for Updates**.\n\n",
+            "For a new installation, use **CMLauncher-Online-Setup-windows-x64.exe** ",
+            "or **CMLauncher-Online-Install-linux-x64.desktop**."
+        )
+        .into();
+        app.launcher_update_event(Event::Checked(Ok(Some(update))));
+        let ctx = egui::Context::default();
+        let mut draw = || {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(390., 900.),
+                )),
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| app.launcher_update_dialog(ctx))
+        };
+        draw();
+        let frame = draw();
+        let mut bold = Vec::new();
+        for shape in &frame.shapes {
+            if let egui::Shape::Text(text) = &shape.shape {
+                assert!(!text.galley.text().contains("**"));
+                if text
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .any(|s| s.format.extra_letter_spacing > 0.)
+                {
+                    assert!(text.visual_bounding_rect().right() <= shape.clip_rect.right() + 1.);
+                    bold.push(text.galley.text());
+                }
+            }
+        }
+        for expected in [
+            "Settings",
+            "Receive preview launcher builds",
+            "Check for Updates",
+            "CMLauncher-Online-Setup-windows-x64.exe",
+            "CMLauncher-Online-Install-linux-x64.desktop",
+        ] {
+            assert!(bold.contains(&expected), "Missing {expected} in {bold:?}");
+        }
+    }
 
     #[test]
     fn manual_check_bypasses_saved_opt_out_and_reuses_the_release_dialog() {
@@ -88,7 +142,7 @@ pub(super) enum CheckSource {
 #[derive(Default)]
 pub(super) struct State {
     source: CheckSource,
-    offer: Option<Update>,
+    offer: Option<(Update, notes::Notes)>,
     checking: bool,
     pub(super) show_offer: bool,
     progress: Option<(u64, u64)>,
@@ -140,7 +194,8 @@ impl Launcher {
                     }
                     Ok(Some(update)) => {
                         self.updates.status = format!("{} is available.", update.version);
-                        self.updates.offer = Some(update);
+                        let notes = notes::Notes::parse(&update.changelog);
+                        self.updates.offer = Some((update, notes));
                         self.updates.show_offer = self.updates.source == CheckSource::Manual
                             || self.settings.show_launcher_update_prompts;
                         self.updates.failure = None;
@@ -171,9 +226,10 @@ impl Launcher {
         if !self.available() || self.game_running || self.vault_pending > 0 {
             return;
         }
-        let Some(update) = self.updates.offer.clone() else {
+        let Some((update, _)) = &self.updates.offer else {
             return;
         };
+        let update = update.clone();
         self.updates.failure = None;
         self.updates.progress = Some((0, 0));
         let tx = self.tx.clone();
@@ -271,7 +327,7 @@ impl Launcher {
         if !self.updates.show_offer {
             return;
         }
-        let Some(update) = self.updates.offer.as_ref() else {
+        let Some((update, notes)) = &self.updates.offer else {
             return;
         };
         let mut install = false;
@@ -293,13 +349,7 @@ impl Launcher {
             ui.separator();
             egui::ScrollArea::vertical()
                 .max_height(ctx.content_rect().height() * 0.38)
-                .show(ui, |ui| {
-                    ui.label(if update.changelog.trim().is_empty() {
-                        "This release has no changelog."
-                    } else {
-                        update.changelog.trim()
-                    });
-                });
+                .show(ui, |ui| notes.show(ui));
             if let Some(error) = &self.updates.failure {
                 ui.colored_label(egui::Color32::LIGHT_RED, error);
             }
