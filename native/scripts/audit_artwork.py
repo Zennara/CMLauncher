@@ -16,7 +16,7 @@ WINDOW_PNG = "a6740d50dad7d08ec40aabe87b112ab8fc7bbdfe5f82c88e10b3be29a6e5fe0b"
 WINDOWS_ICO = "25674fffbf8f5f185a7d0bade209db3ebf202158fdefaff4dd314c2b19a3ca5a"
 # Bundled by eframe 0.33.3.
 EFRAME_PNG = "31bbc7de655ccdf16efb6adb9959b5c6b9318befa0cdae88499b072549a55e3f"
-REDUX_PNG = "727af9fa3aea32a60059721c3cebf2695fc2505c50d85bfba7fb799753ece7b6"
+REDUX_PNG = "42215770c498423991684792b9eaa2dfdeb024dadb23f12de80dff7e637a14fe"
 PNG = b"\x89PNG\r\n\x1a\n"
 JPEG = b"\xff\xd8\xff"
 CACHE = b"CATBLOCK"
