@@ -18,6 +18,7 @@ pub(super) enum ShellFocus {
 pub(super) struct PlayShortcut {
     visible: Option<egui::Id>,
     requested: Option<egui::Id>,
+    pub(super) icon: Option<crate::controller::Family>,
 }
 
 impl PlayShortcut {
@@ -26,8 +27,15 @@ impl PlayShortcut {
     }
 
     pub(super) fn clicked(&mut self, ui: &egui::Ui, button: egui::Response, play: bool) -> bool {
-        if play && button.enabled() && ui.is_visible() && ui.clip_rect().contains_rect(button.rect) {
+        // The first row of a scroll area can straddle a fractional pixel at its top edge.
+        let clip = ui.clip_rect().expand(0.5 / ui.ctx().pixels_per_point());
+        if play && button.enabled() && ui.is_visible() && clip.contains_rect(button.rect) {
             self.visible = Some(button.id);
+            if let Some(family) = self.icon {
+                let center = button.rect.left_center()
+                    + egui::vec2(if button.rect.width() > 100. { 24. } else { 15. }, 0.);
+                prompts::start(ui.painter(), center, family);
+            }
             if self.requested.take() == Some(button.id) {
                 return true;
             }
@@ -83,7 +91,7 @@ pub(super) fn scroll_page(
 ) -> bool {
     let output = area.animated(axis == 0.).show(ui, |ui| {
         contents(ui);
-        if axis != 0. {
+        if axis != 0. && !egui::Popup::is_any_open(ui.ctx()) {
             let dt = ui.input(|input| input.stable_dt.min(0.05));
             ui.scroll_with_delta(egui::vec2(0., -axis * 850. * dt));
         }
@@ -152,6 +160,20 @@ impl Launcher {
             self.play_shortcut.requested = None;
         }
         let dialog_open = self.installation_dialog_open();
+        let controller_active =
+            self.shell_focus != ShellFocus::Standard || self.controller.scroll_axis() != 0.;
+        let show_prompts = controller_active
+            && self.launcher_input_available()
+            && !self.system_keyboard_active()
+            && !self.operation_progress_open()
+            && !egui::Popup::is_any_open(root.ctx());
+        let family = if self.smoke_output.is_some() {
+            Some(crate::controller::Family::Xbox)
+        } else {
+            self.controller.family()
+        };
+        self.play_shortcut.icon = family.filter(|_| show_prompts);
+        let hints = self.play_shortcut.icon.filter(|_| !dialog_open);
         // Controller directions use egui's Tab traversal. Keep the shell clickable
         // but leave it out of that traversal until keyboard or pointer input resumes.
         let nav_sense = if self.shell_focus == ShellFocus::Standard {
@@ -159,7 +181,7 @@ impl Launcher {
         } else {
             egui::Sense::CLICK
         };
-        egui::Panel::left("navigation")
+        let sidebar = egui::Panel::left("navigation")
             .exact_size(200.)
             .resizable(false)
             .frame(egui::Frame::new().fill(SIDEBAR))
@@ -254,6 +276,7 @@ impl Launcher {
                     }
                     ui.add_space(2.);
                 }
+                let mut gap = ui.available_rect_before_wrap();
                 if ui.available_height() >= 120. {
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                         ui.add_space(10.);
@@ -269,22 +292,24 @@ impl Launcher {
                             (Section::Settings, "SETTINGS", "⚙"),
                             (Section::WhatsNew, "WHAT'S NEW", "="),
                         ] {
-                            if sidebar_button(
+                            let button = sidebar_button(
                                 ui,
                                 text,
                                 None,
                                 glyph,
                                 self.section() == section,
                                 nav_sense,
-                            )
-                            .clicked()
-                            {
+                            );
+                            gap.max.y = button.rect.top();
+                            if button.clicked() {
                                 self.open_section(section);
                             }
                         }
                     });
                 }
-            });
+                (ui.painter().clone(), gap)
+            })
+            .inner;
 
         let section = self.section();
         let game_page = matches!(section, Section::Product(_));
@@ -316,6 +341,7 @@ impl Launcher {
                     if !tabs.is_empty() {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.;
+                            prompts::bumper(ui, hints, false);
                             for &(page, text) in tabs {
                                 let active = self.page == page
                                     || (page == Page::Library && self.page == Page::Install);
@@ -344,6 +370,7 @@ impl Launcher {
                                     self.page = page;
                                 }
                             }
+                            prompts::bumper(ui, hints, true);
                         });
                     }
                 }
@@ -380,43 +407,52 @@ impl Launcher {
         } else {
             0.
         };
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(if hero {
-                        Color32::from_gray(18)
+        let overflow =
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::new()
+                        .fill(if hero {
+                            Color32::from_gray(18)
+                        } else {
+                            Color32::from_gray(32)
+                        })
+                        .inner_margin(if hero { 0. } else { 20. }),
+                )
+                .show(root, |ui| {
+                    if dialog_open {
+                        ui.disable();
+                    }
+                    if hero {
+                        self.hero(ui);
+                        false
+                    } else if content_page == Page::Changelog {
+                        self.whats_new(ui, scroll)
+                    } else if content_page == Page::ReduxPatchNotes {
+                        self.redux_patch_notes(ui, scroll)
                     } else {
-                        Color32::from_gray(32)
-                    })
-                    .inner_margin(if hero { 0. } else { 20. }),
-            )
-            .show(root, |ui| {
-                if dialog_open {
-                    ui.disable();
-                }
-                if hero {
-                    self.hero(ui);
-                    false
-                } else if content_page == Page::Changelog {
-                    self.whats_new(ui, scroll)
-                } else if content_page == Page::ReduxPatchNotes {
-                    self.redux_patch_notes(ui, scroll)
-                } else {
-                    scroll_page(
-                        ui,
-                        egui::ScrollArea::vertical(),
-                        scroll,
-                        |ui| match content_page {
-                            Page::Library | Page::Install => self.library(ui),
-                            Page::ReduxLibrary => self.redux_library(ui),
-                            Page::Steam => self.steam_page(ui),
-                            Page::Settings => self.settings_page(ui),
-                            Page::PatchNotes => self.patch_notes(ui),
-                            _ => {}
-                        },
-                    )
-                }
-            });
+                        scroll_page(ui, egui::ScrollArea::vertical(), scroll, |ui| {
+                            match content_page {
+                                Page::Library | Page::Install => self.library(ui),
+                                Page::ReduxLibrary => self.redux_library(ui),
+                                Page::Steam => self.steam_page(ui),
+                                Page::Settings => self.settings_page(ui),
+                                Page::PatchNotes => self.patch_notes(ui),
+                                _ => {}
+                            }
+                        })
+                    }
+                })
+                .inner;
+        if let Some(family) = hints {
+            let (painter, bounds) = sidebar;
+            prompts::sidebar(
+                &painter,
+                bounds,
+                family,
+                overflow,
+                content_page != Page::Play,
+            );
+        }
         if self.page == Page::Install {
             let open = installation_form::window(root.ctx(), installation_form::Mode::New, |ui| {
                 self.install_page(ui)
@@ -651,8 +687,7 @@ fn sidebar_button(
             .corner_radius(0.),
     );
     let rect = response.rect;
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
     if response.hovered() || response.has_focus() {
         ui.painter().rect_filled(
             rect,

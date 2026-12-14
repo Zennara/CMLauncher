@@ -110,7 +110,11 @@ pub(super) fn edit_shortcuts(
 ) -> Option<Shortcut> {
     let mut clicked = None;
     ui.horizontal_wrapped(|ui| {
-        let button = ui.button(RichText::new(primary).strong());
+        let mut action = egui::Button::new(RichText::new(primary).strong());
+        if primary == "Play" {
+            action = action.min_size(egui::vec2(84., 26.));
+        }
+        let button = ui.add(action);
         if play_shortcut.clicked(ui, button, primary == "Play") {
             clicked = Some(Shortcut::Primary);
         }

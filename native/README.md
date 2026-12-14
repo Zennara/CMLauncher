@@ -197,6 +197,14 @@ Redux accept Steam virtual controllers by default and respect an explicit
 Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
 
 - Use the D-pad or left stick to navigate the main area. Press A to select and B to go back.
+- In Installations, Up and Down move between cards. Left and Right move between
+  the controls on a card. The picker opens on the selected installation.
+- Scroll long lists and patch notes with the right stick without moving focus.
+- Start (Menu, Options or +) activates the selected installation's visible Play
+  button, including in Edit. Use A on a card's Play button to launch that card.
+  Start never selects Download, Install or Wishlist.
+- Button icons use the controller type reported by SDL3. A keyboard press or
+  mouse click hides the prompts. Steam Input may report a virtual Xbox controller.
 - LB and RB cycle through Play, Installations and Patch Notes on games with tabs.
 - LT moves up and RT moves down the sidebar, one step per press. The order is
   Steam Account, the games, What's New and Settings. Both lists wrap at the ends.

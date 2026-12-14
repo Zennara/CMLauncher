@@ -3,6 +3,34 @@ use sdl3_sys::everything::*;
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Family {
+    #[default]
+    Xbox,
+    PlayStation,
+    Steam,
+    Nintendo,
+    GameCube,
+}
+
+impl Family {
+    fn from_sdl(kind: SDL_GamepadType, south: SDL_GamepadButtonLabel, vendor: u16) -> Self {
+        match kind {
+            SDL_GAMEPAD_TYPE_PS3 | SDL_GAMEPAD_TYPE_PS4 | SDL_GAMEPAD_TYPE_PS5 => Self::PlayStation,
+            SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
+            | SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT
+            | SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT
+            | SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR => Self::Nintendo,
+            SDL_GAMEPAD_TYPE_STEAM => Self::Steam,
+            SDL_GAMEPAD_TYPE_GAMECUBE => Self::GameCube,
+            _ if south == SDL_GAMEPAD_BUTTON_LABEL_CROSS || vendor == 0x054c => Self::PlayStation,
+            _ if south == SDL_GAMEPAD_BUTTON_LABEL_B => Self::Nintendo,
+            _ if vendor == 0x28de => Self::Steam,
+            _ => Self::Xbox,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Up,
@@ -44,6 +72,13 @@ impl Controller {
         self.pads.as_mut().map_or_else(Vec::new, Gamepads::poll)
     }
 
+    pub fn family(&self) -> Option<Family> {
+        self.pads
+            .as_ref()
+            .and_then(Gamepads::active_pad)
+            .map(|pad| pad.family)
+    }
+
     pub fn scroll_axis(&self) -> f32 {
         self.pads
             .as_ref()
@@ -74,6 +109,7 @@ struct Gamepads {
 struct Pad {
     id: SDL_JoystickID,
     handle: NonNull<SDL_Gamepad>,
+    family: Family,
     input: Input,
 }
 
@@ -115,9 +151,21 @@ impl Gamepads {
                     let id = unsafe { event.gdevice.which };
                     if !self.devices.iter().any(|pad| pad.id == id) {
                         if let Some(handle) = NonNull::new(unsafe { SDL_OpenGamepad(id) }) {
+                            // Query only an opened handle. Steam Input can expose a virtual pad.
+                            let family = unsafe {
+                                Family::from_sdl(
+                                    SDL_GetGamepadType(handle.as_ptr()),
+                                    SDL_GetGamepadButtonLabel(
+                                        handle.as_ptr(),
+                                        SDL_GAMEPAD_BUTTON_SOUTH,
+                                    ),
+                                    SDL_GetGamepadVendor(handle.as_ptr()),
+                                )
+                            };
                             self.devices.push(Pad {
                                 id,
                                 handle,
+                                family,
                                 input: Input::default(),
                             });
                         }
@@ -343,6 +391,35 @@ mod tests {
     }
 
     #[test]
+    fn controller_prompts_follow_sdl_type_and_button_labels() {
+        let a = SDL_GAMEPAD_BUTTON_LABEL_A;
+        assert_eq!(
+            Family::from_sdl(SDL_GAMEPAD_TYPE_GAMECUBE, a, 0),
+            Family::GameCube
+        );
+        assert_eq!(
+            Family::from_sdl(SDL_GAMEPAD_TYPE_XBOX360, a, 0),
+            Family::Xbox
+        );
+        assert_eq!(
+            Family::from_sdl(SDL_GAMEPAD_TYPE_PS5, a, 0),
+            Family::PlayStation
+        );
+        assert_eq!(
+            Family::from_sdl(SDL_GAMEPAD_TYPE_STEAM, a, 0),
+            Family::Steam
+        );
+        assert_eq!(
+            Family::from_sdl(SDL_GAMEPAD_TYPE_STANDARD, SDL_GAMEPAD_BUTTON_LABEL_CROSS, 0),
+            Family::PlayStation
+        );
+        assert_eq!(
+            Family::from_sdl(SDL_GAMEPAD_TYPE_STANDARD, SDL_GAMEPAD_BUTTON_LABEL_B, 0),
+            Family::Nintendo
+        );
+    }
+
+    #[test]
     fn right_stick_scroll_is_analog_and_does_not_move_focus() {
         let mut input = Input::default();
         let mut actions = vec![];
@@ -455,6 +532,7 @@ mod tests {
             assert!(SDL_DetachVirtualJoystick(id));
             assert!(pads.poll().contains(&Action::AcceptReleased));
             assert!(!pads.devices.iter().any(|pad| pad.id == id));
+            assert!(pads.active_pad().is_none());
         }
     }
 

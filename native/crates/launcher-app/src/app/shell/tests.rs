@@ -233,6 +233,91 @@ fn start_only_uses_a_visible_enabled_play_button_across_tabs() {
 }
 
 #[test]
+fn controller_hints_fit_the_minimum_window_and_keep_click_targets_stable() {
+    let mut app = with_installations(14);
+    let ctx = egui::Context::default();
+    app.page = Page::Library;
+    let draw = |app: &mut Launcher, events| {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800., 600.),
+            )),
+            events,
+            ..Default::default()
+        };
+        app.controller_input(&ctx, &mut input, vec![]);
+        let output = test_frame(&ctx, input, |root| app.shell(root));
+        output
+            .shapes
+            .into_iter()
+            .filter_map(|s| {
+                let egui::Shape::Text(text) = s.shape else {
+                    return None;
+                };
+                Some((
+                    text.galley.text().to_owned(),
+                    text.pos + text.galley.size() / 2.,
+                ))
+            })
+            .collect::<std::collections::HashMap<_, _>>()
+    };
+    app.shell_focus = ShellFocus::Controller;
+    let hints = draw(&mut app, vec![]);
+    assert!(hints["LB"].x < hints["Play"].x && hints["RB"].x > hints["Patch Notes"].x);
+    for label in ["LT", "RT", "Move", "Scroll", "Select", "Back"] {
+        let p = hints[label];
+        assert!(
+            p.x < 200. && p.y > 310. && p.y < hints["WHAT'S NEW"].y,
+            "{label} {p:?}"
+        );
+    }
+    let pos = hints["Patch Notes"];
+    for pressed in [true, false] {
+        let plain = draw(
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                },
+            ],
+        );
+        assert!(!plain.contains_key("LB"));
+        assert_eq!(plain["Patch Notes"], pos);
+    }
+    assert_eq!(app.page, Page::PatchNotes);
+}
+
+#[test]
+fn edit_play_is_the_visible_shortcut_at_fractional_scale() {
+    let mut app = with_installations(1);
+    let ctx = egui::Context::default();
+    ctx.set_pixels_per_point(1.25);
+    app.editing = Some(app.installations[0].clone());
+    app.shell_focus = ShellFocus::Controller;
+    for _ in 0..6 {
+        app.play_shortcut.begin_input(false);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000., 600.),
+            )),
+            ..Default::default()
+        };
+        test_frame(&ctx, input, |root| {
+            app.shell(root);
+            assert!(app.play_shortcut.visible.is_none());
+            app.edit_dialog(root.ctx());
+        });
+    }
+    assert!(app.play_shortcut.visible.is_some());
+}
+
+#[test]
 fn start_rechecks_overlays_that_open_after_the_input_poll() {
     let mut app = with_installations(1);
     app.smoke_output = None;

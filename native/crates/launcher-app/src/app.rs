@@ -6,6 +6,7 @@ mod keyboard_input;
 mod notes;
 mod patch_notes;
 mod progress;
+mod prompts;
 mod redux;
 mod redux_versions;
 mod shell;
@@ -1242,6 +1243,11 @@ impl Launcher {
             if self.smoke_index == 1 {
                 self.proceed_offline();
             }
+            // Cover both input layouts in render-only captures.
+            self.shell_focus = match self.smoke_index {
+                5 | 11 | 16 | 18 => ShellFocus::Controller,
+                _ => ShellFocus::Standard,
+            };
             self.page = match self.smoke_index {
                 1 => Page::Play,
                 2 => Page::Library,
