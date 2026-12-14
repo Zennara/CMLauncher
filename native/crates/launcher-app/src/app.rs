@@ -1813,6 +1813,23 @@ mod tests {
         assert_eq!(app.vault_pending, 0);
     }
     #[test]
+    fn hidden_launcher_guards_pending_vault_writes_without_drawing() {
+        let mut app = app();
+        app.vault_pending = 1;
+        let ctx = egui::Context::default();
+        let mut input = egui::RawInput::default();
+        let viewport = input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+        viewport.minimized = Some(true);
+        viewport.events.push(egui::ViewportEvent::Close);
+        let output = ctx.run_logic(&input, |ctx| {
+            eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
+        });
+        assert!(app.close_confirmation);
+        assert!(output.viewport_commands[&egui::ViewportId::ROOT]
+            .iter()
+            .any(|cmd| matches!(cmd, egui::ViewportCommand::CancelClose)));
+    }
+    #[test]
     fn offline_choice_does_not_strand_an_outstanding_save() {
         let mut app = app();
         app.vault_pending = 1;
@@ -1876,24 +1893,14 @@ impl eframe::App for Launcher {
         self.controller_input(ctx, input, actions);
         self.clear_keyboard_events(ctx, input);
     }
-    fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {
-        let ctx = &root.ctx().clone();
+    // A minimized or occluded viewport runs logic without a UI pass.
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll_jobs(ctx);
         self.poll_artwork(ctx);
         if self.qr_sign_in.is_some() && self.page != Page::Steam {
             self.cancel();
         }
         self.poll_helper(ctx);
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            if self.qr_sign_in.is_some() {
-                self.cancel();
-            } else if self.updates.show_offer || self.installation_dialog_open() {
-                self.dismiss_dialog();
-            } else {
-                self.page = Page::Play;
-                self.editing = None;
-            }
-        }
         if self.request_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -1903,6 +1910,25 @@ impl eframe::App for Launcher {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_confirmation = true;
+        }
+        ctx.request_repaint_after(Duration::from_millis(if self.available() {
+            100
+        } else {
+            40
+        }));
+    }
+
+    fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = &root.ctx().clone();
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if self.qr_sign_in.is_some() {
+                self.cancel();
+            } else if self.updates.show_offer || self.installation_dialog_open() {
+                self.dismiss_dialog();
+            } else {
+                self.page = Page::Play;
+                self.editing = None;
+            }
         }
         self.redux_progress_bar(root);
         if self.error.is_some()
@@ -1951,11 +1977,6 @@ impl eframe::App for Launcher {
         }
         self.show_keyboard(ctx, frame);
         self.smoke(ctx);
-        ctx.request_repaint_after(Duration::from_millis(if self.available() {
-            100
-        } else {
-            40
-        }));
     }
 }
 

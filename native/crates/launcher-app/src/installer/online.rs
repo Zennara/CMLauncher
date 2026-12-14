@@ -349,12 +349,18 @@ impl Setup {
 }
 
 impl eframe::App for Setup {
-    fn ui(&mut self, root: &mut egui::Ui, _: &mut eframe::Frame) {
-        let context = &root.ctx().clone();
+    fn logic(&mut self, context: &egui::Context, _: &mut eframe::Frame) {
         self.poll();
         if self.pending.is_some() && context.input(|input| input.viewport().close_requested()) {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        if self.pending.is_some() || self.catalog.is_some() {
+            context.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
+    fn ui(&mut self, root: &mut egui::Ui, _: &mut eframe::Frame) {
+        let context = &root.ctx().clone();
         egui::CentralPanel::default().show(root, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.heading(if self.installed {
@@ -409,9 +415,6 @@ impl eframe::App for Setup {
                 }
             });
         });
-        if self.pending.is_some() || self.catalog.is_some() {
-            context.request_repaint_after(Duration::from_millis(100));
-        }
     }
 }
 

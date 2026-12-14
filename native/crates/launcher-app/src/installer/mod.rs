@@ -175,8 +175,7 @@ impl Setup {
 }
 
 impl eframe::App for Setup {
-    fn ui(&mut self, root: &mut egui::Ui, _: &mut eframe::Frame) {
-        let context = &root.ctx().clone();
+    fn logic(&mut self, context: &egui::Context, _: &mut eframe::Frame) {
         if let Some(receiver) = &self.pending {
             match receiver.try_recv() {
                 Ok(Ok(())) => {
@@ -198,6 +197,13 @@ impl eframe::App for Setup {
         if self.pending.is_some() && context.input(|input| input.viewport().close_requested()) {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        if self.pending.is_some() {
+            context.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
+    fn ui(&mut self, root: &mut egui::Ui, _: &mut eframe::Frame) {
+        let context = &root.ctx().clone();
         let uninstall = matches!(self.mode, Mode::Uninstall(_));
         let steam_only = matches!(self.mode, Mode::Steam(_));
         egui::CentralPanel::default().show(root, |ui| {
@@ -240,8 +246,5 @@ impl eframe::App for Setup {
             }
             if let Some(error) = &self.error { ui.add_space(12.); ui.colored_label(egui::Color32::from_rgb(255, 150, 140), error); }
         });
-        if self.pending.is_some() {
-            context.request_repaint_after(Duration::from_millis(100));
-        }
     }
 }
