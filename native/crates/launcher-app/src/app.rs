@@ -174,7 +174,6 @@ pub struct Launcher {
     wine_path: String,
     steam_root: String,
     settings: LaunchSettings,
-    field: Field,
     keyboard: keyboard_input::KeyboardInput,
     controller: Controller,
     shell_focus: ShellFocus,
@@ -303,7 +302,6 @@ impl Launcher {
             wine_path: String::new(),
             steam_root: String::new(),
             settings,
-            field: Field::Name,
             keyboard: Default::default(),
             controller: Controller::new(),
             shell_focus: ShellFocus::Standard,
@@ -692,7 +690,6 @@ impl Launcher {
                         message: event.message,
                     });
                     self.page = Page::Steam;
-                    self.field = Field::Guard;
                 }
                 "progress" => {
                     self.progress = (event.completed, event.total);
@@ -856,7 +853,6 @@ impl Launcher {
 
         match library_header(ui, true) {
             Some(LibraryAction::New) => {
-                self.field = Field::Name;
                 self.name = "Unnamed installation".into();
                 self.page = Page::Install;
             }
@@ -887,7 +883,6 @@ impl Launcher {
                 Some(CardAction::Select) => self.steam_selected = true,
                 Some(CardAction::Copy) => {
                     self.source = steam.game_path.display().to_string();
-                    self.field = Field::Name;
                     self.name = "Unnamed installation".into();
                     self.page = Page::Install;
                 }
@@ -925,7 +920,6 @@ impl Launcher {
                     self.steam_selected = false;
                 }
                 Some(CardAction::Edit) => {
-                    self.field = Field::Name;
                     self.name = installation.name.clone();
                     self.editing = Some(installation);
                 }
@@ -1145,7 +1139,7 @@ impl Launcher {
             if ui.button("Save settings").clicked() { self.save_settings(); }
         });
         ui.separator();
-        ui.label("LB/RB switch tabs. LT/RT move up and down the sidebar. Use the D-pad or left stick in the main area, A to select, B to go back and X for the on-screen keyboard.");
+        ui.label("LB/RB switch tabs. LT/RT move up and down the sidebar. Use the D-pad or left stick in the main area. Press A to select or edit a field and B to go back.");
         ui.small("In Steam Gaming Mode, enable a Gamepad layout or map Steam Input to Tab, Shift+Tab, Enter and Escape. Steam+X also opens Steam's keyboard.");
         if let Some(error) = &self.controller.error {
             ui.colored_label(Color32::YELLOW, error);
@@ -1361,6 +1355,7 @@ impl Launcher {
     fn controller_input(&mut self, ctx: &egui::Context, input: &mut egui::RawInput, actions: Vec<Action>) {
         if !input.focused {
             self.controller.reset();
+            self.cancel_keyboard_request();
             self.keyboard.accept_held = false;
             if let Some((_, keyboard)) = &mut self.keyboard.builtin { keyboard.clear_reveal(); }
             return;
@@ -1379,7 +1374,16 @@ impl Launcher {
         }) {
             self.shell_focus = ShellFocus::Standard;
         }
+        // Tab traversal takes effect during the UI pass. A in the same poll
+        // would otherwise activate the field we are leaving.
+        let navigating_form = !self.keyboard.editor.is_empty()
+            && actions.iter().any(|action| {
+                matches!(action, Action::Up | Action::Down | Action::Left | Action::Right)
+            });
         for action in actions {
+            if action == Action::Accept && navigating_form && self.keyboard.builtin.is_none() {
+                continue;
+            }
             match action {
                 Action::Accept => self.keyboard.accept_held = true,
                 Action::AcceptReleased => self.keyboard.accept_held = false,
@@ -1390,17 +1394,16 @@ impl Launcher {
                     self.finish_keyboard(ctx, outcome);
                     break;
                 }
-            } else if action == Action::Accept && self.keyboard.reveal_focused {
+            } else if action == Action::Back && self.cancel_keyboard_request() {
                 continue;
-            } else if matches!(action, Action::Back | Action::Keyboard) && self.cancel_keyboard_request() {
-                continue;
-            } else if matches!(action, Action::Keyboard | Action::Accept)
-                && self.request_keyboard(action == Action::Accept)
+            } else if action == Action::Accept
+                && (self.shell_focus == ShellFocus::EnterPage
+                    || self.keyboard.reveal_focused
+                    || self.request_focused_keyboard(ctx))
             {
                 continue;
             } else {
                 match action {
-                    Action::Keyboard => {}
                     Action::Previous | Action::Next | Action::SidebarUp | Action::SidebarDown => {
                         if (self.signed_in || self.offline_mode)
                             && !self.updates.show_offer
@@ -1486,11 +1489,11 @@ mod tests {
         };
         app.select_game(Game::Cmw);
         app.page = Page::Install;
-        app.fake_keyboard_editor(Field::Name);
+        app.fake_keyboard_editor(Field::Name).focus(&ctx);
         app.controller_input(
             &ctx,
             &mut input,
-            vec![Action::Next, Action::SidebarDown, Action::Keyboard, Action::Back],
+            vec![Action::Next, Action::SidebarDown, Action::Accept, Action::Back],
         );
         assert!(app.page == Page::Install);
         assert_eq!(app.game, Game::Cmw);
@@ -1750,7 +1753,7 @@ mod tests {
         app.controller_input(
             &ctx,
             &mut input,
-            vec![Action::Next, Action::SidebarDown, Action::Keyboard, Action::Accept],
+            vec![Action::Next, Action::SidebarDown, Action::Accept],
         );
         assert_eq!(app.game, Game::Cmz);
         assert!(app.keyboard.builtin.is_none());

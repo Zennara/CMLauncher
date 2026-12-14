@@ -1,124 +1,156 @@
 use raw_window_handle::HasWindowHandle;
-use std::sync::mpsc;
 #[cfg(target_os = "linux")]
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::mpsc;
+#[cfg(windows)]
+use std::time::{Duration, Instant};
 
-pub(crate) enum Attempt {
-    Shown,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Status {
+    Opening,
+    Visible,
+    Closed,
     Unavailable,
-    Pending(Pending),
 }
 
-pub(crate) struct Pending {
+/// One request per launcher window. Dropping it cancels startup or hides the pane.
+pub(crate) struct SystemKeyboard {
+    status: Status,
     #[cfg(windows)]
     hwnd: isize,
     #[cfg(windows)]
-    deadline: std::time::Instant,
+    deadline: Instant,
     #[cfg(windows)]
-    next_check: std::cell::Cell<std::time::Instant>,
+    next_check: Instant,
     #[cfg(target_os = "linux")]
-    response: mpsc::Receiver<bool>,
+    shown: mpsc::Receiver<()>,
     #[cfg(target_os = "linux")]
-    canceled: Arc<AtomicBool>,
+    reopen: mpsc::Sender<()>,
 }
 
-impl Pending {
-    pub(crate) fn try_recv(&self) -> Result<bool, mpsc::TryRecvError> {
+impl SystemKeyboard {
+    pub(crate) fn opening(&self) -> bool {
+        self.status == Status::Opening
+    }
+
+    pub(crate) fn reactivate(&mut self) -> bool {
+        if self.opening() {
+            return true;
+        }
         #[cfg(windows)]
         {
-            let now = std::time::Instant::now();
-            if now < self.next_check.get() {
-                return Err(mpsc::TryRecvError::Empty);
-            }
-            self.next_check
-                .set(now + std::time::Duration::from_millis(50));
-            let visible = windows_pane(self.hwnd, |pane| pane.Visible().ok());
-            if visible == Some(true) {
-                Ok(true)
-            } else if std::time::Instant::now() >= self.deadline {
-                Ok(false)
-            } else {
-                Err(mpsc::TryRecvError::Empty)
+            // Visible is unavailable on older systems. In that case a new
+            // activation must explicitly ask Windows to show the pane again.
+            match windows_pane(self.hwnd, |pane| pane.Visible().ok()) {
+                Some(true) => true,
+                Some(false) => {
+                    self.status = Status::Closed;
+                    false
+                }
+                None => windows_pane(self.hwnd, |pane| pane.TryShow().ok()) == Some(true),
             }
         }
         #[cfg(target_os = "linux")]
         {
-            self.response.try_recv()
+            if self.reopen.send(()).is_err() {
+                return false;
+            }
+            self.status = Status::Opening;
+            true
         }
         #[cfg(not(any(windows, target_os = "linux")))]
         {
-            Ok(false)
+            false
+        }
+    }
+
+    pub(crate) fn closed(&mut self) -> bool {
+        // Before consuming Back, account for a close via the pane's own button.
+        #[cfg(windows)]
+        {
+            self.next_check = Instant::now();
+        }
+        self.poll() == Status::Closed
+    }
+
+    pub(crate) fn poll(&mut self) -> Status {
+        if matches!(self.status, Status::Closed | Status::Unavailable) {
+            return self.status;
+        }
+        #[cfg(windows)]
+        if Instant::now() >= self.next_check {
+            let now = Instant::now();
+            self.next_check = now + Duration::from_millis(if self.opening() { 50 } else { 250 });
+            match windows_pane(self.hwnd, |pane| pane.Visible().ok()) {
+                Some(true) => self.status = Status::Visible,
+                Some(false) if !self.opening() => self.status = Status::Closed,
+                _ if self.opening() && now >= self.deadline => self.status = Status::Unavailable,
+                _ => {}
+            }
+        }
+        #[cfg(target_os = "linux")]
+        loop {
+            match self.shown.try_recv() {
+                Ok(()) => self.status = Status::Visible,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.status = if self.opening() {
+                        Status::Unavailable
+                    } else {
+                        Status::Closed
+                    };
+                    break;
+                }
+            }
+        }
+        self.status
+    }
+}
+
+#[cfg(windows)]
+impl Drop for SystemKeyboard {
+    fn drop(&mut self) {
+        if self.status != Status::Closed {
+            windows_pane(self.hwnd, |pane| pane.TryHide().ok());
         }
     }
 }
 
-#[cfg(target_os = "linux")]
-impl Drop for Pending {
-    fn drop(&mut self) {
-        self.canceled.store(true, Ordering::Relaxed);
-    }
-}
-
-pub(crate) fn show(
-    window: &impl HasWindowHandle,
-    _rect: Option<[i32; 4]>,
-    _secret: bool,
-) -> Attempt {
+pub(crate) fn show(window: &impl HasWindowHandle) -> Option<SystemKeyboard> {
     #[cfg(windows)]
     {
         use raw_window_handle::RawWindowHandle;
-        let Ok(handle) = window.window_handle() else {
-            return Attempt::Unavailable;
-        };
-        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-            return Attempt::Unavailable;
+        let RawWindowHandle::Win32(handle) = window.window_handle().ok()?.as_raw() else {
+            return None;
         };
         let hwnd = handle.hwnd.get();
         windows_pane(hwnd, |pane| {
-            let visible = pane.Visible();
-            if matches!(visible, Ok(true)) {
-                return Some(Attempt::Shown);
+            let visible = pane.Visible().ok();
+            if visible != Some(true) && !pane.TryShow().ok()? {
+                return None;
             }
-            if !pane.TryShow().ok()? {
-                return Some(Attempt::Unavailable);
-            }
-            if visible.is_err() {
-                // Older Windows builds can accept TryShow without exposing Visible.
-                return Some(Attempt::Shown);
-            }
-            Some(Attempt::Pending(Pending {
+            // Older Windows builds can accept TryShow without exposing Visible.
+            let now = Instant::now();
+            Some(SystemKeyboard {
                 hwnd,
-                deadline: std::time::Instant::now() + std::time::Duration::from_millis(900),
-                next_check: std::cell::Cell::new(std::time::Instant::now()),
-            }))
+                status: if visible == Some(false) {
+                    Status::Opening
+                } else {
+                    Status::Visible
+                },
+                deadline: now + Duration::from_millis(900),
+                next_check: now,
+            })
         })
-        .unwrap_or(Attempt::Unavailable)
     }
     #[cfg(target_os = "linux")]
     {
         let _ = window;
-        let (send, response) = mpsc::channel();
-        let canceled = Arc::new(AtomicBool::new(false));
-        let run = canceled.clone();
-        if std::thread::Builder::new()
-            .name("desktop-keyboard".into())
-            .spawn(move || {
-                let _ = send.send(linux_keyboard(&run));
-            })
-            .is_ok()
-        {
-            Attempt::Pending(Pending { response, canceled })
-        } else {
-            Attempt::Unavailable
-        }
+        linux::show()
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = window;
-        Attempt::Unavailable
+        None
     }
 }
 
@@ -152,62 +184,4 @@ fn windows_pane<T>(
 }
 
 #[cfg(target_os = "linux")]
-fn linux_keyboard(canceled: &AtomicBool) -> bool {
-    use std::{process::Command, thread, time::Duration};
-    for (service, path, interface, activate, visible) in [
-        (
-            "org.kde.KWin",
-            "/VirtualKeyboard",
-            "org.kde.kwin.VirtualKeyboard",
-            "forceActivate",
-            "visible",
-        ),
-        (
-            "org.onboard.Onboard",
-            "/org/onboard/Onboard/Keyboard",
-            "org.onboard.Onboard.Keyboard",
-            "Show",
-            "Visible",
-        ),
-    ] {
-        let call = |method: &str, args: &[&str]| {
-            if canceled.load(Ordering::Relaxed) {
-                return None;
-            }
-            Command::new("gdbus")
-                .args([
-                    "call",
-                    "--session",
-                    "--timeout",
-                    "1",
-                    "--dest",
-                    service,
-                    "--object-path",
-                    path,
-                    "--method",
-                    method,
-                ])
-                .args(args)
-                .output()
-                .ok()
-                .filter(|output| output.status.success())
-        };
-        if canceled.load(Ordering::Relaxed) {
-            return false;
-        }
-        if call(&format!("{interface}.{activate}"), &[]).is_none() {
-            continue;
-        }
-        for _ in 0..6 {
-            let Some(output) = call("org.freedesktop.DBus.Properties.Get", &[interface, visible])
-            else {
-                break;
-            };
-            if String::from_utf8_lossy(&output.stdout).contains("<true>") {
-                return true;
-            }
-            thread::sleep(Duration::from_millis(60));
-        }
-    }
-    false
-}
+mod linux;

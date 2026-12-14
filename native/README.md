@@ -200,7 +200,10 @@ Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
 - LB and RB cycle through Play, Installations and Patch Notes on games with tabs.
 - LT moves up and RT moves down the sidebar, one step per press. The order is
   Steam Account, the games, What's New and Settings. Both lists wrap at the ends.
-- X opens the configured on-screen keyboard for the last focused text field.
+- Press A on a text field or tap it on a touchscreen to open the keyboard.
+  Moving through the form or clicking with a mouse leaves it closed. B dismisses it.
+  In Settings, System tries the desktop keyboard and falls back to Built-In.
+  Choose Built-In to use the launcher keyboard directly or None to disable it.
   In the built-in keyboard, A types, Y deletes, LB inserts a space, RB toggles
   uppercase and B closes it. Mouse and touch input remain available.
 - Steam+X can also open Steam's keyboard.

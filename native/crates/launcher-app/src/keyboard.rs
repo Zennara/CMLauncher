@@ -138,7 +138,7 @@ impl Keyboard {
     pub fn action(&mut self, action: Action) -> Option<Outcome> {
         let rows = self.rows();
         match action {
-            Action::Back | Action::Keyboard => return Some(Outcome::Cancel),
+            Action::Back => return Some(Outcome::Cancel),
             Action::Accept if self.eye_selected => self.controller_reveal = true,
             Action::Accept => return self.apply_key(rows[self.row][self.column], false),
             Action::AcceptReleased => self.controller_reveal = false,

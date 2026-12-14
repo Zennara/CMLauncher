@@ -389,12 +389,6 @@ impl Launcher {
                     }
                 }
             }
-            if self.show_password_sign_in
-                && self.settings.on_screen_keyboard != OnScreenKeyboard::None
-                && ui.small_button("On-screen keyboard").clicked()
-            {
-                self.request_keyboard(false);
-            }
             ui.add_space(8.);
             if ui.button("Proceed offline").clicked() {
                 self.proceed_offline();

@@ -12,7 +12,6 @@ pub enum Action {
     Accept,
     AcceptReleased,
     Back,
-    Keyboard,
     Backspace,
     Previous,
     Next,
@@ -247,7 +246,6 @@ fn button_action(button: SDL_GamepadButton) -> Option<Action> {
         SDL_GAMEPAD_BUTTON_DPAD_RIGHT => Action::Right,
         SDL_GAMEPAD_BUTTON_SOUTH => Action::Accept,
         SDL_GAMEPAD_BUTTON_EAST => Action::Back,
-        SDL_GAMEPAD_BUTTON_WEST => Action::Keyboard,
         SDL_GAMEPAD_BUTTON_NORTH => Action::Backspace,
         SDL_GAMEPAD_BUTTON_LEFT_SHOULDER => Action::Previous,
         SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER => Action::Next,
@@ -362,12 +360,12 @@ mod tests {
             for pressed in [true, false] {
                 assert!(SDL_SetJoystickVirtualButton(
                     stick,
-                    SDL_GAMEPAD_BUTTON_WEST.0,
+                    SDL_GAMEPAD_BUTTON_NORTH.0,
                     pressed
                 ));
                 SDL_UpdateGamepads();
             }
-            assert!(pads.poll().contains(&Action::Keyboard));
+            assert!(pads.poll().contains(&Action::Backspace));
             assert!(SDL_SetJoystickVirtualButton(
                 stick,
                 SDL_GAMEPAD_BUTTON_SOUTH.0,
@@ -383,6 +381,7 @@ mod tests {
 
     #[test]
     fn controller_buttons_map_to_keyboard_navigation_and_back() {
+        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_WEST), None);
         assert_eq!(
             button_action(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER),
             Some(Action::Previous)
