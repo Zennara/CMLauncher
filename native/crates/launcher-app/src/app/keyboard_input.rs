@@ -107,6 +107,10 @@ impl Launcher {
         })
     }
 
+    pub(super) fn system_keyboard_active(&self) -> bool {
+        self.keyboard.system.is_some()
+    }
+
     pub(super) fn keyboard_request_pending(&self) -> bool {
         self.keyboard.request.is_some()
             || self

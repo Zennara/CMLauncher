@@ -182,6 +182,7 @@ pub struct Launcher {
     controller: Controller,
     shell_focus: ShellFocus,
     library_nav: installation_cards::Navigation,
+    play_shortcut: shell::PlayShortcut,
     helper: Option<Helper>,
     helper_ready: bool,
     artwork_session: Option<std::sync::Arc<()>>,
@@ -311,6 +312,7 @@ impl Launcher {
             controller: Controller::new(),
             shell_focus: ShellFocus::Standard,
             library_nav: installation_cards::Navigation::default(),
+            play_shortcut: shell::PlayShortcut::default(),
             helper: None,
             helper_ready: false,
             artwork_session: None,
@@ -985,7 +987,7 @@ impl Launcher {
         if let Some(installation) = self.editing.clone() {
             let open = installation_form::window(ctx, installation_form::Mode::Edit, |ui| {
                 ui.add_enabled_ui(self.available(), |ui| {
-                        match installation_form::edit_shortcuts(ui, "Play", "Game files / mods", true, true) {
+                        match installation_form::edit_shortcuts(ui, &mut self.play_shortcut, "Play", "Game files / mods", true, true) {
                             Some(installation_form::Shortcut::Primary) => self.launch(installation.clone()),
                             Some(installation_form::Shortcut::Folder) => self.open_folder(installation.game_path()),
                             Some(installation_form::Shortcut::Saves) => self.open_folder(installation.data_path()),
@@ -1381,16 +1383,40 @@ impl Launcher {
             self.editing = None;
         }
     }
-    fn shell_input_available(&self) -> bool {
+    fn launcher_input_available(&self) -> bool {
         (self.signed_in || self.offline_mode)
             && !self.updates.show_offer
             && !self.close_confirmation
-            && !self.installation_dialog_open()
             && self.keyboard.builtin.is_none()
             && !self.keyboard_request_pending()
     }
 
+    fn shell_input_available(&self) -> bool {
+        self.launcher_input_available() && !self.installation_dialog_open()
+    }
+
+    fn can_press_play(&self, ctx: &egui::Context) -> bool {
+        self.launcher_input_available()
+            && !self.system_keyboard_active()
+            && self.available()
+            && !self.game_running
+            && self.smoke_output.is_none()
+            && !egui::Popup::is_any_open(ctx)
+    }
+
     fn controller_input(&mut self, ctx: &egui::Context, input: &mut egui::RawInput, actions: Vec<Action>) {
+        let start = actions.contains(&Action::Start)
+            && input.focused
+            && self.shell_focus != ShellFocus::EnterPage
+            && self.can_press_play(ctx)
+            && actions.iter().all(|a| {
+                matches!(a, Action::Start | Action::AcceptReleased
+                    | Action::Up | Action::Down | Action::Left | Action::Right)
+            })
+            && !input.events.iter().any(|event| {
+                matches!(event, egui::Event::Key { pressed: true, .. } | egui::Event::PointerButton { .. })
+            });
+        self.play_shortcut.begin_input(start);
         if !input.focused {
             self.controller.reset();
             self.cancel_keyboard_request();
@@ -1418,6 +1444,9 @@ impl Launcher {
             matches!(action, Action::Up | Action::Down | Action::Left | Action::Right)
         });
         for action in actions {
+            if action == Action::Start {
+                continue;
+            }
             if action == Action::Accept && moving_focus && self.keyboard.builtin.is_none() {
                 continue;
             }

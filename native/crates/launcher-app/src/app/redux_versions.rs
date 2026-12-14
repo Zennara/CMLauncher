@@ -307,8 +307,9 @@ impl Launcher {
             } else {
                 form::Mode::New
             };
+            let available = self.available();
             let open = form::window(ctx, mode, |ui| {
-                ui.add_enabled_ui(self.available(), |ui| {
+                ui.add_enabled_ui(available, |ui| {
                     let choices = |ui: &mut egui::Ui| {
                         for channel in [ReleaseTarget::Stable, ReleaseTarget::Preview] {
                             let label = target_name(&channel, candidate(&channel, list));
@@ -341,6 +342,7 @@ impl Launcher {
                         let primary = action.label();
                         shortcut = form::edit_shortcuts(
                             ui,
+                            &mut self.play_shortcut,
                             primary,
                             "Installation folder",
                             has_folder,

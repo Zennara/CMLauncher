@@ -187,6 +187,104 @@ fn with_installations(count: usize) -> Launcher {
 }
 
 #[test]
+fn start_only_uses_a_visible_enabled_play_button_across_tabs() {
+    use crate::redux_install::Action as ReduxAction;
+    let mut app = with_installations(2);
+    let ctx = egui::Context::default();
+    for page in [Page::Play, Page::Library, Page::PatchNotes] {
+        app.page = page;
+        frame(&mut app, &ctx, vec![], vec![]);
+        assert!(app.play_shortcut.visible.is_some(), "{page:?}");
+    }
+    for page in [
+        Page::Steam,
+        Page::Settings,
+        Page::Changelog,
+        Page::Resurrection,
+        Page::Port(Port::CmRedux),
+    ] {
+        app.page = page;
+        frame(&mut app, &ctx, vec![], vec![]);
+        assert!(app.play_shortcut.visible.is_none(), "{page:?}");
+    }
+    app.open_entry(Entry::Port(Port::CmzRedux));
+    for action in [
+        ReduxAction::Download,
+        ReduxAction::Install,
+        ReduxAction::Launch,
+    ] {
+        app.redux.status.action = action;
+        for page in [
+            Page::Port(Port::CmzRedux),
+            Page::ReduxLibrary,
+            Page::ReduxPatchNotes,
+        ] {
+            app.page = page;
+            frame(&mut app, &ctx, vec![], vec![]);
+            assert_eq!(
+                app.play_shortcut.visible.is_some(),
+                action == ReduxAction::Launch
+            );
+        }
+    }
+    app.game_running = true;
+    frame(&mut app, &ctx, vec![], vec![]);
+    assert!(app.play_shortcut.visible.is_none());
+}
+
+#[test]
+fn start_rechecks_overlays_that_open_after_the_input_poll() {
+    let mut app = with_installations(1);
+    app.smoke_output = None;
+    let ctx = egui::Context::default();
+    frame(&mut app, &ctx, vec![], vec![]);
+    app.controller_input(&ctx, &mut Default::default(), vec![Action::Start]);
+    assert!(app.play_shortcut.requested.is_some());
+    app.updates.show_offer = true;
+    test_frame(&ctx, Default::default(), |root| app.shell(root));
+    assert!(!app.busy && app.play_shortcut.requested.is_none());
+}
+
+#[test]
+fn start_is_one_shot_and_cannot_leak_through_a_popup_or_a_change_of_page() {
+    let mut app = with_installations(2);
+    app.smoke_output = None;
+    let ctx = egui::Context::default();
+    let mut presses = 0;
+    for (actions, enabled, is_play, focused) in [
+        (vec![], true, true, true),
+        (vec![Action::Start], true, true, true),
+        (vec![], true, true, true),
+        (vec![Action::Start], false, true, true),
+        (vec![Action::Start], true, true, true),
+        (vec![Action::Start], true, false, true),
+        (vec![], true, true, true),
+        (vec![Action::Start], true, true, false),
+        (vec![Action::Start, Action::Next], true, true, true),
+    ] {
+        let mut input = egui::RawInput {
+            focused,
+            ..Default::default()
+        };
+        app.controller_input(&ctx, &mut input, actions);
+        test_frame(&ctx, input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.button("Unrelated").request_focus();
+                let button = ui.add_enabled(enabled, egui::Button::new("Primary"));
+                if app.play_shortcut.clicked(ui, button, is_play) {
+                    presses += 1;
+                }
+            });
+        });
+    }
+    assert_eq!(presses, 1);
+    app.shell_focus = ShellFocus::Controller;
+    egui::Popup::open_id(&ctx, egui::Id::unique("picker"));
+    app.controller_input(&ctx, &mut Default::default(), vec![Action::Start]);
+    assert!(app.play_shortcut.requested.is_none());
+}
+
+#[test]
 fn card_directions_follow_the_visible_rows_and_columns() {
     let mut app = with_installations(12);
     app.selected_install = 1;

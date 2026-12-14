@@ -102,6 +102,7 @@ pub(super) enum Shortcut {
 
 pub(super) fn edit_shortcuts(
     ui: &mut egui::Ui,
+    play_shortcut: &mut super::shell::PlayShortcut,
     primary: &str,
     folder: &str,
     has_folder: bool,
@@ -109,7 +110,8 @@ pub(super) fn edit_shortcuts(
 ) -> Option<Shortcut> {
     let mut clicked = None;
     ui.horizontal_wrapped(|ui| {
-        if ui.button(RichText::new(primary).strong()).clicked() {
+        let button = ui.button(RichText::new(primary).strong());
+        if play_shortcut.clicked(ui, button, primary == "Play") {
             clicked = Some(Shortcut::Primary);
         }
         if ui

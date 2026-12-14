@@ -11,6 +11,31 @@ pub(super) enum ShellFocus {
     EnterPage,
 }
 
+// Start belongs to the visible Play button, independently of keyboard focus.
+// Require the same enabled button on both sides of the input poll. A press
+// cannot carry over to a new page, a newly finished install or a restored window.
+#[derive(Default)]
+pub(super) struct PlayShortcut {
+    visible: Option<egui::Id>,
+    requested: Option<egui::Id>,
+}
+
+impl PlayShortcut {
+    pub(super) fn begin_input(&mut self, start: bool) {
+        self.requested = self.visible.take().filter(|_| start);
+    }
+
+    pub(super) fn clicked(&mut self, ui: &egui::Ui, button: egui::Response, play: bool) -> bool {
+        if play && button.enabled() && ui.is_visible() && ui.clip_rect().contains_rect(button.rect) {
+            self.visible = Some(button.id);
+            if self.requested.take() == Some(button.id) {
+                return true;
+            }
+        }
+        button.clicked()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Section {
     Account,
@@ -101,6 +126,10 @@ impl Launcher {
     }
 
     pub(super) fn shell(&mut self, root: &mut egui::Ui) {
+        // A background job can raise an update prompt after raw input.
+        if self.play_shortcut.requested.is_some() && !self.can_press_play(root.ctx()) {
+            self.play_shortcut.requested = None;
+        }
         let dialog_open = self.installation_dialog_open();
         // Controller directions use egui's Tab traversal. Keep the shell clickable
         // but leave it out of that traversal until keyboard or pointer input resumes.
@@ -458,7 +487,8 @@ impl Launcher {
                         .fill(ACCENT)
                         .corner_radius(4.);
                         let play = ui.add_enabled(can_play, button.min_size(egui::vec2(202., 46.)));
-                        if self.library_nav.bar.track(4, play).clicked() {
+                        let play = self.library_nav.bar.track(4, play);
+                        if self.play_shortcut.clicked(ui, play, !port && !resurrection) {
                             if resurrection {
                                 if let Err(error) = open::that("steam://store/3631230") {
                                     self.error = Some(format!("Open wishlist: {error}"));

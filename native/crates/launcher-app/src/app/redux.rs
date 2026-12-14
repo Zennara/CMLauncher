@@ -262,7 +262,11 @@ impl Launcher {
         .corner_radius(4.)
         .min_size(egui::vec2(202., 46.));
         let play = ui.add_enabled(self.available() && !self.game_running, button);
-        if self.library_nav.bar.track(4, play).clicked() {
+        let play = self.library_nav.bar.track(4, play);
+        if self
+            .play_shortcut
+            .clicked(ui, play, self.redux.status.action == Action::Launch)
+        {
             self.redux_primary();
         }
         if self.redux.offer_installed

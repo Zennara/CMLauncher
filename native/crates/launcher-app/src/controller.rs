@@ -11,6 +11,7 @@ pub enum Action {
     Right,
     Accept,
     AcceptReleased,
+    Start,
     Back,
     Backspace,
     Previous,
@@ -245,6 +246,7 @@ fn button_action(button: SDL_GamepadButton) -> Option<Action> {
         SDL_GAMEPAD_BUTTON_DPAD_LEFT => Action::Left,
         SDL_GAMEPAD_BUTTON_DPAD_RIGHT => Action::Right,
         SDL_GAMEPAD_BUTTON_SOUTH => Action::Accept,
+        SDL_GAMEPAD_BUTTON_START => Action::Start,
         SDL_GAMEPAD_BUTTON_EAST => Action::Back,
         SDL_GAMEPAD_BUTTON_NORTH => Action::Backspace,
         SDL_GAMEPAD_BUTTON_LEFT_SHOULDER => Action::Previous,
@@ -366,6 +368,19 @@ mod tests {
                 SDL_UpdateGamepads();
             }
             assert!(pads.poll().contains(&Action::Backspace));
+            for pressed in [true, false] {
+                assert!(SDL_SetJoystickVirtualButton(
+                    stick,
+                    SDL_GAMEPAD_BUTTON_START.0,
+                    pressed
+                ));
+                SDL_UpdateGamepads();
+            }
+            assert_eq!(
+                pads.poll().iter().filter(|&&a| a == Action::Start).count(),
+                1
+            );
+            assert!(!pads.poll().contains(&Action::Start));
             assert!(SDL_SetJoystickVirtualButton(
                 stick,
                 SDL_GAMEPAD_BUTTON_SOUTH.0,
@@ -382,6 +397,8 @@ mod tests {
     #[test]
     fn controller_buttons_map_to_keyboard_navigation_and_back() {
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_WEST), None);
+        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_START), Some(Action::Start));
+        assert!(navigation_event(Action::Start).is_none());
         assert_eq!(
             button_action(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER),
             Some(Action::Previous)
