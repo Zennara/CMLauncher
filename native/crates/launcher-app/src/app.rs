@@ -11,6 +11,7 @@ mod redux_versions;
 mod shell;
 mod updates;
 
+use self::shell::ShellFocus;
 use crate::{
     controller::{navigation_event, Action, Controller},
     helper::{self, Helper},
@@ -41,7 +42,7 @@ enum Port {
     CmwRedux,
     CmRedux,
 }
-/// One sidebar product, in display order.
+/// One sidebar product.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Entry {
     Port(Port),
@@ -49,14 +50,6 @@ enum Entry {
     Resurrection,
 }
 impl Entry {
-    const SIDEBAR: [Entry; 6] = [
-        Entry::Port(Port::CmzRedux),
-        Entry::Port(Port::CmwRedux),
-        Entry::Port(Port::CmRedux),
-        Entry::Game(Game::Cmz),
-        Entry::Game(Game::Cmw),
-        Entry::Resurrection,
-    ];
     fn label(self) -> &'static str {
         match self {
             Entry::Port(Port::CmzRedux) => "CMZ Redux",
@@ -77,7 +70,7 @@ impl Entry {
         }
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Page {
     Play,
     PatchNotes,
@@ -184,6 +177,7 @@ pub struct Launcher {
     field: Field,
     keyboard: keyboard_input::KeyboardInput,
     controller: Controller,
+    shell_focus: ShellFocus,
     helper: Option<Helper>,
     helper_ready: bool,
     artwork_session: Option<std::sync::Arc<()>>,
@@ -312,6 +306,7 @@ impl Launcher {
             field: Field::Name,
             keyboard: Default::default(),
             controller: Controller::new(),
+            shell_focus: ShellFocus::Standard,
             helper: None,
             helper_ready: false,
             artwork_session: None,
@@ -984,7 +979,9 @@ impl Launcher {
                             installation_form::version_picker(ui, &selected_name, |ui| {
                                 for (index, manifest) in self.cached.iter().enumerate() {
                                     let name = self.catalog.iter().find(|v| &v.manifest_id == manifest).map(|v| v.version.as_str()).unwrap_or(manifest);
-                                    ui.selectable_value(&mut self.cached_selection, index, name);
+                                    if ui.selectable_value(&mut self.cached_selection, index, name).clicked() {
+                                        ui.close();
+                                    }
                                 }
                             });
                             ui.small("Switching keeps saves and retains the previous Game folder, including mods, as a backup.");
@@ -1032,7 +1029,9 @@ impl Launcher {
                 selected,
                 |ui| {
                     for (index, version) in self.catalog.iter().enumerate() {
-                        ui.selectable_value(&mut self.selected_version, index, &version.version);
+                        if ui.selectable_value(&mut self.selected_version, index, &version.version).clicked() {
+                            ui.close();
+                        }
                     }
                 },
             );
@@ -1117,7 +1116,9 @@ impl Launcher {
                 .selected_text(self.settings.on_screen_keyboard.label())
                 .show_ui(ui, |ui| {
                     for value in OnScreenKeyboard::ALL {
-                        ui.selectable_value(&mut self.settings.on_screen_keyboard, value, value.label());
+                        if ui.selectable_value(&mut self.settings.on_screen_keyboard, value, value.label()).clicked() {
+                            ui.close();
+                        }
                     }
                 });
         });
@@ -1144,7 +1145,7 @@ impl Launcher {
             if ui.button("Save settings").clicked() { self.save_settings(); }
         });
         ui.separator();
-        ui.label("Controller: D-pad or left stick to navigate; A to select; B to go back; X for the on-screen keyboard; LB/RB to switch games.");
+        ui.label("LB/RB switch tabs. LT/RT move up and down the sidebar. Use the D-pad or left stick in the main area, A to select, B to go back and X for the on-screen keyboard.");
         ui.small("In Steam Gaming Mode, enable a Gamepad layout or map Steam Input to Tab, Shift+Tab, Enter and Escape. Steam+X also opens Steam's keyboard.");
         if let Some(error) = &self.controller.error {
             ui.colored_label(Color32::YELLOW, error);
@@ -1364,6 +1365,20 @@ impl Launcher {
             if let Some((_, keyboard)) = &mut self.keyboard.builtin { keyboard.clear_reveal(); }
             return;
         }
+        // Inspect real input before adding our own Tab and Enter events.
+        if actions.iter().any(|a| *a != Action::AcceptReleased) {
+            if self.shell_focus != ShellFocus::EnterPage {
+                self.shell_focus = ShellFocus::Controller;
+            }
+        } else if input.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key { pressed: true, .. }
+                    | egui::Event::PointerButton { pressed: true, .. }
+            )
+        }) {
+            self.shell_focus = ShellFocus::Standard;
+        }
         for action in actions {
             match action {
                 Action::Accept => self.keyboard.accept_held = true,
@@ -1383,34 +1398,23 @@ impl Launcher {
                 && self.request_keyboard(action == Action::Accept)
             {
                 continue;
-            } else if self.updates.show_offer || self.installation_dialog_open() {
-                match action {
-                    Action::Back => self.dismiss_dialog(),
-                    Action::Previous | Action::Next | Action::Keyboard => {}
-                    _ => {
-                        if let Some(event) = navigation_event(action) {
-                            input.events.push(event);
-                        }
-                    }
-                }
             } else {
                 match action {
                     Action::Keyboard => {}
-                    Action::Previous | Action::Next => {
-                        if !self.signed_in && !self.offline_mode {
-                            continue;
+                    Action::Previous | Action::Next | Action::SidebarUp | Action::SidebarDown => {
+                        if (self.signed_in || self.offline_mode)
+                            && !self.updates.show_offer
+                            && !self.close_confirmation
+                            && !self.installation_dialog_open()
+                            && !self.keyboard_request_pending()
+                            && !egui::Popup::is_any_open(ctx)
+                        {
+                            self.navigate_shell(action);
                         }
-                        let current = Entry::SIDEBAR
-                            .iter()
-                            .position(|&entry| entry == self.entry())
-                            .unwrap_or(0);
-                        let count = Entry::SIDEBAR.len();
-                        let next = if action == Action::Previous {
-                            (current + count - 1) % count
-                        } else {
-                            (current + 1) % count
-                        };
-                        self.open_entry(Entry::SIDEBAR[next]);
+                    }
+                    Action::Back if egui::Popup::is_any_open(ctx) => egui::Popup::close_all(ctx),
+                    Action::Back if self.updates.show_offer || self.installation_dialog_open() => {
+                        self.dismiss_dialog();
                     }
                     Action::Back => {
                         self.page = match self.page {
@@ -1430,6 +1434,20 @@ impl Launcher {
                     }
                 }
             }
+        }
+        // SDL can drain a page change and A in either order in one poll.
+        // Never let that press activate the destination's first control.
+        if self.shell_focus == ShellFocus::EnterPage {
+            input.events.retain(|event| {
+                !matches!(
+                    event,
+                    egui::Event::Key {
+                        key: egui::Key::Enter | egui::Key::Space,
+                        pressed: true,
+                        ..
+                    }
+                )
+            });
         }
     }
 }
@@ -1472,7 +1490,7 @@ mod tests {
         app.controller_input(
             &ctx,
             &mut input,
-            vec![Action::Next, Action::Keyboard, Action::Back],
+            vec![Action::Next, Action::SidebarDown, Action::Keyboard, Action::Back],
         );
         assert!(app.page == Page::Install);
         assert_eq!(app.game, Game::Cmw);
@@ -1482,7 +1500,11 @@ mod tests {
         app.page = Page::ReduxLibrary;
         app.smoke_output = Some(app.store.root().to_path_buf());
         app.open_version_dialog(None);
-        app.controller_input(&ctx, &mut input, vec![Action::Previous, Action::Back]);
+        app.controller_input(
+            &ctx,
+            &mut input,
+            vec![Action::Previous, Action::SidebarUp, Action::Back],
+        );
         assert!(app.page == Page::ReduxLibrary);
         assert!(!app.installation_dialog_open());
     }
@@ -1728,7 +1750,7 @@ mod tests {
         app.controller_input(
             &ctx,
             &mut input,
-            vec![Action::Next, Action::Keyboard, Action::Accept],
+            vec![Action::Next, Action::SidebarDown, Action::Keyboard, Action::Accept],
         );
         assert_eq!(app.game, Game::Cmz);
         assert!(app.keyboard.builtin.is_none());

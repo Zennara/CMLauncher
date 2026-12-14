@@ -153,10 +153,11 @@ impl Launcher {
                         );
                         let label =
                             format!("{}   {}", choice.name, target_name(&choice.target, version));
-                        if ui.selectable_label(choice.id == slot.id, label).clicked()
-                            && choice.id != slot.id
-                        {
-                            select = Some(choice.id.clone());
+                        if ui.selectable_label(choice.id == slot.id, label).clicked() {
+                            if choice.id != slot.id {
+                                select = Some(choice.id.clone());
+                            }
+                            ui.close();
                         }
                     }
                 },
@@ -304,17 +305,27 @@ impl Launcher {
                     let choices = |ui: &mut egui::Ui| {
                         for channel in [ReleaseTarget::Stable, ReleaseTarget::Preview] {
                             let label = target_name(&channel, candidate(&channel, list));
-                            ui.selectable_value(&mut dialog.target, channel, label);
+                            if ui
+                                .selectable_value(&mut dialog.target, channel, label)
+                                .clicked()
+                            {
+                                ui.close();
+                            }
                         }
                         if !list.is_empty() {
                             ui.separator();
                         }
                         for item in list {
-                            ui.selectable_value(
-                                &mut dialog.target,
-                                ReleaseTarget::Pinned(item.tag.clone()),
-                                &item.tag,
-                            );
+                            if ui
+                                .selectable_value(
+                                    &mut dialog.target,
+                                    ReleaseTarget::Pinned(item.tag.clone()),
+                                    &item.tag,
+                                )
+                                .clicked()
+                            {
+                                ui.close();
+                            }
                         }
                     };
                     if editing {

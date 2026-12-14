@@ -196,12 +196,13 @@ Redux accept Steam virtual controllers by default and respect an explicit
 `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD` override. Alternatively,
 Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
 
-- D-pad or left stick: navigate controls.
-- A: activate; B: back to the library.
-- X: open the built-in keyboard for the last focused text field.
-- LB/RB: switch games outside the keyboard.
-- In the keyboard: A types, Y deletes, LB inserts a space, RB toggles uppercase,
-  and B closes it. Mouse/touch input remains available.
+- Use the D-pad or left stick to navigate the main area. Press A to select and B to go back.
+- LB and RB cycle through Play, Installations and Patch Notes on games with tabs.
+- LT moves up and RT moves down the sidebar, one step per press. The order is
+  Steam Account, the games, What's New and Settings. Both lists wrap at the ends.
+- X opens the configured on-screen keyboard for the last focused text field.
+  In the built-in keyboard, A types, Y deletes, LB inserts a space, RB toggles
+  uppercase and B closes it. Mouse and touch input remain available.
 - Steam+X can also open Steam's keyboard.
 
 The launcher being Linux-native does not make the original games Linux-native.

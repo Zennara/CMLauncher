@@ -4,9 +4,111 @@ pub(super) const ACCENT: Color32 = Color32::from_rgb(183, 28, 28);
 const SIDEBAR: Color32 = Color32::from_rgb(26, 26, 26);
 const HEADER: Color32 = Color32::from_rgb(27, 27, 27);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ShellFocus {
+    Standard,
+    Controller,
+    EnterPage,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Section {
+    Account,
+    Product(Entry),
+    WhatsNew,
+    Settings,
+}
+
+impl Section {
+    const ORDER: [Self; 9] = [
+        Self::Account,
+        Self::Product(Entry::Port(Port::CmzRedux)),
+        Self::Product(Entry::Port(Port::CmwRedux)),
+        Self::Product(Entry::Port(Port::CmRedux)),
+        Self::Product(Entry::Game(Game::Cmz)),
+        Self::Product(Entry::Game(Game::Cmw)),
+        Self::Product(Entry::Resurrection),
+        Self::WhatsNew,
+        Self::Settings,
+    ];
+
+    fn tabs(self) -> &'static [(Page, &'static str)] {
+        match self {
+            Self::Product(Entry::Port(Port::CmzRedux)) => &[
+                (Page::Port(Port::CmzRedux), "Play"),
+                (Page::ReduxLibrary, "Installations"),
+                (Page::ReduxPatchNotes, "Patch Notes"),
+            ],
+            Self::Product(Entry::Game(_)) => &[
+                (Page::Play, "Play"),
+                (Page::Library, "Installations"),
+                (Page::PatchNotes, "Patch Notes"),
+            ],
+            _ => &[],
+        }
+    }
+}
+
+fn adjacent<T>(items: &[T], forward: bool, current: impl Fn(&T) -> bool) -> Option<&T> {
+    let index = items.iter().position(current)?;
+    let step = if forward { 1 } else { items.len() - 1 };
+    Some(&items[(index + step) % items.len()])
+}
+
 impl Launcher {
+    fn section(&self) -> Section {
+        match self.page {
+            Page::Steam => Section::Account,
+            Page::Changelog => Section::WhatsNew,
+            Page::Settings => Section::Settings,
+            _ => Section::Product(self.entry()),
+        }
+    }
+
+    fn open_section(&mut self, section: Section) {
+        match section {
+            Section::Account => self.page = Page::Steam,
+            Section::Product(entry) => self.open_entry(entry),
+            Section::WhatsNew => {
+                self.page = Page::Changelog;
+                self.load_launcher_history();
+            }
+            Section::Settings => self.page = Page::Settings,
+        }
+    }
+
+    pub(super) fn navigate_shell(&mut self, action: Action) {
+        let section = self.section();
+        match action {
+            Action::Previous | Action::Next => {
+                let Some(&(page, _)) = adjacent(section.tabs(), action == Action::Next, |tab| {
+                    tab.0 == self.page
+                }) else {
+                    return;
+                };
+                self.page = page;
+            }
+            Action::SidebarUp | Action::SidebarDown => {
+                if let Some(&next) = adjacent(&Section::ORDER, action == Action::SidebarDown, |s| {
+                    *s == section
+                }) {
+                    self.open_section(next);
+                }
+            }
+            _ => return,
+        }
+        self.shell_focus = ShellFocus::EnterPage;
+    }
+
     pub(super) fn shell(&mut self, root: &mut egui::Ui) {
         let dialog_open = self.installation_dialog_open();
+        // Controller directions use egui's Tab traversal. Keep the shell clickable
+        // but leave it out of that traversal until keyboard or pointer input resumes.
+        let nav_sense = if self.shell_focus == ShellFocus::Standard {
+            egui::Sense::click()
+        } else {
+            egui::Sense::CLICK
+        };
         egui::Panel::left("navigation")
             .exact_size(200.)
             .resizable(false)
@@ -20,8 +122,10 @@ impl Launcher {
                     .fill(HEADER)
                     .inner_margin(egui::Margin::symmetric(6, 4))
                     .show(ui, |ui| {
-                        let response =
-                            ui.add_sized([188., 52.], egui::Button::new("").frame(false));
+                        let response = ui.add_sized(
+                            [188., 52.],
+                            egui::Button::new("").frame(false).sense(nav_sense),
+                        );
                         let rect = response.rect;
                         let avatar_rect = egui::Rect::from_center_size(
                             egui::pos2(rect.left() + 24., rect.center().y),
@@ -70,13 +174,14 @@ impl Launcher {
                             Color32::from_gray(170),
                         );
                         if response.clicked() {
-                            self.page = Page::Steam;
+                            self.open_section(Section::Account);
                         }
                     });
                 ui.add_space(5.);
-                for entry in Entry::SIDEBAR {
-                    let selected = self.entry() == entry
-                        && !matches!(self.page, Page::Settings | Page::Changelog | Page::Steam);
+                for section in Section::ORDER {
+                    let Section::Product(entry) = section else {
+                        continue;
+                    };
                     let initial = match entry {
                         Entry::Game(Game::Cmw) => "W",
                         Entry::Port(Port::CmwRedux) => "WR",
@@ -90,11 +195,12 @@ impl Launcher {
                         entry.label(),
                         self.artwork.sidebar_icon(entry),
                         initial,
-                        selected,
+                        self.section() == section,
+                        nav_sense,
                     )
                     .clicked()
                     {
-                        self.open_entry(entry);
+                        self.open_section(section);
                     }
                     ui.add_space(2.);
                 }
@@ -109,22 +215,29 @@ impl Launcher {
                                     .color(Color32::from_gray(119)),
                             );
                         });
-                        if sidebar_button(ui, "SETTINGS", None, "⚙", self.page == Page::Settings)
+                        for (section, text, glyph) in [
+                            (Section::Settings, "SETTINGS", "⚙"),
+                            (Section::WhatsNew, "WHAT'S NEW", "="),
+                        ] {
+                            if sidebar_button(
+                                ui,
+                                text,
+                                None,
+                                glyph,
+                                self.section() == section,
+                                nav_sense,
+                            )
                             .clicked()
-                        {
-                            self.page = Page::Settings;
-                        }
-                        if sidebar_button(ui, "WHAT'S NEW", None, "=", self.page == Page::Changelog)
-                            .clicked()
-                        {
-                            self.page = Page::Changelog;
-                            self.load_launcher_history();
+                            {
+                                self.open_section(section);
+                            }
                         }
                     });
                 }
             });
 
-        let game_page = !matches!(self.page, Page::Steam | Page::Settings | Page::Changelog);
+        let section = self.section();
+        let game_page = matches!(section, Section::Product(_));
         egui::Panel::top("edition-header")
             .exact_size(if self.page == Page::Changelog {
                 0.
@@ -149,23 +262,10 @@ impl Launcher {
                                 .color(Color32::WHITE),
                         );
                     });
-                    let redux = self.entry() == Entry::Port(Port::CmzRedux);
-                    if redux || !self.product_page() {
+                    let tabs = section.tabs();
+                    if !tabs.is_empty() {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.;
-                            let tabs: &[(Page, &str)] = if redux {
-                                &[
-                                    (Page::Port(Port::CmzRedux), "Play"),
-                                    (Page::ReduxLibrary, "Installations"),
-                                    (Page::ReduxPatchNotes, "Patch Notes"),
-                                ]
-                            } else {
-                                &[
-                                    (Page::Play, "Play"),
-                                    (Page::Library, "Installations"),
-                                    (Page::PatchNotes, "Patch Notes"),
-                                ]
-                            };
                             for &(page, text) in tabs {
                                 let active = self.page == page
                                     || (page == Page::Library && self.page == Page::Install);
@@ -180,7 +280,9 @@ impl Launcher {
                                         },
                                         36.,
                                     ],
-                                    egui::Button::new(RichText::new(text).size(14.)).frame(false),
+                                    egui::Button::new(RichText::new(text).size(14.))
+                                        .frame(false)
+                                        .sense(nav_sense),
                                 );
                                 if active {
                                     ui.painter().line_segment(
@@ -197,14 +299,27 @@ impl Launcher {
                 }
             });
 
-        if game_page {
-            self.play_bar(root);
-        }
         let content_page = self.page;
         let hero = matches!(
             content_page,
             Page::Play | Page::Resurrection | Page::Port(_)
         );
+        let enter_page = self.shell_focus == ShellFocus::EnterPage;
+        if enter_page {
+            self.shell_focus = ShellFocus::Controller;
+            root.memory_mut(|m| m.stop_text_input());
+        }
+        // The play bar is drawn first, but only the Play page should start there.
+        if enter_page && hero {
+            root.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
+        }
+        if game_page {
+            self.play_bar(root);
+        }
+        // Signed-in accounts only have a destructive sign-out button.
+        if enter_page && !hero && !(content_page == Page::Steam && self.signed_in) {
+            root.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
+        }
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -286,6 +401,7 @@ impl Launcher {
                                         .clicked()
                                 {
                                     self.steam_selected = true;
+                                    ui.close();
                                 }
                                 for (index, installation) in self.installations.iter().enumerate() {
                                     if ui
@@ -300,6 +416,7 @@ impl Launcher {
                                     {
                                         self.selected_install = index;
                                         self.steam_selected = false;
+                                        ui.close();
                                     }
                                 }
                                 if self.installations.is_empty() && !steam_present {
@@ -449,10 +566,12 @@ fn sidebar_button(
     texture: Option<&egui::TextureHandle>,
     glyph: &str,
     selected: bool,
+    sense: egui::Sense,
 ) -> egui::Response {
     let response = ui.add_sized(
         [200., 40.],
         egui::Button::new("")
+            .sense(sense)
             .fill(if selected {
                 Color32::from_gray(32)
             } else {
@@ -509,3 +628,6 @@ fn sidebar_button(
     );
     response
 }
+
+#[cfg(test)]
+mod tests;

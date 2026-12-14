@@ -74,11 +74,15 @@ impl Launcher {
         }
     }
 
+    pub(super) fn keyboard_request_pending(&self) -> bool {
+        self.keyboard.request.is_some() || self.keyboard.pending.is_some()
+    }
+
     pub(super) fn request_keyboard(&mut self, focused_only: bool) -> bool {
         if self.settings.on_screen_keyboard == OnScreenKeyboard::None {
             return false;
         }
-        if self.keyboard.request.is_some() || self.keyboard.pending.is_some() {
+        if self.keyboard_request_pending() {
             return true;
         }
         let mut candidates = self

@@ -16,6 +16,8 @@ pub enum Action {
     Backspace,
     Previous,
     Next,
+    SidebarUp,
+    SidebarDown,
 }
 
 pub struct Controller {
@@ -45,7 +47,12 @@ impl Controller {
     pub fn reset(&mut self) {
         if let Some(pads) = &mut self.pads {
             for pad in &mut pads.0 {
-                pad.input = Input::default();
+                // A trigger pressed in the background must be released before
+                // another axis update can switch pages after focus returns.
+                pad.input = Input {
+                    triggers: pad.input.triggers,
+                    ..Input::default()
+                };
             }
         }
     }
@@ -142,6 +149,7 @@ impl Gamepads {
 #[derive(Default)]
 struct Input {
     stick: [i16; 2],
+    triggers: [bool; 2],
     dpad: Option<Action>,
     accept: bool,
     held: Option<(Action, Instant)>,
@@ -175,6 +183,23 @@ impl Input {
         match axis {
             SDL_GAMEPAD_AXIS_LEFTX => self.stick[0] = value,
             SDL_GAMEPAD_AXIS_LEFTY => self.stick[1] = value,
+            SDL_GAMEPAD_AXIS_LEFT_TRIGGER | SDL_GAMEPAD_AXIS_RIGHT_TRIGGER => {
+                // SDL reports trigger travel from 0 to 32767. Fire once at
+                // half travel, and rearm below a quarter to tolerate jitter.
+                let right = axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+                let held = &mut self.triggers[usize::from(right)];
+                if value >= 16_384 && !*held {
+                    *held = true;
+                    actions.push(if right {
+                        Action::SidebarDown
+                    } else {
+                        Action::SidebarUp
+                    });
+                } else if value < 8_192 {
+                    *held = false;
+                }
+                return;
+            }
             _ => return,
         }
         self.direction(now, actions);
@@ -283,6 +308,32 @@ mod tests {
     }
 
     #[test]
+    fn triggers_step_once_per_press_independently_of_stick_repeat() {
+        let mut input = Input::default();
+        let mut actions = Vec::new();
+        let now = Instant::now();
+        input.axis(SDL_GAMEPAD_AXIS_LEFTY, i16::MAX, now, &mut actions);
+        for value in [0, 3_000, 16_383, 16_384, 15_800, 17_000, i16::MAX] {
+            input.axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, value, now, &mut actions);
+        }
+        input.axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, i16::MAX, now, &mut actions);
+        input.repeat(now + Duration::from_millis(351), &mut actions);
+        for value in [8_192, 20_000, 0, 20_000] {
+            input.axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, value, now, &mut actions);
+        }
+        assert_eq!(
+            actions,
+            [
+                Action::Down,
+                Action::SidebarUp,
+                Action::SidebarDown,
+                Action::Down,
+                Action::SidebarUp,
+            ]
+        );
+    }
+
+    #[test]
     fn virtual_pad_delivers_taps_and_releases_on_disconnect() {
         let mut pads = Gamepads::open().expect("SDL3 gamepad subsystem");
         unsafe {
@@ -297,6 +348,17 @@ mod tests {
             assert!(!stick.is_null());
             pads.poll();
             assert!(pads.0.iter().any(|pad| pad.id == id));
+            for (axis, expected) in [
+                (SDL_GAMEPAD_AXIS_LEFT_TRIGGER, Action::SidebarUp),
+                (SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, Action::SidebarDown),
+            ] {
+                // Virtual joysticks use the entire signed range for a trigger.
+                for value in [i16::MIN, i16::MAX, i16::MIN] {
+                    assert!(SDL_SetJoystickVirtualAxis(stick, axis.0, value));
+                    SDL_UpdateGamepads();
+                }
+                assert!(pads.poll().contains(&expected));
+            }
             for pressed in [true, false] {
                 assert!(SDL_SetJoystickVirtualButton(
                     stick,
@@ -321,6 +383,14 @@ mod tests {
 
     #[test]
     fn controller_buttons_map_to_keyboard_navigation_and_back() {
+        assert_eq!(
+            button_action(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER),
+            Some(Action::Previous)
+        );
+        assert_eq!(
+            button_action(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER),
+            Some(Action::Next)
+        );
         assert_eq!(
             button_action(SDL_GAMEPAD_BUTTON_SOUTH),
             Some(Action::Accept)
