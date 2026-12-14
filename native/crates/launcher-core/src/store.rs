@@ -598,6 +598,24 @@ impl LauncherStore {
         })
     }
 
+    /// Update only the play time. The installation snapshot can predate an
+    /// edit made by another launcher while the game process was starting.
+    pub fn record_last_played(&self, installation: &Installation, timestamp: &str) -> Result<()> {
+        let _lock = self.lock()?;
+        self.check_installation(installation)?;
+        // Never move a running game's directory to recover a pending replacement.
+        Self::require_complete_installation(installation)?;
+        let info = installation.root.join("installation-info.json");
+        ensure_no_links(&info)?;
+        let mut fields: serde_json::Map<String, serde_json::Value> = if info.try_exists()? {
+            serde_json::from_slice(&fs::read(&info)?)?
+        } else {
+            serde_json::Map::new()
+        };
+        fields.insert("timestamp".into(), timestamp.into());
+        atomic_json(&info, &fields)
+    }
+
     pub fn update_metadata(
         &self,
         installation: &Installation,
@@ -876,8 +894,16 @@ impl LauncherStore {
         Ok(())
     }
 
+    fn require_complete_installation(installation: &Installation) -> Result<()> {
+        let journal = installation.root.join(".native-replacement.json");
+        ensure_no_links(&journal)?;
+        ensure!(!journal.try_exists()?, "Refresh the library to finish a pending version change");
+        Ok(())
+    }
+
     pub fn verify_installation(&self, installation: &Installation) -> Result<()> {
         self.check_installation(installation)?;
+        Self::require_complete_installation(installation)?;
         validate_game_tree(&installation.game_path(), installation.game)?;
         ensure_no_links(&installation.data_path())
     }

@@ -224,7 +224,7 @@ impl Launcher {
                 name: &slot.name,
                 version: &version,
                 icon: &slot.icon,
-                last_played: Some(slot.last_played.as_deref().unwrap_or("never")),
+                last_played: slot.last_played.as_deref(),
                 selected: active,
                 folder_available: slot.has_folder,
                 primary: action.label(),

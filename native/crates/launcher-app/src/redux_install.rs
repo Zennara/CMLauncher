@@ -907,7 +907,7 @@ impl Installer {
             icon: None,
         }
     }
-    pub fn launch(&self) -> Result<Child> {
+    pub fn launch(&self) -> Result<(Child, std::time::SystemTime)> {
         check_audio_runtime()?;
         let _guard = self.lock()?;
         let pkg = self.current_package()?;
@@ -917,10 +917,11 @@ impl Installer {
             .context("Install CMZ Redux before launching it.")?;
         let child = redux_app::launch(&self.descriptor(&pkg, &r))?;
         // Once the process exists the UI must receive its handle even if the metadata write fails.
-        if let Err(error) = self.record_last_played(std::time::SystemTime::now()) {
+        let started = std::time::SystemTime::now();
+        if let Err(error) = self.record_last_played(started) {
             eprintln!("Could not record the CMZ Redux launch time: {error:#}");
         }
-        Ok(child)
+        Ok((child, started))
     }
 }
 

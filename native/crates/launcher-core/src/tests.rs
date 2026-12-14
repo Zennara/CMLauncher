@@ -161,6 +161,24 @@ fn discovery_is_read_only_and_legacy_metadata_keeps_unknown_fields() {
 }
 
 #[test]
+fn recording_last_played_preserves_newer_and_unknown_metadata() {
+    let root = fixture("last-played");
+    let store = LauncherStore::new(root);
+    let install = store.installations_path(Game::Cmz).join("Managed");
+    fs::create_dir_all(install.join("Game")).unwrap();
+    let snapshot = store.list_installations(Game::Cmz).unwrap().remove(0);
+    let info = install.join("installation-info.json");
+    fs::write(&info, br#"{"version":"edited","custom":true}"#).unwrap();
+    let when = "2026-01-01T12:00:00Z";
+    store.record_last_played(&snapshot, when).unwrap();
+    let updated: serde_json::Value = serde_json::from_slice(&fs::read(&info).unwrap()).unwrap();
+    assert_eq!(updated, serde_json::json!({"version":"edited","custom":true,"timestamp":when}));
+    fs::write(&info, b"broken").unwrap();
+    assert!(store.record_last_played(&snapshot, when).is_err());
+    assert_eq!(fs::read(&info).unwrap(), b"broken");
+}
+
+#[test]
 fn replacement_preserves_data_and_retains_old_mods_in_backup() {
     let root = fixture("replace");
     let source = game_source(&root, Game::Cmz, b"old-game");
@@ -549,6 +567,9 @@ fn replacement_restart_recovers_each_recorded_rename_phase_and_keeps_saves() {
             )
             .unwrap();
         }
+        assert!(store.verify_installation(&installation).is_err());
+        assert!(store.record_last_played(&installation, "2026-01-01T12:00:00Z").is_err());
+        assert!(installation.root.join(".native-replacement.json").exists());
         // A fresh store models restart. Listing must recover before exposing the entry.
         let restarted = LauncherStore::new(store.root().to_owned());
         let recovered = restarted.list_installations(Game::Cmz).unwrap();

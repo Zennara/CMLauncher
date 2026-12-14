@@ -127,6 +127,10 @@ enum LoginSecret {
     Refresh(String),
     Qr,
 }
+enum Played {
+    Original(PathBuf),
+    Redux(String),
+}
 enum Job {
     Artwork(Box<assets::Artwork>),
     ResurrectionReady(Option<assets::TitleArt>),
@@ -135,7 +139,7 @@ enum Job {
     Done(Result<String, String>),
     Catalog(Game, Result<Vec<CatalogEntry>, String>, Option<String>),
     Scan(Vec<SteamInstall>),
-    GameStarted,
+    GameStarted(Played, String),
     Progress(StoreProgress),
     LauncherUpdate(updates::Event),
     ReduxPatchNotes(patch_notes::ReduxHistory),
@@ -530,7 +534,24 @@ impl Launcher {
                     }
                 }
                 Job::Scan(items) => self.steam_installs = items,
-                Job::GameStarted => {
+                Job::GameStarted(played, timestamp) => {
+                    // The game can stay open for hours, and Edit holds its own metadata copy.
+                    match played {
+                        Played::Original(root) => {
+                            for item in self.installations.iter_mut().chain(&mut self.editing) {
+                                if item.root == root {
+                                    item.metadata.timestamp = Some(timestamp.clone());
+                                }
+                            }
+                        }
+                        Played::Redux(id) => {
+                            for slot in self.redux.slots.iter_mut().chain(&mut self.redux.slot) {
+                                if slot.id == id {
+                                    slot.last_played = Some(timestamp.clone());
+                                }
+                            }
+                        }
+                    }
                     self.game_running = true;
                     self.redux.progress = None;
                     self.request_close = self.settings.close_on_launch;
@@ -902,13 +923,7 @@ impl Launcher {
                 name: &installation.name,
                 version: &installation.metadata.version,
                 icon: installation.metadata.icon.as_deref().unwrap_or("Grass.png"),
-                last_played: Some(
-                    installation
-                        .metadata
-                        .timestamp
-                        .as_deref()
-                        .unwrap_or("never"),
-                ),
+                last_played: installation.metadata.timestamp.as_deref(),
                 selected: index == self.selected_install && !self.steam_selected,
                 folder_available: true,
                 primary: "Play",
@@ -1162,7 +1177,11 @@ impl Launcher {
             store.verify_installation(&installation)?;
             let plan = LaunchPlan::for_installation(&installation, &settings)?;
             let mut child = plan.spawn()?;
-            let _ = tx.send(Job::GameStarted);
+            let now = humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string();
+            if let Err(error) = store.record_last_played(&installation, &now) {
+                eprintln!("Could not record the game launch time: {error:#}");
+            }
+            let _ = tx.send(Job::GameStarted(Played::Original(installation.root), now));
             let status = child.wait().context("Wait for game")?;
             if !status.success() { anyhow::bail!("Game exited with {status}. Check the game's dependencies and compatibility runner."); }
             Ok("Game closed.".into())
@@ -1477,6 +1496,24 @@ mod tests {
                 ..Default::default()
             },
         )
+    }
+    #[test]
+    fn last_played_updates_the_card_and_open_editor_before_exit() {
+        let mut app = app();
+        let item = Installation {
+            game: Game::Cmz,
+            root: app.store.installations_path(Game::Cmz).join("Example"),
+            name: "Example".into(),
+            metadata: Metadata::default(),
+        };
+        app.installations = vec![item.clone()];
+        app.editing = Some(item.clone());
+        let when = "2026-01-01T12:00:00Z";
+        app.tx.send(Job::GameStarted(Played::Original(item.root), when.into())).unwrap();
+        app.poll_jobs(&egui::Context::default());
+        assert!(app.game_running);
+        assert_eq!(app.installations[0].metadata.timestamp.as_deref(), Some(when));
+        assert_eq!(app.editing.unwrap().metadata.timestamp.as_deref(), Some(when));
     }
     #[test]
     fn controller_keeps_the_current_game_and_returns_to_its_library_from_creation() {

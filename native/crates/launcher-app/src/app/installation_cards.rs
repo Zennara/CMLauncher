@@ -1,6 +1,8 @@
 use super::{assets::Artwork, shell::ACCENT};
 use eframe::egui::{self, Color32, RichText};
 
+mod last_played;
+
 pub(super) enum LibraryAction {
     New,
     Refresh,
@@ -163,7 +165,11 @@ impl InstallationCard<'_> {
                                     )
                                     .truncate(),
                                 );
-                                if let Some(last_played) = self.last_played {
+                                if !matches!(self.kind, CardKind::Steam) {
+                                    let last_played = last_played::label(
+                                        self.last_played,
+                                        std::time::SystemTime::now(),
+                                    );
                                     ui.add(
                                         egui::Label::new(
                                             RichText::new(format!("Last played: {last_played}"))
@@ -210,7 +216,7 @@ mod tests {
                             name,
                             version: "v1.0.0",
                             icon: "Grass.png",
-                            last_played: Some("never"),
+                            last_played: None,
                             selected: false,
                             folder_available: true,
                             primary: "Play",

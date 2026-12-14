@@ -333,8 +333,11 @@ impl Launcher {
 }
 
 fn launch(installer: &Installer, tx: &std::sync::mpsc::Sender<Job>) -> Result<Outcome> {
-    let mut child = installer.launch()?;
-    let _ = tx.send(Job::GameStarted);
+    let (mut child, started) = installer.launch()?;
+    let _ = tx.send(Job::GameStarted(
+        super::Played::Redux(installer.slot().id.clone()),
+        humantime::format_rfc3339_seconds(started).to_string(),
+    ));
     let status = child.wait().context("Wait for CMZ Redux")?;
     anyhow::ensure!(status.success(), "CMZ Redux exited with {status}.");
     Ok(Outcome::Closed)
