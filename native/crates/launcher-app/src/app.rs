@@ -10,6 +10,7 @@ mod redux;
 mod redux_versions;
 mod shell;
 mod updates;
+
 use crate::{
     controller::{navigation_event, Action, Controller},
     helper::{self, Helper},
@@ -222,7 +223,7 @@ pub struct Launcher {
     cached_selection: usize,
     smoke_output: Option<PathBuf>,
     smoke_index: usize,
-    smoke_waiting: bool,
+    smoke_capture: Option<Receiver<std::sync::Arc<egui::ColorImage>>>,
     frames: usize,
     close_confirmation: bool,
     artwork: assets::Artwork,
@@ -240,7 +241,7 @@ impl Launcher {
         Self::from_context(&cc.egui_ctx, options)
     }
     fn from_context(ctx: &egui::Context, options: Options) -> Self {
-        let mut style = (*ctx.style()).clone();
+        let mut style = (*ctx.global_style()).clone();
         style.visuals = egui::Visuals::dark();
         style.visuals.panel_fill = Color32::from_gray(26);
         style.visuals.window_fill = Color32::from_gray(27);
@@ -264,7 +265,7 @@ impl Launcher {
         if options.smoke_output.is_some() {
             style.animation_time = 0.;
         }
-        ctx.set_style(style);
+        ctx.set_global_style(style);
         let store = LauncherStore::new(options.data_dir.unwrap_or_else(default_data_root));
         let settings_result = store.load_settings();
         let error = settings_result
@@ -350,7 +351,7 @@ impl Launcher {
             cached_selection: 0,
             smoke_output: options.smoke_output,
             smoke_index: 0,
-            smoke_waiting: false,
+            smoke_capture: None,
             frames: 0,
             close_confirmation: false,
             artwork: assets::Artwork::fallback(ctx),
@@ -809,10 +810,10 @@ impl Launcher {
         ui.label(field.label());
         let response = if secret {
             let accept_held = self.keyboard.accept_held;
-            let id = ui.id().with("password-field");
+            let id = ui.scope_id().with("password-field");
             let (editor, eye) = keyboard::password_edit(ui, self.field_value(field), id, false, accept_held);
             self.keyboard.reveal_focused = eye.enabled() && eye.has_focus();
-            editor.response
+            editor.response.response
         } else {
             ui.add(egui::TextEdit::singleline(self.field_value(field)).desired_width(f32::INFINITY))
         };
@@ -1198,32 +1199,19 @@ impl Launcher {
         let Some(output) = self.smoke_output.clone() else {
             return;
         };
-        let screenshots: Vec<_> = ctx.input(|i| {
-            i.events
-                .iter()
-                .filter_map(|e| {
-                    if let egui::Event::Screenshot { image, .. } = e {
-                        Some(image.clone())
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        });
-        for image in screenshots {
+        if let Some(image) = self.smoke_capture.as_ref().and_then(|rx| rx.try_recv().ok()) {
             let path = output.join(format!("screen-{}.png", self.smoke_index));
-            let bytes: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
             if let Err(error) = image::save_buffer(
                 &path,
-                &bytes,
-                image.size[0] as u32,
-                image.size[1] as u32,
+                image.as_raw(),
+                image.width() as u32,
+                image.height() as u32,
                 image::ColorType::Rgba8,
             ) {
                 self.error = Some(error.to_string());
             }
             self.smoke_index += 1;
-            self.smoke_waiting = false;
+            self.smoke_capture = None;
             self.frames = 0;
             if self.smoke_index == 1 {
                 self.proceed_offline();
@@ -1338,9 +1326,12 @@ impl Launcher {
             }
         }
         self.frames += 1;
-        if self.frames >= 10 && !self.smoke_waiting && self.smoke_index < 20 {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
-            self.smoke_waiting = true;
+        if self.frames >= 10 && self.smoke_capture.is_none() && self.smoke_index < 20 {
+            let (tx, rx) = mpsc::channel();
+            ctx.request_screenshot(move |image| {
+                let _ = tx.send(image);
+            });
+            self.smoke_capture = Some(rx);
         }
         ctx.request_repaint_after(Duration::from_millis(40));
     }
@@ -1885,7 +1876,8 @@ impl eframe::App for Launcher {
         self.controller_input(ctx, input, actions);
         self.clear_keyboard_events(ctx, input);
     }
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = &root.ctx().clone();
         self.poll_jobs(ctx);
         self.poll_artwork(ctx);
         if self.qr_sign_in.is_some() && self.page != Page::Steam {
@@ -1912,11 +1904,11 @@ impl eframe::App for Launcher {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_confirmation = true;
         }
-        self.redux_progress_bar(ctx);
+        self.redux_progress_bar(root);
         if self.error.is_some()
             || (self.redux.progress.is_none() && (self.busy || !self.operation.is_empty()))
         {
-            egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+            egui::Panel::bottom("status").show(root, |ui| {
                 if let Some(error) = &self.error {
                     ui.colored_label(Color32::from_rgb(255, 158, 137), error);
                 } else {
@@ -1927,10 +1919,10 @@ impl eframe::App for Launcher {
         self.keyboard.editor.clear();
         self.keyboard.reveal_focused = false;
         if self.signed_in || self.offline_mode {
-            self.shell(ctx);
+            self.shell(root);
             self.edit_dialog(ctx);
         } else {
-            self.sign_in_screen(ctx);
+            self.sign_in_screen(root);
         }
         if self.close_confirmation {
             egui::Window::new("An operation is running").collapsible(false).resizable(false).show(ctx, |ui| {
@@ -1939,7 +1931,7 @@ impl eframe::App for Launcher {
             });
         }
         if let Some(installation) = self.delete_confirmation.clone() {
-            egui::Modal::new(egui::Id::new("delete-installation")).show(ctx, |ui| {
+            egui::Modal::new(egui::Id::unique("delete-installation")).show(ctx, |ui| {
                 ui.heading("Delete installation?");
                 ui.label(format!("Permanently delete {}? This removes its game files, saves, mods, and backups. This cannot be undone.", installation.name));
                 ui.horizontal(|ui| {
@@ -1965,4 +1957,16 @@ impl eframe::App for Launcher {
             40
         }));
     }
+}
+
+#[cfg(test)]
+fn test_frame(
+    ctx: &egui::Context,
+    input: egui::RawInput,
+    draw: impl FnMut(&mut egui::Ui),
+) -> egui::FullOutput {
+    let mut output = ctx.run_ui(input, draw);
+    // These headless tests inspect shapes and input without a texture renderer.
+    output.textures_delta.clear();
+    output
 }

@@ -121,7 +121,7 @@ impl Launcher {
         }
         if let Some(text) = self.keyboard_value(editor.field) {
             context.data_mut(|data| {
-                data.remove::<egui::text_edit::TextEditState>(egui::Id::new(keyboard::DRAFT_ID))
+                data.remove::<egui::text_edit::TextEditState>(egui::Id::unique(keyboard::DRAFT_ID))
             });
             self.keyboard.builtin = Some((
                 editor,
@@ -135,7 +135,7 @@ impl Launcher {
             return;
         };
         ctx.data_mut(|data| {
-            data.remove::<egui::text_edit::TextEditState>(egui::Id::new(keyboard::DRAFT_ID))
+            data.remove::<egui::text_edit::TextEditState>(egui::Id::unique(keyboard::DRAFT_ID))
         });
         if self.can_edit_with_keyboard(editor.field)
             && self
@@ -241,7 +241,7 @@ impl Launcher {
     ) {
         if self.keyboard.builtin.is_some() && input.focused {
             let draft_focused =
-                ctx.memory(|memory| memory.has_focus(egui::Id::new(keyboard::DRAFT_ID)));
+                ctx.memory(|memory| memory.has_focus(egui::Id::unique(keyboard::DRAFT_ID)));
             let mut close = None;
             input.events.retain(|event| match event {
                 egui::Event::Key {
@@ -296,7 +296,7 @@ impl Launcher {
     pub(super) fn fake_keyboard_editor(&mut self, field: Field) -> Editor {
         let editor = Editor {
             field,
-            id: egui::Id::new("keyboard-test-field"),
+            id: egui::Id::unique("keyboard-test-field"),
             rect: egui::Rect::ZERO,
             focused: true,
         };
@@ -355,7 +355,7 @@ mod tests {
         let editor = app.fake_keyboard_editor(Field::Username);
         ctx.memory_mut(|memory| memory.request_focus(editor.id));
         assert!(app.pending_keyboard_target(&ctx, editor));
-        ctx.memory_mut(|memory| memory.request_focus(egui::Id::new("another-visible-field")));
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("another-visible-field")));
         assert!(!app.pending_keyboard_target(&ctx, editor));
 
         assert!(app.request_keyboard(false));

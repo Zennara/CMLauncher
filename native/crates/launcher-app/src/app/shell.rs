@@ -5,13 +5,13 @@ const SIDEBAR: Color32 = Color32::from_rgb(26, 26, 26);
 const HEADER: Color32 = Color32::from_rgb(27, 27, 27);
 
 impl Launcher {
-    pub(super) fn shell(&mut self, ctx: &egui::Context) {
+    pub(super) fn shell(&mut self, root: &mut egui::Ui) {
         let dialog_open = self.installation_dialog_open();
-        egui::SidePanel::left("navigation")
-            .exact_width(200.)
+        egui::Panel::left("navigation")
+            .exact_size(200.)
             .resizable(false)
             .frame(egui::Frame::new().fill(SIDEBAR))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.;
                 if dialog_open {
                     ui.disable();
@@ -125,14 +125,14 @@ impl Launcher {
             });
 
         let game_page = !matches!(self.page, Page::Steam | Page::Settings | Page::Changelog);
-        egui::TopBottomPanel::top("edition-header")
-            .exact_height(if self.page == Page::Changelog {
+        egui::Panel::top("edition-header")
+            .exact_size(if self.page == Page::Changelog {
                 0.
             } else {
                 60.
             })
             .frame(egui::Frame::new().fill(HEADER))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
                 ui.spacing_mut().interact_size.y = 16.;
                 if dialog_open {
@@ -198,7 +198,7 @@ impl Launcher {
             });
 
         if game_page {
-            self.play_bar(ctx);
+            self.play_bar(root);
         }
         let content_page = self.page;
         let hero = matches!(
@@ -215,7 +215,7 @@ impl Launcher {
                     })
                     .inner_margin(if hero { 0. } else { 20. }),
             )
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 if dialog_open {
                     ui.disable();
                 }
@@ -237,7 +237,7 @@ impl Launcher {
                 }
             });
         if self.page == Page::Install {
-            let open = installation_form::window(ctx, installation_form::Mode::New, |ui| {
+            let open = installation_form::window(root.ctx(), installation_form::Mode::New, |ui| {
                 self.install_page(ui)
             });
             if !open && self.page == Page::Install {
@@ -246,12 +246,12 @@ impl Launcher {
         }
     }
 
-    fn play_bar(&mut self, ctx: &egui::Context) {
+    fn play_bar(&mut self, root: &mut egui::Ui) {
         let dialog_open = self.installation_dialog_open();
-        egui::TopBottomPanel::bottom("play-bar")
-            .exact_height(68.)
+        egui::Panel::bottom("play-bar")
+            .exact_size(68.)
             .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(10.))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 if dialog_open {
                     ui.disable();
                 }
@@ -364,7 +364,7 @@ impl Launcher {
         let entry = self.entry();
         let artwork = self.artwork.title(entry);
         if let Some(texture) = artwork.and_then(|art| art.backdrop.as_ref()) {
-            let aspect = texture.size_vec2().x / texture.size_vec2().y;
+            let aspect = texture.resolution_vec2().x / texture.resolution_vec2().y;
             let target = rect.width() / rect.height().max(1.);
             let uv = if target > aspect {
                 let height = aspect / target;
@@ -395,7 +395,7 @@ impl Launcher {
         }
         let center = egui::pos2(rect.center().x, rect.center().y - 65.);
         if let Some(texture) = artwork.and_then(|art| art.wordmark.as_ref()) {
-            let original = texture.size_vec2();
+            let original = texture.resolution_vec2();
             let width = 520f32.min((rect.width() - 40.).max(1.));
             let scale = (width / original.x).min((rect.height() * 0.50).max(1.) / original.y);
             let size = original * scale;
@@ -463,7 +463,7 @@ fn sidebar_button(
     );
     let rect = response.rect;
     response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
     if response.hovered() || response.has_focus() {
         ui.painter().rect_filled(
             rect,

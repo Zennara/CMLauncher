@@ -364,7 +364,8 @@ mod tests {
         app.open_entry(Entry::Port(Port::CmzRedux));
         let ctx = egui::Context::default();
         let draw = |app: &mut Launcher, events| {
-            ctx.run(
+            crate::app::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -373,7 +374,7 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ctx| app.shell(ctx),
+                |ui| app.shell(ui),
             )
         };
         let frame = draw(&mut app, vec![]);

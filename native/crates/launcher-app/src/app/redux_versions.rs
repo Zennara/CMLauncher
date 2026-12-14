@@ -278,7 +278,7 @@ impl Launcher {
         let target = target_name(&dialog.target, candidate(&dialog.target, list));
         let editing = dialog.slot_id.is_some();
         if dialog.warning {
-            egui::Modal::new(egui::Id::new("redux-version-warning")).show(ctx, |ui| {
+            egui::Modal::new(egui::Id::unique("redux-version-warning")).show(ctx, |ui| {
                 ui.set_width(420.0_f32.min(ctx.content_rect().width() - 48.0));
                 ui.heading("Change installation version?");
                 if let Some(slot) = &self.redux.slot {
@@ -481,7 +481,7 @@ mod tests {
             error: None,
         });
         let draw =
-            |app: &mut Launcher| ctx.run(Default::default(), |ctx| app.redux_version_dialog(ctx));
+            |app: &mut Launcher| crate::app::test_frame(&ctx, Default::default(), |ui| app.redux_version_dialog(ui.ctx()));
         draw(&mut app);
         let frame = draw(&mut app);
         let labels: Vec<_> = frame

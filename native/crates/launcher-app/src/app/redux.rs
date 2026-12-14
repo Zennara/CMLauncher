@@ -298,18 +298,18 @@ impl Launcher {
         }
     }
 
-    pub(super) fn redux_progress_bar(&mut self, ctx: &egui::Context) {
+    pub(super) fn redux_progress_bar(&mut self, root: &mut egui::Ui) {
         let Some(p) = self.redux.progress.as_ref() else {
             return;
         };
         let mut cancel = false;
-        egui::TopBottomPanel::bottom("redux-progress")
+        egui::Panel::bottom("redux-progress")
             .frame(
                 egui::Frame::new()
                     .inner_margin(10.)
                     .fill(Color32::from_gray(27)),
             )
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(&p.label);
                     if self.redux.depot.is_some() {

@@ -100,14 +100,13 @@ fn native_options(options: &app::Options, _opengl: bool) -> eframe::NativeOption
             .with_min_inner_size([800., 600.])
             .with_fullscreen(options.fullscreen),
         renderer: eframe::Renderer::Glow,
-        vsync: true,
         ..Default::default()
     };
     #[cfg(windows)]
     if !_opengl {
         let mut native = native;
         native.renderer = eframe::Renderer::Wgpu;
-        native.wgpu_options.present_mode = wgpu::PresentMode::Fifo;
+        native.wgpu_options.surface.present_mode = wgpu::PresentMode::Fifo;
         if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut native.wgpu_options.wgpu_setup
         {
             setup.instance_descriptor.backends = wgpu::Backends::DX12;

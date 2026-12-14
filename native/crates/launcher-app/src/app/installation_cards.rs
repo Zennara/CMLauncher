@@ -25,7 +25,7 @@ pub(super) fn library_header(ui: &mut egui::Ui, enabled: bool) -> Option<Library
     action
 }
 
-pub(super) fn installation_picker(id: &'static str, selected: String) -> egui::ComboBox {
+pub(super) fn installation_picker(id: &'static str, selected: String) -> egui::ComboBox<'static> {
     egui::ComboBox::from_id_salt(id)
         .width(200.)
         .selected_text(RichText::new(selected).size(12.))
@@ -198,8 +198,8 @@ mod tests {
             )),
             ..Default::default()
         };
-        let frame = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let frame = crate::app::test_frame(&ctx, input, |root| {
+            egui::CentralPanel::default().show(root, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     library_header(ui, true);
                     for (kind, name) in

@@ -349,12 +349,13 @@ impl Setup {
 }
 
 impl eframe::App for Setup {
-    fn update(&mut self, context: &egui::Context, _: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, _: &mut eframe::Frame) {
+        let context = &root.ctx().clone();
         self.poll();
         if self.pending.is_some() && context.input(|input| input.viewport().close_requested()) {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        egui::CentralPanel::default().show(context, |ui| {
+        egui::CentralPanel::default().show(root, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.heading(if self.installed {
                     "Change or repair CMLauncher"

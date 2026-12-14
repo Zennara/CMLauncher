@@ -180,7 +180,7 @@ impl Keyboard {
     }
 
     fn apply_key(&mut self, key: Key, use_digit: bool) -> Option<Outcome> {
-        let [start, end] = self.selection.sorted_cursors().map(|cursor| cursor.index);
+        let [start, end] = self.selection.sorted_cursors().map(|cursor| cursor.index.0);
         let length = self.draft.chars().count();
         let (start, end) = (start.min(length), end.min(length));
         let next = match key {
@@ -253,7 +253,7 @@ impl Keyboard {
     pub fn show(&mut self, ctx: &egui::Context, field_name: &str) -> Option<Outcome> {
         let rows = self.rows();
         let mut chosen = None;
-        let result = egui::Modal::new(egui::Id::new("built-in-keyboard")).show(ctx, |ui| {
+        let result = egui::Modal::new(egui::Id::unique("built-in-keyboard")).show(ctx, |ui| {
             let width = (ctx.content_rect().width() - 48.).clamp(1., 568.);
             let height = ((ctx.content_rect().height() - 120.) / 5.).clamp(22., 40.);
             ui.set_width(width);
@@ -266,7 +266,7 @@ impl Keyboard {
                 });
             });
             ui.separator();
-            let id = egui::Id::new(DRAFT_ID);
+            let id = egui::Id::unique(DRAFT_ID);
             if self.selection_changed {
                 let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
                 state.cursor.set_char_range(Some(self.selection));
@@ -364,7 +364,7 @@ pub(super) fn password_edit(
             .on_hover_text("Hold to show password");
         eye.widget_info(|| {
             egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 eye.enabled(),
                 "Hold to show password",
             )

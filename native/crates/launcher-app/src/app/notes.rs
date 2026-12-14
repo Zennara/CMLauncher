@@ -7,7 +7,7 @@ pub(super) struct Notes(Vec<Block>);
 
 pub(super) fn history<'a>(
     ui: &mut egui::Ui,
-    id: impl std::hash::Hash,
+    id: impl egui::AsIdSalt,
     entries: impl Iterator<Item = (&'a str, &'a Notes)>,
 ) {
     ui.add_space(8.);
@@ -213,9 +213,9 @@ impl Span {
         // register it just once for selection, copying and accessibility.
         let link = self.style.link.as_deref();
         let (color, kind) = if link.is_some() {
-            (ui.visuals().hyperlink_color, egui::WidgetType::Link)
+            (ui.visuals().hyperlink_color, egui::Role::Link)
         } else {
-            (ui.visuals().strong_text_color(), egui::WidgetType::Label)
+            (ui.visuals().strong_text_color(), egui::Role::Label)
         };
         let mut label = egui::Label::new(text.color(color).extra_letter_spacing(0.45));
         if link.is_some() {
@@ -296,13 +296,14 @@ mod tests {
         let ctx = egui::Context::default();
         let notes = Notes::parse("**Setup.exe**\n\n[**Details**](https://example.com/)");
         let draw = |events| {
-            ctx.run(
+            crate::app::test_frame(
+                &ctx,
                 egui::RawInput {
                     events,
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                |root| {
+                    egui::CentralPanel::default().show(root, |ui| {
                         ui.style_mut().interaction.selectable_labels = true;
                         notes.show(ui);
                     });

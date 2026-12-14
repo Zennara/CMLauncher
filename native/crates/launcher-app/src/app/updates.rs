@@ -37,7 +37,7 @@ mod tests {
                 )),
                 ..Default::default()
             };
-            ctx.run(input, |ctx| app.launcher_update_dialog(ctx))
+            crate::app::test_frame(&ctx, input, |ui| app.launcher_update_dialog(ui.ctx()))
         };
         draw();
         let frame = draw();
@@ -92,8 +92,8 @@ mod tests {
         app.updates.source = CheckSource::Manual;
         app.launcher_update_event(Event::Checked(Err("offline".into())));
         let ctx = egui::Context::default();
-        let frame = ctx.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.whats_new(ui));
+        let frame = crate::app::test_frame(&ctx, Default::default(), |root| {
+            egui::CentralPanel::default().show(root, |ui| app.whats_new(ui));
         });
         let labels: Vec<_> = frame
             .shapes
@@ -147,7 +147,7 @@ mod tests {
                 history: vec![],
             })));
             let draw = |app: &mut Launcher| {
-                ctx.run(Default::default(), |ctx| app.launcher_update_dialog(ctx))
+                crate::app::test_frame(&ctx, Default::default(), |ui| app.launcher_update_dialog(ui.ctx()))
             };
             draw(&mut app);
             let frame = draw(&mut app);
@@ -429,7 +429,7 @@ impl Launcher {
         let mut suppress = !self.settings.show_launcher_update_prompts;
         let mut preference_changed = false;
         let ready = self.available() && !self.game_running && self.vault_pending == 0;
-        egui::Modal::new(egui::Id::new("cmlauncher-update")).show(ctx, |ui| {
+        egui::Modal::new(egui::Id::unique("cmlauncher-update")).show(ctx, |ui| {
             ui.set_width(440.0_f32.min(ctx.content_rect().width() - 48.0));
             ui.heading(if update.preview {
                 format!("CMLauncher {} (Preview) is available", update.version)

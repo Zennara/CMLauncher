@@ -175,7 +175,8 @@ impl Setup {
 }
 
 impl eframe::App for Setup {
-    fn update(&mut self, context: &egui::Context, _: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, _: &mut eframe::Frame) {
+        let context = &root.ctx().clone();
         if let Some(receiver) = &self.pending {
             match receiver.try_recv() {
                 Ok(Ok(())) => {
@@ -199,7 +200,7 @@ impl eframe::App for Setup {
         }
         let uninstall = matches!(self.mode, Mode::Uninstall(_));
         let steam_only = matches!(self.mode, Mode::Steam(_));
-        egui::CentralPanel::default().show(context, |ui| {
+        egui::CentralPanel::default().show(root, |ui| {
             ui.add_space(12.);
             ui.heading(if uninstall { "Uninstall CMLauncher" } else if steam_only { "Add CMLauncher to Steam" } else { "Install CMLauncher" });
             ui.add_space(12.);

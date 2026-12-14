@@ -301,7 +301,7 @@ mod tests {
         let image = image::RgbaImage::from_pixel(8, 4, image::Rgba([120, 40, 10, 255]));
         let mut bytes = Cursor::new(Vec::new());
         image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
-        assert_eq!(decode_avatar(bytes.get_ref()).unwrap().size, [184, 184]);
+        assert_eq!(decode_avatar(bytes.get_ref()).unwrap().resolution(), [184, 184]);
         assert!(decode_avatar(&vec![0; MAX_AVATAR_BYTES as usize + 1]).is_err());
         let oversized = image::RgbaImage::new(MAX_AVATAR_SIDE + 1, 1);
         let mut bytes = Cursor::new(Vec::new());

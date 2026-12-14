@@ -416,7 +416,7 @@ impl Launcher {
                 ui.vertical_centered(|ui| {
                     ui.label("Scan with the Steam Mobile app, then approve the sign-in.");
                     let scale = ui.ctx().pixels_per_point();
-                    let modules = texture.size()[0] as f32;
+                    let modules = texture.resolution()[0] as f32;
                     let module_pixels = (ui.available_width().min(224.) * scale / modules)
                         .floor()
                         .max(1.);
@@ -465,14 +465,14 @@ impl Launcher {
         }
     }
 
-    pub(super) fn sign_in_screen(&mut self, ctx: &egui::Context) {
+    pub(super) fn sign_in_screen(&mut self, root: &mut egui::Ui) {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
                     .fill(Color32::from_gray(21))
                     .inner_margin(20.),
             )
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.add_space((ui.available_height() - 410.).max(0.) / 2.);
                     ui.horizontal(|ui| {
