@@ -1,11 +1,12 @@
 # Third-party components
 
-The native UI uses egui/eframe (MIT OR Apache-2.0), gilrs (Apache-2.0 OR MIT),
+The native UI uses egui/eframe (MIT OR Apache-2.0), statically linked SDL3 (Zlib),
 and the dependencies locked in `Cargo.lock`. Their source, license declarations,
 and notices are available through the corresponding crates.io packages.
 
 - egui/eframe: https://github.com/emilk/egui
-- gilrs: https://gitlab.com/gilrs-project/gilrs
+- SDL3: https://github.com/libsdl-org/SDL
+- sdl3-sys: https://crates.io/crates/sdl3-sys
 - Rust package index: https://crates.io
 
 The independently replaceable SteamKit2 library is LGPL-2.1-only. The helper

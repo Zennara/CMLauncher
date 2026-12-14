@@ -28,6 +28,9 @@ def main():
         candidates = set()
         for pattern in ("LICENSE*", "LICENCE*", "COPYING*", "NOTICE*", "license*", "licence*"):
             candidates.update(p for p in source.glob(pattern) if p.is_file())
+        if package["name"] == "sdl3-src":
+            # The wrapper and the bundled C library have separate notices.
+            candidates.add(source / "SDL" / "LICENSE.txt")
         if package.get("license_file"):
             candidates.add(source / package["license_file"])
         copied = []

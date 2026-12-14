@@ -19,7 +19,11 @@ humantime = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 eframe = { version = "=0.38.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "accesskit"] }
-gilrs = "0.11"
+sdl3-sys = { version = "=0.7.4", default-features = false, features = [
+    "build-from-source-static", "sdl-unix-console-build",
+    "no-sdl-audio", "no-sdl-video", "no-sdl-render", "no-sdl-gpu",
+    "no-sdl-camera", "no-sdl-dialog", "no-sdl-tray",
+] }
 raw-window-handle = "0.6"
 open = "5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "dds"] }

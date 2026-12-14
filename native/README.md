@@ -212,9 +212,9 @@ the validation record; a Linux build alone does not establish them.
 
 ## Build and test
 
-Requires Rust, .NET SDK 9, and the platform's native build tools. Linux builds also
+Requires Rust, .NET SDK 10, CMake, and the platform's native build tools. Linux builds also
 need pkg-config, libudev, X11/Wayland, xkbcommon, and OpenGL development libraries.
-For Ubuntu: `build-essential pkg-config libudev-dev libx11-dev libwayland-dev
+For Ubuntu: `build-essential cmake pkg-config libudev-dev libx11-dev libwayland-dev
 libxkbcommon-dev libxkbcommon-x11-0 libgl1-mesa-dev libxcb-shape0-dev libxcb-xfixes0-dev`.
 The Linux runtime also needs these shared libraries; missing
 `libxkbcommon-x11.so.0` prevents the X11 window from opening.

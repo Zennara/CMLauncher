@@ -1,5 +1,6 @@
 use eframe::egui::{Event, Key, Modifiers};
-use gilrs::{Axis, Button, EventType, Gilrs};
+use sdl3_sys::everything::*;
+use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,99 +19,213 @@ pub enum Action {
 }
 
 pub struct Controller {
-    gilrs: Option<Gilrs>,
-    axis: [i8; 2],
-    repeat: Instant,
+    pads: Option<Gamepads>,
     pub error: Option<String>,
 }
 
 impl Controller {
     pub fn new() -> Self {
-        let (gilrs, error) = match Gilrs::new() {
-            Ok(g) => (Some(g), None),
-            Err(_) => (None, Some("Controller input unavailable. Keyboard, mouse and Steam Input keyboard mappings still work.".into())),
-        };
         Self {
-            gilrs,
-            error,
-            axis: [0; 2],
-            repeat: Instant::now(),
+            pads: None,
+            error: None,
         }
     }
 
     pub fn poll(&mut self) -> Vec<Action> {
-        let mut actions = Vec::new();
-        if let Some(gilrs) = &mut self.gilrs {
-            while let Some(event) = gilrs.next_event() {
-                match event.event {
-                    EventType::ButtonPressed(button, _) => {
-                        if let Some(action) = button_action(button) {
-                            actions.push(action);
-                        }
-                    }
-                    EventType::ButtonRepeated(button, _) => {
-                        if let Some(action @ (Action::Up | Action::Down | Action::Left | Action::Right | Action::Backspace)) = button_action(button) {
-                            actions.push(action);
-                        }
-                    }
-                    EventType::ButtonReleased(Button::South, _) | EventType::Disconnected => {
-                        actions.push(Action::AcceptReleased);
-                        if matches!(event.event, EventType::Disconnected) {
-                            self.axis = [0; 2];
-                        }
-                    }
-                    EventType::AxisChanged(axis, value, _) => {
-                        let index = match axis {
-                            Axis::LeftStickX => 0,
-                            Axis::LeftStickY => 1,
-                            _ => continue,
-                        };
-                        let direction = if value > 0.65 {
-                            1
-                        } else if value < -0.65 {
-                            -1
-                        } else {
-                            0
-                        };
-                        if self.axis[index] != direction {
-                            self.axis[index] = direction;
-                            self.repeat = Instant::now() - Duration::from_millis(200);
-                        }
-                    }
-                    _ => {}
-                }
+        // Only initialize SDL on the event-loop thread, when input is requested.
+        if self.pads.is_none() && self.error.is_none() {
+            self.pads = Gamepads::open();
+            if self.pads.is_none() {
+                self.error = Some("Controller input unavailable. Keyboard, mouse and Steam Input keyboard mappings still work.".into());
             }
         }
-        if self.repeat.elapsed() >= Duration::from_millis(200) {
-            match self.axis {
-                [_, 1] => actions.push(Action::Up),
-                [_, -1] => actions.push(Action::Down),
-                [1, _] => actions.push(Action::Right),
-                [-1, _] => actions.push(Action::Left),
-                _ => {}
-            }
-            self.repeat = Instant::now();
-        }
-        actions
+        self.pads.as_mut().map_or_else(Vec::new, Gamepads::poll)
     }
+
     pub fn reset(&mut self) {
-        self.axis = [0; 2];
-        self.repeat = Instant::now();
+        if let Some(pads) = &mut self.pads {
+            for pad in &mut pads.0 {
+                pad.input = Input::default();
+            }
+        }
     }
 }
 
-fn button_action(button: Button) -> Option<Action> {
+struct Gamepads(Vec<Pad>);
+
+struct Pad {
+    id: SDL_JoystickID,
+    handle: NonNull<SDL_Gamepad>,
+    input: Input,
+}
+
+impl Drop for Pad {
+    fn drop(&mut self) {
+        unsafe { SDL_CloseGamepad(self.handle.as_ptr()) };
+    }
+}
+
+impl Drop for Gamepads {
+    fn drop(&mut self) {
+        self.0.clear();
+        unsafe { SDL_QuitSubSystem(SDL_INIT_GAMEPAD) };
+    }
+}
+
+impl Gamepads {
+    fn open() -> Option<Self> {
+        unsafe {
+            SDL_SetMainReady();
+            SDL_InitSubSystem(SDL_INIT_GAMEPAD).then(|| Self(Vec::new()))
+        }
+    }
+
+    fn poll(&mut self) -> Vec<Action> {
+        let now = Instant::now();
+        let mut actions = Vec::new();
+        let mut event = SDL_Event::default();
+        // The launcher sleeps between frames. Drain events so short taps still
+        // arrive even if a press and release both happened during the sleep.
+        while unsafe { SDL_PollEvent(&mut event) } {
+            // Each union member below is read only for its matching SDL tag.
+            match SDL_EventType(unsafe { event.r#type }) {
+                SDL_EVENT_GAMEPAD_ADDED => {
+                    let id = unsafe { event.gdevice.which };
+                    if !self.0.iter().any(|pad| pad.id == id) {
+                        if let Some(handle) = NonNull::new(unsafe { SDL_OpenGamepad(id) }) {
+                            self.0.push(Pad {
+                                id,
+                                handle,
+                                input: Input::default(),
+                            });
+                        }
+                    }
+                }
+                SDL_EVENT_GAMEPAD_REMOVED => {
+                    let id = unsafe { event.gdevice.which };
+                    if let Some(index) = self.0.iter().position(|pad| pad.id == id) {
+                        if self.0.swap_remove(index).input.accept {
+                            actions.push(Action::AcceptReleased);
+                        }
+                    }
+                }
+                SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_BUTTON_UP => {
+                    let button = unsafe { event.gbutton };
+                    if let Some(pad) = self.0.iter_mut().find(|pad| pad.id == button.which) {
+                        if let Some(action) = button_action(SDL_GamepadButton(button.button.into()))
+                        {
+                            pad.input.button(action, button.down, now, &mut actions);
+                        }
+                    }
+                }
+                SDL_EVENT_GAMEPAD_AXIS_MOTION => {
+                    let axis = unsafe { event.gaxis };
+                    if let Some(pad) = self.0.iter_mut().find(|pad| pad.id == axis.which) {
+                        pad.input.axis(
+                            SDL_GamepadAxis(axis.axis.into()),
+                            axis.value,
+                            now,
+                            &mut actions,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        for pad in &mut self.0 {
+            pad.input.repeat(now, &mut actions);
+        }
+        actions
+    }
+}
+
+#[derive(Default)]
+struct Input {
+    stick: [i16; 2],
+    dpad: Option<Action>,
+    accept: bool,
+    held: Option<(Action, Instant)>,
+}
+
+impl Input {
+    fn button(&mut self, action: Action, down: bool, now: Instant, actions: &mut Vec<Action>) {
+        match action {
+            Action::Up | Action::Down | Action::Left | Action::Right => {
+                if down {
+                    self.dpad = Some(action);
+                } else if self.dpad == Some(action) {
+                    self.dpad = None;
+                }
+                self.direction(now, actions);
+            }
+            Action::Accept => {
+                self.accept = down;
+                actions.push(if down {
+                    Action::Accept
+                } else {
+                    Action::AcceptReleased
+                });
+            }
+            _ if down => actions.push(action),
+            _ => {}
+        }
+    }
+
+    fn axis(&mut self, axis: SDL_GamepadAxis, value: i16, now: Instant, actions: &mut Vec<Action>) {
+        match axis {
+            SDL_GAMEPAD_AXIS_LEFTX => self.stick[0] = value,
+            SDL_GAMEPAD_AXIS_LEFTY => self.stick[1] = value,
+            _ => return,
+        }
+        self.direction(now, actions);
+    }
+
+    fn direction(&mut self, now: Instant, actions: &mut Vec<Action>) {
+        let [x, y] = self.stick;
+        let direction = self.dpad.or_else(|| {
+            const LIMIT: i16 = 21_299;
+            if y < -LIMIT {
+                Some(Action::Up)
+            } else if y > LIMIT {
+                Some(Action::Down)
+            } else if x < -LIMIT {
+                Some(Action::Left)
+            } else if x > LIMIT {
+                Some(Action::Right)
+            } else {
+                None
+            }
+        });
+        if self.held.map(|(action, _)| action) != direction {
+            self.held = direction.map(|action| {
+                actions.push(action);
+                (action, now + Duration::from_millis(350))
+            });
+        }
+    }
+
+    fn repeat(&mut self, now: Instant, actions: &mut Vec<Action>) {
+        if let Some((action, next)) = &mut self.held {
+            if now >= *next {
+                actions.push(*action);
+                *next = now + Duration::from_millis(150);
+            }
+        }
+    }
+}
+
+fn button_action(button: SDL_GamepadButton) -> Option<Action> {
     Some(match button {
-        Button::DPadUp => Action::Up,
-        Button::DPadDown => Action::Down,
-        Button::DPadLeft => Action::Left,
-        Button::DPadRight => Action::Right,
-        Button::South => Action::Accept,
-        Button::East => Action::Back,
-        Button::West => Action::Keyboard,
-        Button::North => Action::Backspace,
-        Button::LeftTrigger => Action::Previous,
-        Button::RightTrigger => Action::Next,
+        SDL_GAMEPAD_BUTTON_DPAD_UP => Action::Up,
+        SDL_GAMEPAD_BUTTON_DPAD_DOWN => Action::Down,
+        SDL_GAMEPAD_BUTTON_DPAD_LEFT => Action::Left,
+        SDL_GAMEPAD_BUTTON_DPAD_RIGHT => Action::Right,
+        SDL_GAMEPAD_BUTTON_SOUTH => Action::Accept,
+        SDL_GAMEPAD_BUTTON_EAST => Action::Back,
+        SDL_GAMEPAD_BUTTON_WEST => Action::Keyboard,
+        SDL_GAMEPAD_BUTTON_NORTH => Action::Backspace,
+        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER => Action::Previous,
+        SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER => Action::Next,
         _ => return None,
     })
 }
@@ -139,9 +254,78 @@ pub fn navigation_event(action: Action) -> Option<Event> {
 mod tests {
     use super::*;
     #[test]
+    fn held_directions_repeat_but_accept_and_back_do_not() {
+        let mut input = Input::default();
+        let mut actions = Vec::new();
+        let now = Instant::now();
+        input.axis(SDL_GAMEPAD_AXIS_LEFTY, i16::MIN, now, &mut actions);
+        input.button(Action::Up, true, now, &mut actions);
+        input.repeat(now + Duration::from_millis(349), &mut actions);
+        assert_eq!(actions, [Action::Up]);
+        input.repeat(now + Duration::from_millis(350), &mut actions);
+        input.button(Action::Up, false, now, &mut actions);
+        input.axis(SDL_GAMEPAD_AXIS_LEFTY, 0, now, &mut actions);
+        input.button(Action::Accept, true, now, &mut actions);
+        input.repeat(now + Duration::from_secs(1), &mut actions);
+        input.button(Action::Accept, false, now, &mut actions);
+        input.button(Action::Back, true, now, &mut actions);
+        input.repeat(now + Duration::from_secs(2), &mut actions);
+        assert_eq!(
+            actions,
+            [
+                Action::Up,
+                Action::Up,
+                Action::Accept,
+                Action::AcceptReleased,
+                Action::Back
+            ]
+        );
+    }
+
+    #[test]
+    fn virtual_pad_delivers_taps_and_releases_on_disconnect() {
+        let mut pads = Gamepads::open().expect("SDL3 gamepad subsystem");
+        unsafe {
+            let id = SDL_AttachVirtualJoystick(&SDL_VirtualJoystickDesc {
+                r#type: SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16,
+                naxes: 6,
+                nbuttons: 15,
+                ..Default::default()
+            });
+            assert_ne!(id.0, 0);
+            let stick = SDL_OpenJoystick(id);
+            assert!(!stick.is_null());
+            pads.poll();
+            assert!(pads.0.iter().any(|pad| pad.id == id));
+            for pressed in [true, false] {
+                assert!(SDL_SetJoystickVirtualButton(
+                    stick,
+                    SDL_GAMEPAD_BUTTON_WEST.0,
+                    pressed
+                ));
+                SDL_UpdateGamepads();
+            }
+            assert!(pads.poll().contains(&Action::Keyboard));
+            assert!(SDL_SetJoystickVirtualButton(
+                stick,
+                SDL_GAMEPAD_BUTTON_SOUTH.0,
+                true
+            ));
+            assert!(pads.poll().contains(&Action::Accept));
+            SDL_CloseJoystick(stick);
+            assert!(SDL_DetachVirtualJoystick(id));
+            assert!(pads.poll().contains(&Action::AcceptReleased));
+            assert!(!pads.0.iter().any(|pad| pad.id == id));
+        }
+    }
+
+    #[test]
     fn controller_buttons_map_to_keyboard_navigation_and_back() {
-        assert_eq!(button_action(Button::South), Some(Action::Accept));
-        assert_eq!(button_action(Button::East), Some(Action::Back));
+        assert_eq!(
+            button_action(SDL_GAMEPAD_BUTTON_SOUTH),
+            Some(Action::Accept)
+        );
+        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_EAST), Some(Action::Back));
         assert!(matches!(
             navigation_event(Action::Up),
             Some(Event::Key {
