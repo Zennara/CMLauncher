@@ -191,7 +191,7 @@ fn ordered_builds(catalog: &[CatalogEntry]) -> Vec<&CatalogEntry> {
 }
 
 impl Launcher {
-    pub(super) fn redux_patch_notes(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn redux_patch_notes(&mut self, ui: &mut egui::Ui, scroll: f32) -> bool {
         ui.horizontal(|ui| {
             ui.heading("CMZ Redux Patch Notes");
             let can_refresh = self.account_io_enabled
@@ -219,7 +219,7 @@ impl Launcher {
             }
         }
         let Some(history) = &self.redux.history else {
-            return;
+            return false;
         };
         let slot = self.redux.slot.as_ref();
         let target = slot.map_or(&ReleaseTarget::Preview, |s| &s.target);
@@ -227,7 +227,8 @@ impl Launcher {
             ui,
             ("redux-history", slot.map(|s| &s.id)),
             history.visible(target),
-        );
+            scroll,
+        )
     }
 
     pub(super) fn patch_notes(&self, ui: &mut egui::Ui) {

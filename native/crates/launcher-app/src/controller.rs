@@ -44,9 +44,16 @@ impl Controller {
         self.pads.as_mut().map_or_else(Vec::new, Gamepads::poll)
     }
 
+    pub fn scroll_axis(&self) -> f32 {
+        self.pads
+            .as_ref()
+            .and_then(Gamepads::active_pad)
+            .map_or(0., |pad| pad.input.scroll)
+    }
+
     pub fn reset(&mut self) {
         if let Some(pads) = &mut self.pads {
-            for pad in &mut pads.0 {
+            for pad in &mut pads.devices {
                 // A trigger pressed in the background must be released before
                 // another axis update can switch pages after focus returns.
                 pad.input = Input {
@@ -58,7 +65,11 @@ impl Controller {
     }
 }
 
-struct Gamepads(Vec<Pad>);
+#[derive(Default)]
+struct Gamepads {
+    devices: Vec<Pad>,
+    active: Option<SDL_JoystickID>,
+}
 
 struct Pad {
     id: SDL_JoystickID,
@@ -74,16 +85,20 @@ impl Drop for Pad {
 
 impl Drop for Gamepads {
     fn drop(&mut self) {
-        self.0.clear();
+        self.devices.clear();
         unsafe { SDL_QuitSubSystem(SDL_INIT_GAMEPAD) };
     }
 }
 
 impl Gamepads {
+    fn active_pad(&self) -> Option<&Pad> {
+        self.devices.iter().find(|pad| Some(pad.id) == self.active)
+    }
+
     fn open() -> Option<Self> {
         unsafe {
             SDL_SetMainReady();
-            SDL_InitSubSystem(SDL_INIT_GAMEPAD).then(|| Self(Vec::new()))
+            SDL_InitSubSystem(SDL_INIT_GAMEPAD).then(Self::default)
         }
     }
 
@@ -98,9 +113,9 @@ impl Gamepads {
             match SDL_EventType(unsafe { event.r#type }) {
                 SDL_EVENT_GAMEPAD_ADDED => {
                     let id = unsafe { event.gdevice.which };
-                    if !self.0.iter().any(|pad| pad.id == id) {
+                    if !self.devices.iter().any(|pad| pad.id == id) {
                         if let Some(handle) = NonNull::new(unsafe { SDL_OpenGamepad(id) }) {
-                            self.0.push(Pad {
+                            self.devices.push(Pad {
                                 id,
                                 handle,
                                 input: Input::default(),
@@ -110,36 +125,49 @@ impl Gamepads {
                 }
                 SDL_EVENT_GAMEPAD_REMOVED => {
                     let id = unsafe { event.gdevice.which };
-                    if let Some(index) = self.0.iter().position(|pad| pad.id == id) {
-                        if self.0.swap_remove(index).input.accept {
+                    if let Some(index) = self.devices.iter().position(|pad| pad.id == id) {
+                        if self.active == Some(id) {
+                            self.active = None;
+                        }
+                        if self.devices.swap_remove(index).input.accept {
                             actions.push(Action::AcceptReleased);
                         }
                     }
                 }
                 SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_BUTTON_UP => {
                     let button = unsafe { event.gbutton };
-                    if let Some(pad) = self.0.iter_mut().find(|pad| pad.id == button.which) {
+                    if let Some(pad) = self.devices.iter_mut().find(|pad| pad.id == button.which) {
                         if let Some(action) = button_action(SDL_GamepadButton(button.button.into()))
                         {
+                            if button.down {
+                                self.active = Some(pad.id);
+                            }
                             pad.input.button(action, button.down, now, &mut actions);
                         }
                     }
                 }
                 SDL_EVENT_GAMEPAD_AXIS_MOTION => {
                     let axis = unsafe { event.gaxis };
-                    if let Some(pad) = self.0.iter_mut().find(|pad| pad.id == axis.which) {
+                    if let Some(pad) = self.devices.iter_mut().find(|pad| pad.id == axis.which) {
+                        let before = actions.len();
                         pad.input.axis(
                             SDL_GamepadAxis(axis.axis.into()),
                             axis.value,
                             now,
                             &mut actions,
                         );
+                        if actions.len() != before
+                            || (SDL_GamepadAxis(axis.axis.into()) == SDL_GAMEPAD_AXIS_RIGHTY
+                                && pad.input.scroll != 0.)
+                        {
+                            self.active = Some(pad.id);
+                        }
                     }
                 }
                 _ => {}
             }
         }
-        for pad in &mut self.0 {
+        for pad in &mut self.devices {
             pad.input.repeat(now, &mut actions);
         }
         actions
@@ -149,6 +177,7 @@ impl Gamepads {
 #[derive(Default)]
 struct Input {
     stick: [i16; 2],
+    scroll: f32,
     triggers: [bool; 2],
     dpad: Option<Action>,
     accept: bool,
@@ -183,6 +212,12 @@ impl Input {
         match axis {
             SDL_GAMEPAD_AXIS_LEFTX => self.stick[0] = value,
             SDL_GAMEPAD_AXIS_LEFTY => self.stick[1] = value,
+            SDL_GAMEPAD_AXIS_RIGHTY => {
+                // Keep small resting offsets from scrolling the page or switching prompts.
+                let value = (f32::from(value) / 32767.).clamp(-1., 1.);
+                self.scroll = value.signum() * ((value.abs() - 0.25) / 0.75).max(0.);
+                return;
+            }
             SDL_GAMEPAD_AXIS_LEFT_TRIGGER | SDL_GAMEPAD_AXIS_RIGHT_TRIGGER => {
                 // SDL reports trigger travel from 0 to 32767. Fire once at
                 // half travel, and rearm below a quarter to tolerate jitter.
@@ -308,6 +343,23 @@ mod tests {
     }
 
     #[test]
+    fn right_stick_scroll_is_analog_and_does_not_move_focus() {
+        let mut input = Input::default();
+        let mut actions = vec![];
+        for (value, expected) in [
+            (7000, 0.),
+            (i16::MAX, 1.),
+            (20480, 0.5),
+            (i16::MIN, -1.),
+            (0, 0.),
+        ] {
+            input.axis(SDL_GAMEPAD_AXIS_RIGHTY, value, Instant::now(), &mut actions);
+            assert!((input.scroll - expected).abs() < 0.001);
+        }
+        assert!(actions.is_empty());
+    }
+
+    #[test]
     fn triggers_step_once_per_press_independently_of_stick_repeat() {
         let mut input = Input::default();
         let mut actions = Vec::new();
@@ -347,7 +399,19 @@ mod tests {
             let stick = SDL_OpenJoystick(id);
             assert!(!stick.is_null());
             pads.poll();
-            assert!(pads.0.iter().any(|pad| pad.id == id));
+            assert!(pads.devices.iter().any(|pad| pad.id == id));
+            for value in [i16::MAX, 0] {
+                assert!(SDL_SetJoystickVirtualAxis(
+                    stick,
+                    SDL_GAMEPAD_AXIS_RIGHTY.0,
+                    value
+                ));
+                SDL_UpdateGamepads();
+                pads.poll();
+                let active = pads.active_pad().unwrap();
+                assert_eq!(active.id.0, id.0);
+                assert_eq!(active.input.scroll, if value == 0 { 0. } else { 1. });
+            }
             for (axis, expected) in [
                 (SDL_GAMEPAD_AXIS_LEFT_TRIGGER, Action::SidebarUp),
                 (SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, Action::SidebarDown),
@@ -390,7 +454,7 @@ mod tests {
             SDL_CloseJoystick(stick);
             assert!(SDL_DetachVirtualJoystick(id));
             assert!(pads.poll().contains(&Action::AcceptReleased));
-            assert!(!pads.0.iter().any(|pad| pad.id == id));
+            assert!(!pads.devices.iter().any(|pad| pad.id == id));
         }
     }
 

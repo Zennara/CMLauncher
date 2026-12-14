@@ -285,6 +285,48 @@ fn start_is_one_shot_and_cannot_leak_through_a_popup_or_a_change_of_page() {
 }
 
 #[test]
+fn right_stick_scroll_moves_the_page_without_moving_focus() {
+    let ctx = egui::Context::default();
+    let draw = |axis: f32, height: f32| {
+        let mut y = 0.;
+        let mut overflow = false;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800., 600.),
+            )),
+            ..Default::default()
+        };
+        test_frame(&ctx, input, |root| {
+            egui::CentralPanel::default().show(root, |ui| {
+                overflow = scroll_page(ui, egui::ScrollArea::vertical(), axis, |ui| {
+                    let button = ui.button("Keep focus");
+                    if ctx.memory(|m| m.focused()).is_none() {
+                        button.request_focus();
+                    }
+                    assert!(button.has_focus());
+                    y = button.rect.top();
+                    ui.add_space(height);
+                });
+            });
+        });
+        (y, overflow)
+    };
+    assert!(!draw(0., 50.).1);
+    let (top, overflow) = draw(0., 1600.);
+    assert!(overflow);
+    for _ in 0..5 {
+        draw(1., 1600.);
+    }
+    let lower = draw(0., 1600.).0;
+    assert!(lower < top);
+    for _ in 0..5 {
+        draw(-1., 1600.);
+    }
+    assert!(draw(0., 1600.).0 > lower);
+}
+
+#[test]
 fn card_directions_follow_the_visible_rows_and_columns() {
     let mut app = with_installations(12);
     app.selected_install = 1;

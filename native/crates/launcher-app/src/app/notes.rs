@@ -9,29 +9,30 @@ pub(super) fn history<'a>(
     ui: &mut egui::Ui,
     id: impl egui::AsIdSalt,
     entries: impl Iterator<Item = (&'a str, &'a Notes)>,
-) {
+    scroll: f32,
+) -> bool {
     ui.add_space(8.);
     ui.separator();
     let mut entries = entries.peekable();
     if entries.peek().is_none() {
         ui.label("No release notes are available for this channel yet.");
-        return;
+        return false;
     }
-    egui::ScrollArea::vertical()
+    let area = egui::ScrollArea::vertical()
         .id_salt(id)
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            for (index, (tag, notes)) in entries.enumerate() {
-                if index > 0 {
-                    ui.add_space(12.);
-                    ui.separator();
-                }
-                ui.add_space(6.);
-                ui.label(egui::RichText::new(tag).size(18.).strong());
-                ui.add_space(4.);
-                notes.show(ui);
+        .auto_shrink([false, false]);
+    super::shell::scroll_page(ui, area, scroll, |ui| {
+        for (index, (tag, notes)) in entries.enumerate() {
+            if index > 0 {
+                ui.add_space(12.);
+                ui.separator();
             }
-        });
+            ui.add_space(6.);
+            ui.label(egui::RichText::new(tag).size(18.).strong());
+            ui.add_space(4.);
+            notes.show(ui);
+        }
+    })
 }
 
 enum Block {

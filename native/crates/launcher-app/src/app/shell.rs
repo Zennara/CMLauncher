@@ -74,6 +74,27 @@ impl Section {
     }
 }
 
+/// Scroll only the main page, independently of the mouse position and focused widget.
+pub(super) fn scroll_page(
+    ui: &mut egui::Ui,
+    area: egui::ScrollArea,
+    axis: f32,
+    contents: impl FnOnce(&mut egui::Ui),
+) -> bool {
+    let output = area.animated(axis == 0.).show(ui, |ui| {
+        contents(ui);
+        if axis != 0. {
+            let dt = ui.input(|input| input.stable_dt.min(0.05));
+            ui.scroll_with_delta(egui::vec2(0., -axis * 850. * dt));
+        }
+    });
+    let overflow = output.content_size.y > output.inner_rect.height() + 1.;
+    if axis != 0. && overflow {
+        ui.ctx().request_repaint_after(Duration::from_millis(16));
+    }
+    overflow
+}
+
 fn adjacent<T>(items: &[T], forward: bool, current: impl Fn(&T) -> bool) -> Option<&T> {
     let index = items.iter().position(current)?;
     let step = if forward { 1 } else { items.len() - 1 };
@@ -350,6 +371,15 @@ impl Launcher {
         if enter_page && !hero && !(content_page == Page::Steam && self.signed_in) {
             root.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
         }
+        let scroll = if self.shell_input_available()
+            && !self.operation_progress_open()
+            && !self.system_keyboard_active()
+            && !egui::Popup::is_any_open(root.ctx())
+        {
+            self.controller.scroll_axis()
+        } else {
+            0.
+        };
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -366,19 +396,25 @@ impl Launcher {
                 }
                 if hero {
                     self.hero(ui);
+                    false
                 } else if content_page == Page::Changelog {
-                    self.whats_new(ui);
+                    self.whats_new(ui, scroll)
                 } else if content_page == Page::ReduxPatchNotes {
-                    self.redux_patch_notes(ui);
+                    self.redux_patch_notes(ui, scroll)
                 } else {
-                    egui::ScrollArea::vertical().show(ui, |ui| match content_page {
-                        Page::Library | Page::Install => self.library(ui),
-                        Page::ReduxLibrary => self.redux_library(ui),
-                        Page::Steam => self.steam_page(ui),
-                        Page::Settings => self.settings_page(ui),
-                        Page::PatchNotes => self.patch_notes(ui),
-                        _ => {}
-                    });
+                    scroll_page(
+                        ui,
+                        egui::ScrollArea::vertical(),
+                        scroll,
+                        |ui| match content_page {
+                            Page::Library | Page::Install => self.library(ui),
+                            Page::ReduxLibrary => self.redux_library(ui),
+                            Page::Steam => self.steam_page(ui),
+                            Page::Settings => self.settings_page(ui),
+                            Page::PatchNotes => self.patch_notes(ui),
+                            _ => {}
+                        },
+                    )
                 }
             });
         if self.page == Page::Install {

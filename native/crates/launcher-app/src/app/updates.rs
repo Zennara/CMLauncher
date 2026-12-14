@@ -93,7 +93,7 @@ mod tests {
         app.launcher_update_event(Event::Checked(Err("offline".into())));
         let ctx = egui::Context::default();
         let frame = crate::app::test_frame(&ctx, Default::default(), |root| {
-            egui::CentralPanel::default().show(root, |ui| app.whats_new(ui));
+            egui::CentralPanel::default().show(root, |ui| app.whats_new(ui, 0.));
         });
         let labels: Vec<_> = frame
             .shapes
@@ -398,7 +398,7 @@ impl Launcher {
         });
     }
 
-    pub(super) fn whats_new(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn whats_new(&mut self, ui: &mut egui::Ui, scroll: f32) -> bool {
         ui.heading("What's New");
         self.launcher_update_check_ui(ui, "Installed version:");
         if !self.updates.status.is_empty()
@@ -409,13 +409,14 @@ impl Launcher {
             ui.small(&self.updates.status);
         }
         let Some(history) = &self.updates.history else {
-            return;
+            return false;
         };
         notes::history(
             ui,
             "launcher-history",
             history.iter().map(|(tag, notes)| (tag.as_str(), notes)),
-        );
+            scroll,
+        )
     }
 
     pub(super) fn launcher_update_dialog(&mut self, ctx: &egui::Context) {
