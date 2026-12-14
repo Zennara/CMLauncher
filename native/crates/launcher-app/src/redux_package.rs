@@ -93,6 +93,10 @@ pub fn platform() -> Result<&'static str> {
     }
 }
 fn required_for(platform: &str, legacy: bool) -> Result<Vec<&'static str>> {
+    package_layout(platform, legacy, legacy)
+}
+
+fn package_layout(platform: &str, legacy: bool, sdl2: bool) -> Result<Vec<&'static str>> {
     match (platform, legacy) {
         ("windows-x86_64", false) => Ok(vec![
             "CMZ-Redux.exe",
@@ -110,26 +114,14 @@ fn required_for(platform: &str, legacy: bool) -> Result<Vec<&'static str>> {
             "DXC-LICENSE-LLVM.txt",
             "DXC-LICENSE-MS.txt",
         ]),
-        ("linux-x86_64", false) => Ok(vec![
-            "CMZ-Redux",
-            "libcmz_redux_prepare.so",
+        ("linux-x86_64", _) => Ok(vec![
+            if legacy { "CMZ-Online" } else { "CMZ-Redux" },
+            if legacy { "libcmz_online_prepare.so" } else { "libcmz_redux_prepare.so" },
             "libsteam_api.so",
             "libFAudio.so.0",
             "FAudio-LICENSE.txt",
-            "libSDL2-2.0.so.0",
-            "SDL2-LICENSE.txt",
-            "ffmpeg",
-            "FFmpeg-LICENSE.txt",
-            "FFmpeg-NOTICE.txt",
-        ]),
-        ("linux-x86_64", true) => Ok(vec![
-            "CMZ-Online",
-            "libcmz_online_prepare.so",
-            "libsteam_api.so",
-            "libFAudio.so.0",
-            "FAudio-LICENSE.txt",
-            "libSDL2-2.0.so.0",
-            "SDL2-LICENSE.txt",
+            if sdl2 { "libSDL2-2.0.so.0" } else { "libSDL3.so.0" },
+            if sdl2 { "SDL2-LICENSE.txt" } else { "SDL3-LICENSE.txt" },
             "ffmpeg",
             "FFmpeg-LICENSE.txt",
             "FFmpeg-NOTICE.txt",
@@ -146,7 +138,10 @@ fn required_matching(m: &ReleaseMetadata) -> Result<Vec<&'static str>> {
         "linux-x86_64" => m.files.iter().any(|f| f.path == "CMZ-Online"),
         _ => false,
     };
-    required_for(&m.platform, legacy)
+    // Older Redux releases and every Online release shipped the SDL2 pair.
+    // Keep exact-set validation so mixed libraries and licenses are rejected.
+    let sdl2 = legacy || m.files.iter().any(|file| file.path == "libSDL2-2.0.so.0");
+    package_layout(&m.platform, legacy, sdl2)
 }
 fn simple_name(s: &str) -> bool {
     !s.is_empty()
@@ -508,17 +503,36 @@ pub(crate) mod tests {
         )
         .unwrap()
     }
+    fn metadata(platform: &str, names: &[&str]) -> ReleaseMetadata {
+        let files = required(platform).unwrap().into_iter().chain(names.iter().copied())
+            .map(|name| PackageFile {
+                path: name.into(), asset_name: format!("{platform}-{name}"),
+                size: 1, sha256: "0".repeat(64),
+            }).collect();
+        ReleaseMetadata { platform: platform.into(), schema: 1, converter_abi: 1,
+            asset_format: 1, release_tag: "fixture".into(), source_manifest_id: SOURCE_MANIFEST.into(), files }
+    }
+
+    #[test]
+    fn linux_audio_requires_one_matching_runtime_and_license_pair() {
+        const PLATFORM: &str = "linux-x86_64";
+        let mut package = metadata(PLATFORM, &[]);
+        validate(&package).unwrap();
+        let rename = |package: &mut ReleaseMetadata, from: &str, to: &str| {
+            let file = package.files.iter_mut().find(|f| f.path == from).unwrap();
+            file.path = to.to_owned();
+            file.asset_name = format!("{PLATFORM}-{to}");
+        };
+        rename(&mut package, "libSDL3.so.0", "libSDL2-2.0.so.0");
+        assert!(validate(&package).is_err());
+        rename(&mut package, "SDL3-LICENSE.txt", "SDL2-LICENSE.txt");
+        validate(&package).unwrap();
+        rename(&mut package, "libSDL2-2.0.so.0", "libSDL3.so.0");
+        assert!(validate(&package).is_err());
+        assert!(validate(&metadata(PLATFORM, &["libSDL2-2.0.so.0", "SDL2-LICENSE.txt"])).is_err());
+    }
     #[test]
     fn optional_windows_graphics_runtimes_require_complete_groups() {
-        fn metadata(platform: &str, names: &[&str]) -> ReleaseMetadata {
-            let files = required(platform).unwrap().into_iter().chain(names.iter().copied())
-                .map(|name| PackageFile {
-                    path: name.into(), asset_name: format!("{platform}-{name}"),
-                    size: 1, sha256: "0".repeat(64),
-                }).collect();
-            ReleaseMetadata { platform: platform.into(), schema: 1, converter_abi: 1,
-                asset_format: 1, release_tag: "fixture".into(), source_manifest_id: SOURCE_MANIFEST.into(), files }
-        }
         for files in [vec![], DLSS_RUNTIME.to_vec(), XESS_RUNTIME.to_vec(),
             AMD_FG_RUNTIME.to_vec(), [DLSS_RUNTIME, DLSS_RR_RUNTIME, XESS_RUNTIME, AMD_FG_RUNTIME].concat()] {
             validate(&metadata("windows-x86_64", &files)).unwrap();
