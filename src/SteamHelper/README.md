@@ -1,7 +1,7 @@
 # Steam helper
 
-This .NET 9 process provides Steam authentication and verified depot downloads to
-the native launcher. It uses SteamKit2 3.3.0 directly. It neither starts nor links
+This .NET 10 LTS process provides Steam authentication and verified depot downloads to
+the native launcher. It uses SteamKit2 3.5.0 directly. It neither starts nor links
 the former DepotDownloader-based launcher. Only CastleMiner Z (253430/253431) and
 CastleMiner Warfare (675210/675211) are accepted.
 
