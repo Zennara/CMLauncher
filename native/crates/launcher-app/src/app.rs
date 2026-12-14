@@ -181,6 +181,7 @@ pub struct Launcher {
     keyboard: keyboard_input::KeyboardInput,
     controller: Controller,
     shell_focus: ShellFocus,
+    library_nav: installation_cards::Navigation,
     helper: Option<Helper>,
     helper_ready: bool,
     artwork_session: Option<std::sync::Arc<()>>,
@@ -309,6 +310,7 @@ impl Launcher {
             keyboard: Default::default(),
             controller: Controller::new(),
             shell_focus: ShellFocus::Standard,
+            library_nav: installation_cards::Navigation::default(),
             helper: None,
             helper_ready: false,
             artwork_session: None,
@@ -872,7 +874,7 @@ impl Launcher {
             library_header, CardAction, CardKind, InstallationCard, LibraryAction,
         };
 
-        match library_header(ui, true) {
+        match library_header(ui, true, &mut self.library_nav) {
             Some(LibraryAction::New) => {
                 self.name = "Unnamed installation".into();
                 self.page = Page::Install;
@@ -900,7 +902,7 @@ impl Launcher {
                 primary: "Play",
                 enabled: self.available(),
             };
-            match card.show(ui, &self.artwork) {
+            match card.show(ui, &self.artwork, &mut self.library_nav) {
                 Some(CardAction::Select) => self.steam_selected = true,
                 Some(CardAction::Copy) => {
                     self.source = steam.game_path.display().to_string();
@@ -929,7 +931,7 @@ impl Launcher {
                 primary: "Play",
                 enabled: self.available(),
             };
-            match card.show(ui, &self.artwork) {
+            match card.show(ui, &self.artwork, &mut self.library_nav) {
                 Some(CardAction::Select) => {
                     self.selected_install = index;
                     self.steam_selected = false;
@@ -957,18 +959,26 @@ impl Launcher {
         }
         if !self.archived.is_empty() {
             ui.add_space(12.);
-            ui.collapsing("Archived installations", |ui| {
+            let mut restore_rows = Vec::new();
+            let archived_header = ui.collapsing("Archived installations", |ui| {
                 ui.small("Archives keep game files and saves. Restore uses the installation name above when supplied.");
                 for archived in self.archived.clone() {
                     ui.horizontal(|ui| {
                         ui.label(&archived.name);
-                        if ui.add_enabled(self.available(), egui::Button::new("Restore")).clicked() {
+                        let restore = ui.add_enabled(self.available(), egui::Button::new("Restore"));
+                        restore_rows.push(restore.clone());
+                        if restore.clicked() {
                             let store = self.progress_store(); let name = if self.name.trim().is_empty() { archived.name.clone() } else { self.name.clone() };
                             self.job("Restoring installation…", move || { store.restore_archived(archived.game, &archived.root, &name)?; Ok(format!("Restored {name}.")) });
                         }
                     });
                 }
             });
+            for button in std::iter::once(archived_header.header_response).chain(restore_rows) {
+                let mut row = installation_cards::Row::default();
+                row.track(0, button.clone());
+                self.library_nav.row(row, &button, false);
+            }
         }
     }
     fn edit_dialog(&mut self, ctx: &egui::Context) {
@@ -1371,6 +1381,15 @@ impl Launcher {
             self.editing = None;
         }
     }
+    fn shell_input_available(&self) -> bool {
+        (self.signed_in || self.offline_mode)
+            && !self.updates.show_offer
+            && !self.close_confirmation
+            && !self.installation_dialog_open()
+            && self.keyboard.builtin.is_none()
+            && !self.keyboard_request_pending()
+    }
+
     fn controller_input(&mut self, ctx: &egui::Context, input: &mut egui::RawInput, actions: Vec<Action>) {
         if !input.focused {
             self.controller.reset();
@@ -1393,14 +1412,13 @@ impl Launcher {
         }) {
             self.shell_focus = ShellFocus::Standard;
         }
-        // Tab traversal takes effect during the UI pass. A in the same poll
-        // would otherwise activate the field we are leaving.
-        let navigating_form = !self.keyboard.editor.is_empty()
-            && actions.iter().any(|action| {
-                matches!(action, Action::Up | Action::Down | Action::Left | Action::Right)
-            });
+        // SDL can drain A and a direction in either order. A queued Enter
+        // must never activate a different installation or control.
+        let moving_focus = actions.iter().any(|action| {
+            matches!(action, Action::Up | Action::Down | Action::Left | Action::Right)
+        });
         for action in actions {
-            if action == Action::Accept && navigating_form && self.keyboard.builtin.is_none() {
+            if action == Action::Accept && moving_focus && self.keyboard.builtin.is_none() {
                 continue;
             }
             match action {
@@ -1424,17 +1442,20 @@ impl Launcher {
             } else {
                 match action {
                     Action::Previous | Action::Next | Action::SidebarUp | Action::SidebarDown => {
-                        if (self.signed_in || self.offline_mode)
-                            && !self.updates.show_offer
-                            && !self.close_confirmation
-                            && !self.installation_dialog_open()
-                            && !self.keyboard_request_pending()
-                            && !egui::Popup::is_any_open(ctx)
-                        {
+                        if self.shell_input_available() && !egui::Popup::is_any_open(ctx) {
                             self.navigate_shell(action);
                         }
                     }
-                    Action::Back if egui::Popup::is_any_open(ctx) => egui::Popup::close_all(ctx),
+                    Action::Up | Action::Down | Action::Left | Action::Right
+                        if self.shell_input_available()
+                            && self.shell_focus != ShellFocus::EnterPage
+                            // Keep normal focus traversal to Cancel during downloads.
+                            && self.available()
+                            && self.library_nav.navigate(ctx, self.page, action) => {}
+                    Action::Back if egui::Popup::is_any_open(ctx) => {
+                        self.library_nav.close_popup(ctx);
+                        egui::Popup::close_all(ctx);
+                    }
                     Action::Back if self.updates.show_offer || self.installation_dialog_open() => {
                         self.dismiss_dialog();
                     }

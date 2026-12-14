@@ -261,18 +261,21 @@ impl Launcher {
         .fill(super::shell::ACCENT)
         .corner_radius(4.)
         .min_size(egui::vec2(202., 46.));
-        if ui
-            .add_enabled(self.available() && !self.game_running, button)
-            .clicked()
-        {
+        let play = ui.add_enabled(self.available() && !self.game_running, button);
+        if self.library_nav.bar.track(4, play).clicked() {
             self.redux_primary();
         }
         if self.redux.offer_installed
             && self.redux.status.action == Action::Launch
-            && ui
-                .add_enabled(
-                    self.available(),
-                    egui::Button::new("Play installed version"),
+            && self
+                .library_nav
+                .bar
+                .track(
+                    3,
+                    ui.add_enabled(
+                        self.available(),
+                        egui::Button::new("Play installed version"),
+                    ),
                 )
                 .clicked()
         {
@@ -283,18 +286,24 @@ impl Launcher {
         }
         if self.redux.offer_login
             && !self.signed_in
-            && ui
-                .add_enabled(self.available(), egui::Button::new("Sign in to Steam"))
+            && self
+                .library_nav
+                .bar
+                .track(
+                    2,
+                    ui.add_enabled(self.available(), egui::Button::new("Sign in to Steam")),
+                )
                 .clicked()
         {
             self.redux.resume_install = true;
             self.page = Page::Steam;
         }
         if self.redux.needs_windows_audio {
-            ui.hyperlink_to(
+            let link = ui.hyperlink_to(
                 "Get the DirectX runtime",
                 "https://www.microsoft.com/en-us/download/details.aspx?id=8109",
             );
+            self.library_nav.bar.track(1, link);
         }
     }
 

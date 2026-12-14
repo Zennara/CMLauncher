@@ -142,26 +142,33 @@ impl Launcher {
         );
         let mut select = None;
         ui.add_enabled_ui(self.available() && !self.game_running, |ui| {
-            super::installation_cards::installation_picker("redux-installation", selected).show_ui(
-                ui,
-                |ui| {
-                    for choice in &self.redux.slots {
-                        let version = displayed_version(
-                            &choice.target,
-                            choice.version.as_deref(),
-                            releases,
-                        );
-                        let label =
-                            format!("{}   {}", choice.name, target_name(&choice.target, version));
-                        if ui.selectable_label(choice.id == slot.id, label).clicked() {
-                            if choice.id != slot.id {
-                                select = Some(choice.id.clone());
+            let picker =
+                super::installation_cards::installation_picker("redux-installation", selected)
+                    .show_ui(ui, |ui| {
+                        for choice in &self.redux.slots {
+                            let version = displayed_version(
+                                &choice.target,
+                                choice.version.as_deref(),
+                                releases,
+                            );
+                            let label = format!(
+                                "{}   {}",
+                                choice.name,
+                                target_name(&choice.target, version)
+                            );
+                            let active = choice.id == slot.id;
+                            if self
+                                .library_nav
+                                .choice(ui.selectable_label(active, label), active)
+                            {
+                                if choice.id != slot.id {
+                                    select = Some(choice.id.clone());
+                                }
+                                ui.close();
                             }
-                            ui.close();
                         }
-                    }
-                },
-            );
+                    });
+            self.library_nav.picker(picker);
         });
         if let Some(id) = select {
             self.select_redux_slot(&id);
@@ -195,7 +202,7 @@ impl Launcher {
         };
 
         let ready = self.available() && !self.game_running && self.smoke_output.is_none();
-        match library_header(ui, ready) {
+        match library_header(ui, ready, &mut self.library_nav) {
             Some(LibraryAction::New) => self.open_version_dialog(None),
             Some(LibraryAction::Refresh) => {
                 self.refresh_redux();
@@ -230,7 +237,7 @@ impl Launcher {
                 primary: action.label(),
                 enabled: ready,
             };
-            if let Some(control) = card.show(ui, &self.artwork) {
+            if let Some(control) = card.show(ui, &self.artwork, &mut self.library_nav) {
                 clicked = Some((slot.id.clone(), active, control));
             }
         }

@@ -305,6 +305,7 @@ impl Launcher {
             Page::Play | Page::Resurrection | Page::Port(_)
         );
         let enter_page = self.shell_focus == ShellFocus::EnterPage;
+        self.library_nav.begin(content_page, enter_page);
         if enter_page {
             self.shell_focus = ShellFocus::Controller;
             root.memory_mut(|m| m.stop_text_input());
@@ -393,36 +394,41 @@ impl Launcher {
                                 })
                                 .unwrap_or_else(|| "No Installations".into())
                         };
-                        super::installation_cards::installation_picker("play-installation", label)
-                            .show_ui(ui, |ui| {
-                                if steam_present
-                                    && ui
-                                        .selectable_label(self.steam_selected, "Steam Installation")
-                                        .clicked()
+                        let picker = super::installation_cards::installation_picker(
+                            "play-installation",
+                            label,
+                        )
+                        .show_ui(ui, |ui| {
+                            if steam_present
+                                && self.library_nav.choice(
+                                    ui.selectable_label(self.steam_selected, "Steam Installation"),
+                                    self.steam_selected,
+                                )
+                            {
+                                self.steam_selected = true;
+                                ui.close();
+                            }
+                            for (index, installation) in self.installations.iter().enumerate() {
+                                let selected =
+                                    !self.steam_selected && self.selected_install == index;
+                                let name = format!(
+                                    "{}   {}",
+                                    installation.name, installation.metadata.version
+                                );
+                                if self
+                                    .library_nav
+                                    .choice(ui.selectable_label(selected, name), selected)
                                 {
-                                    self.steam_selected = true;
+                                    self.selected_install = index;
+                                    self.steam_selected = false;
                                     ui.close();
                                 }
-                                for (index, installation) in self.installations.iter().enumerate() {
-                                    if ui
-                                        .selectable_label(
-                                            !self.steam_selected && self.selected_install == index,
-                                            format!(
-                                                "{}   {}",
-                                                installation.name, installation.metadata.version
-                                            ),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.selected_install = index;
-                                        self.steam_selected = false;
-                                        ui.close();
-                                    }
-                                }
-                                if self.installations.is_empty() && !steam_present {
-                                    ui.label("No Installations");
-                                }
-                            });
+                            }
+                            if self.installations.is_empty() && !steam_present {
+                                ui.label("No Installations");
+                            }
+                        });
+                        self.library_nav.picker(picker);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if self.entry() == Entry::Port(Port::CmzRedux) {
@@ -451,10 +457,8 @@ impl Launcher {
                         )
                         .fill(ACCENT)
                         .corner_radius(4.);
-                        if ui
-                            .add_enabled(can_play, button.min_size(egui::vec2(202., 46.)))
-                            .clicked()
-                        {
+                        let play = ui.add_enabled(can_play, button.min_size(egui::vec2(202., 46.)));
+                        if self.library_nav.bar.track(4, play).clicked() {
                             if resurrection {
                                 if let Err(error) = open::that("steam://store/3631230") {
                                     self.error = Some(format!("Open wishlist: {error}"));

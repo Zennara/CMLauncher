@@ -2,27 +2,38 @@ use super::{assets::Artwork, shell::ACCENT};
 use eframe::egui::{self, Color32, RichText};
 
 mod last_played;
+mod navigation;
+pub(super) use navigation::{Navigation, Row};
 
 pub(super) enum LibraryAction {
     New,
     Refresh,
 }
 
-pub(super) fn library_header(ui: &mut egui::Ui, enabled: bool) -> Option<LibraryAction> {
+pub(super) fn library_header(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    nav: &mut Navigation,
+) -> Option<LibraryAction> {
     let mut action = None;
-    ui.horizontal(|ui| {
+    let mut row = Row::default();
+    let header = ui.horizontal(|ui| {
         ui.heading("Installations");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_enabled_ui(enabled, |ui| {
-                if ui.add(primary_button("New Installation")).clicked() {
+                if row
+                    .track(1, ui.add(primary_button("New Installation")))
+                    .clicked()
+                {
                     action = Some(LibraryAction::New);
                 }
-                if ui.button("Refresh").clicked() {
+                if row.track(0, ui.button("Refresh")).clicked() {
                     action = Some(LibraryAction::Refresh);
                 }
             });
         });
     });
+    nav.row(row, &header.response, false);
     ui.add_space(12.);
     action
 }
@@ -68,9 +79,15 @@ pub(super) struct InstallationCard<'a> {
 }
 
 impl InstallationCard<'_> {
-    pub fn show(&self, ui: &mut egui::Ui, artwork: &Artwork) -> Option<CardAction> {
+    pub fn show(
+        &self,
+        ui: &mut egui::Ui,
+        artwork: &Artwork,
+        nav: &mut Navigation,
+    ) -> Option<CardAction> {
         let mut action = None;
-        egui::Frame::new()
+        let mut row = Row::default();
+        let card = egui::Frame::new()
             .fill(Color32::from_gray(if self.selected { 60 } else { 45 }))
             .corner_radius(3)
             .inner_margin(15.)
@@ -84,8 +101,8 @@ impl InstallationCard<'_> {
                         let tools_enabled = self.enabled || matches!(self.kind, CardKind::Steam);
                         ui.add_enabled_ui(tools_enabled, |ui| {
                             if matches!(self.kind, CardKind::Steam) {
-                                if ui
-                                    .button("Copy")
+                                if row
+                                    .track(3, ui.button("Copy"))
                                     .on_hover_text(
                                         "Create a separate installation from this game folder",
                                     )
@@ -94,38 +111,37 @@ impl InstallationCard<'_> {
                                     action = Some(CardAction::Copy);
                                 }
                             } else {
-                                ui.menu_button("...", |ui| {
-                                    if ui.button("Edit").clicked() {
+                                let menu = ui.menu_button("...", |ui| {
+                                    if nav.choice(ui.button("Edit"), true) {
                                         action = Some(CardAction::Edit);
                                         ui.close();
                                     }
                                     if matches!(self.kind, CardKind::Original) {
-                                        if ui.button("Duplicate").clicked() {
+                                        if nav.choice(ui.button("Duplicate"), false) {
                                             action = Some(CardAction::Duplicate);
                                             ui.close();
                                         }
-                                        if ui.button("Delete installation").clicked() {
+                                        if nav.choice(ui.button("Delete installation"), false) {
                                             action = Some(CardAction::Delete);
                                             ui.close();
                                         }
                                     }
                                 });
+                                nav.popup(&menu);
+                                row.track(3, menu.response);
                             }
                             let tooltip = match self.kind {
                                 CardKind::Redux => "Open installation folder",
                                 _ => "Open game files / mods",
                             };
-                            if ui
-                                .add_enabled(self.folder_available, egui::Button::new("Folder"))
-                                .on_hover_text(tooltip)
-                                .clicked()
-                            {
+                            let folder =
+                                ui.add_enabled(self.folder_available, egui::Button::new("Folder"));
+                            if row.track(2, folder).on_hover_text(tooltip).clicked() {
                                 action = Some(CardAction::Folder);
                             }
-                            if ui
-                                .add_enabled(self.enabled, primary_button(self.primary))
-                                .clicked()
-                            {
+                            let primary =
+                                ui.add_enabled(self.enabled, primary_button(self.primary));
+                            if row.track(1, primary).clicked() {
                                 action = Some(CardAction::Primary);
                             }
                         });
@@ -149,13 +165,11 @@ impl InstallationCard<'_> {
                                 let name = RichText::new(self.name).size(16.).color(Color32::WHITE);
                                 let selectable =
                                     self.enabled || !matches!(self.kind, CardKind::Redux);
-                                if ui
-                                    .add_enabled(
-                                        selectable,
-                                        egui::Button::selectable(false, name).truncate(),
-                                    )
-                                    .clicked()
-                                {
+                                let title = ui.add_enabled(
+                                    selectable,
+                                    egui::Button::selectable(false, name).truncate(),
+                                );
+                                if row.track(0, title).clicked() {
                                     action = Some(CardAction::Select);
                                 }
                                 ui.add(
@@ -184,6 +198,7 @@ impl InstallationCard<'_> {
                     },
                 );
             });
+        nav.row(row, &card.response, self.selected);
         ui.add_space(2.);
         action
     }
@@ -207,7 +222,8 @@ mod tests {
         let frame = crate::app::test_frame(&ctx, input, |root| {
             egui::CentralPanel::default().show(root, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    library_header(ui, true);
+                    let mut nav = Navigation::default();
+                    library_header(ui, true, &mut nav);
                     for (kind, name) in
                         [(CardKind::Original, "Original"), (CardKind::Redux, "Redux")]
                     {
@@ -222,7 +238,7 @@ mod tests {
                             primary: "Play",
                             enabled: true,
                         }
-                        .show(ui, &art);
+                        .show(ui, &art, &mut nav);
                     }
                 });
             });

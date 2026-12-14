@@ -171,6 +171,163 @@ fn installation_picker_closes_on_back_or_selection_before_switching_tabs() {
     assert_eq!(app.page, Page::ReduxLibrary);
 }
 
+fn with_installations(count: usize) -> Launcher {
+    let mut app = offline();
+    app.select_game(Game::Cmz);
+    app.steam_installs.clear();
+    app.installations = (0..count)
+        .map(|i| Installation {
+            game: app.game,
+            name: format!("Slot {i}"),
+            root: app.store.root().join(i.to_string()),
+            metadata: Metadata::default(),
+        })
+        .collect();
+    app
+}
+
+#[test]
+fn card_directions_follow_the_visible_rows_and_columns() {
+    let mut app = with_installations(12);
+    app.selected_install = 1;
+    let ctx = egui::Context::default();
+    let mut draw = |action| frame(&mut app, &ctx, vec![action], vec![]).unwrap();
+    let current = draw(Action::Next);
+    let above = draw(Action::Up);
+    assert!(
+        above.y < current.y && above.x == current.x,
+        "{current:?} {above:?}"
+    );
+    assert_eq!(draw(Action::Down), current);
+    assert_eq!(draw(Action::Left), current);
+    let play = draw(Action::Right);
+    let folder = draw(Action::Right);
+    let more = draw(Action::Right);
+    assert!(current.x < play.x && play.x < folder.x && folder.x < more.x);
+    assert_eq!(draw(Action::Right), more);
+    assert_eq!(draw(Action::Left), folder);
+    let below = draw(Action::Down);
+    assert!(below.y > folder.y && below.x == folder.x);
+    draw(Action::Left);
+    draw(Action::Left);
+    draw(Action::Accept);
+    assert_eq!(app.selected_install, 2);
+}
+
+#[test]
+fn a_direction_and_accept_in_one_poll_cannot_launch_or_select_a_neighbor() {
+    let mut app = with_installations(2);
+    let ctx = egui::Context::default();
+    frame(&mut app, &ctx, vec![Action::Next], vec![]);
+    for actions in [
+        vec![Action::Accept, Action::Right],
+        vec![Action::Left, Action::Accept],
+        vec![Action::Down, Action::Accept],
+    ] {
+        frame(&mut app, &ctx, actions, vec![]);
+        assert!(app.error.is_none() && !app.game_running);
+        assert_eq!(app.selected_install, 0);
+    }
+    app.operation = "download".into();
+    let mut input = egui::RawInput::default();
+    app.controller_input(&ctx, &mut input, vec![Action::Down]);
+    assert_eq!(input.events, [navigation_event(Action::Down).unwrap()]);
+}
+
+#[test]
+fn long_libraries_scroll_the_focused_card_into_view() {
+    let mut app = with_installations(14);
+    let ctx = egui::Context::default();
+    frame(&mut app, &ctx, vec![Action::Next], vec![]);
+    for _ in 1..14 {
+        frame(&mut app, &ctx, vec![Action::Down], vec![]);
+    }
+    // Advance the egui scroll animation after repeated Down presses.
+    for _ in 0..24 {
+        frame(&mut app, &ctx, vec![], vec![]);
+    }
+    let last = frame(&mut app, &ctx, vec![], vec![]).unwrap();
+    assert!((60.0..630.0).contains(&last.y), "{last:?}");
+    frame(&mut app, &ctx, vec![Action::Accept], vec![]);
+    assert_eq!(app.selected_install, 13);
+}
+
+#[test]
+fn redux_skips_unavailable_folder_buttons_but_keeps_the_same_column_between_cards() {
+    let mut app = offline();
+    app.open_entry(Entry::Port(Port::CmzRedux));
+    app.smoke_output = None;
+    let mut next = app.redux.slot.clone().unwrap();
+    next.id = "other".into();
+    next.name = "Other".into();
+    next.has_folder = false;
+    app.redux.slots[0].has_folder = false;
+    app.redux.slots.push(next);
+    let ctx = egui::Context::default();
+    let mut draw = |action| frame(&mut app, &ctx, vec![action], vec![]).unwrap();
+    let name = draw(Action::Next);
+    let primary = draw(Action::Right);
+    let more = draw(Action::Right);
+    assert!(name.x < primary.x && primary.x < more.x);
+    assert_eq!(draw(Action::Right), more);
+    let next = draw(Action::Down);
+    assert!(next.x == more.x && next.y > more.y);
+    assert_eq!(draw(Action::Left).x, primary.x);
+}
+
+#[test]
+fn directions_stay_in_empty_pickers_and_card_menus() {
+    let mut app = with_installations(0);
+    let ctx = egui::Context::default();
+    app.shell_focus = ShellFocus::EnterPage;
+    let mut draw = |actions| frame(&mut app, &ctx, actions, vec![]);
+    draw(vec![]);
+    draw(vec![Action::Accept]);
+    assert!(egui::Popup::is_any_open(&ctx));
+    let before = ctx.memory(|m| m.focused());
+    draw(vec![Action::Down]);
+    assert_eq!(ctx.memory(|m| m.focused()), before);
+    draw(vec![Action::Back]);
+
+    let mut app = with_installations(1);
+    let mut draw = |action| frame(&mut app, &ctx, vec![action], vec![]);
+    draw(Action::Next);
+    draw(Action::Right);
+    draw(Action::Right);
+    let more = draw(Action::Right);
+    draw(Action::Accept);
+    assert!(egui::Popup::is_any_open(&ctx));
+    draw(Action::Down);
+    draw(Action::Down);
+    let last = ctx.memory(|m| m.focused()).unwrap();
+    draw(Action::Down);
+    assert_eq!(ctx.memory(|m| m.focused()), Some(last));
+    assert_eq!(draw(Action::Back), more);
+}
+
+#[test]
+fn picker_moves_from_the_current_installation_and_returns_focus() {
+    let mut app = with_installations(4);
+    app.selected_install = 2;
+    let ctx = egui::Context::default();
+    app.shell_focus = ShellFocus::EnterPage;
+    let picker = frame(&mut app, &ctx, vec![], vec![]).unwrap();
+    for (direction, expected) in [
+        (Action::Up, 1),
+        (Action::Down, 2),
+        (Action::Down, 3),
+        (Action::Down, 3),
+    ] {
+        frame(&mut app, &ctx, vec![Action::Accept], vec![]);
+        assert!(egui::Popup::is_any_open(&ctx));
+        frame(&mut app, &ctx, vec![direction], vec![]);
+        let back = frame(&mut app, &ctx, vec![Action::Accept], vec![]);
+        assert_eq!(app.selected_install, expected);
+        assert!(!egui::Popup::is_any_open(&ctx));
+        assert_eq!(back, Some(picker));
+    }
+}
+
 #[test]
 fn controller_focus_stays_in_content_but_keyboard_tab_can_reach_the_sidebar() {
     let mut app = offline();
