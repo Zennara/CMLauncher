@@ -92,10 +92,6 @@ pub fn platform() -> Result<&'static str> {
         bail!("CMZ Redux packages support x86-64 Windows and Linux only")
     }
 }
-fn required_for(platform: &str, legacy: bool) -> Result<Vec<&'static str>> {
-    package_layout(platform, legacy, legacy)
-}
-
 fn package_layout(platform: &str, legacy: bool, sdl2: bool) -> Result<Vec<&'static str>> {
     match (platform, legacy) {
         ("windows-x86_64", false) => Ok(vec![
@@ -128,9 +124,6 @@ fn package_layout(platform: &str, legacy: bool, sdl2: bool) -> Result<Vec<&'stat
         ]),
         _ => bail!("Unsupported Redux package platform"),
     }
-}
-fn required(platform: &str) -> Result<Vec<&'static str>> {
-    required_for(platform, false)
 }
 fn required_matching(m: &ReleaseMetadata) -> Result<Vec<&'static str>> {
     let legacy = match m.platform.as_str() {
@@ -503,6 +496,14 @@ pub(crate) mod tests {
         )
         .unwrap()
     }
+    fn required_for(platform: &str, legacy: bool) -> Result<Vec<&'static str>> {
+        package_layout(platform, legacy, legacy)
+    }
+
+    fn required(platform: &str) -> Result<Vec<&'static str>> {
+        required_for(platform, false)
+    }
+
     fn metadata(platform: &str, names: &[&str]) -> ReleaseMetadata {
         let files = required(platform).unwrap().into_iter().chain(names.iter().copied())
             .map(|name| PackageFile {
