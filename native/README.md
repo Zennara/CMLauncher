@@ -191,7 +191,9 @@ live in `Data/proton` or `Data/wine`.
 
 For Gaming Mode, add `cmlauncher` as a non-Steam game and set launch options to
 `--fullscreen`. Do not force the launcher itself through Proton: it is a Linux
-executable. Select a Gamepad layout for native controller input. Alternatively,
+executable. Select a Gamepad layout for native SDL3 input. The launcher and
+Redux accept Steam virtual controllers by default and respect an explicit
+`SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD` override. Alternatively,
 Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
 
 - D-pad or left stick: navigate controls.

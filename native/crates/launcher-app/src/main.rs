@@ -15,6 +15,12 @@ mod release_version;
 mod self_update;
 
 fn main() {
+    // SDL 3.4 reads this directly from the process environment when filtering
+    // Steam Input gamepads. Match Redux before starting any worker threads.
+    const STEAM_PADS: &str = "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD";
+    if std::env::var_os(STEAM_PADS).is_none() {
+        std::env::set_var(STEAM_PADS, "1");
+    }
     if let Err(error) = run() {
         eprintln!("CMLauncher: {error:#}");
         std::process::exit(1);
