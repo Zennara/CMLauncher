@@ -1,0 +1,7 @@
+name: Player release notes
+description: Validate public release notes and announce new releases to Discord
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/announce.py" --event

@@ -308,7 +308,9 @@ For a native update release, set `native/VERSION` to the intended release versio
 before building. Pass `-UpdateArchiveDirectory <release-dir>` to the Windows build
 or pass `<release-dir>` as the Linux build's third argument. Attach the generated
 `cmlauncher-native-windows-x64.tar.gz` and `cmlauncher-native-linux-x64.tar.gz` to
-the corresponding CMLauncher GitHub release and put the user-facing changelog in
-the release body. Reuse the existing online setup files for routine releases.
+the corresponding CMLauncher GitHub release. Follow the
+[player release notes guide](../.github/actions/release-notes/README.md)
+to validate the Markdown and show it for review before publishing. Publication
+sends the same notes to Discord. Reuse the existing online setup files for routine releases.
 Build complete offline installers only when needed. For routine releases, omit
 `-InstallerDirectory` on Windows and the fourth build argument on Linux.
