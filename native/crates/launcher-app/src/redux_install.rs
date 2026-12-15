@@ -771,7 +771,7 @@ impl Installer {
             atomic_json(&self.prepared_record(&r.release), r)?;
         }
         create_safe_dir(&self.data())?;
-        let app = self.descriptor(pkg, &receipt);
+        let app = self.descriptor(pkg, &receipt)?;
         receipt.registered = true;
         receipt.registered_runtime = pkg
             .directory
@@ -862,7 +862,7 @@ impl Installer {
 
     fn resume_activation(&self, receipt: &Receipt) -> Result<()> {
         let pkg = self.activation_package(receipt)?;
-        let app = self.descriptor(&pkg, receipt);
+        let app = self.descriptor(&pkg, receipt)?;
         if redux_app::registration_started(&app, &self.applications_directory()?)? {
             self.restore_verified(&pkg, &app, receipt)?;
         }
@@ -871,7 +871,7 @@ impl Installer {
 
     fn restore_activation(&self, receipt: &Receipt) -> Result<()> {
         let pkg = self.activation_package(receipt)?;
-        self.restore_verified(&pkg, &self.descriptor(&pkg, receipt), receipt)
+        self.restore_verified(&pkg, &self.descriptor(&pkg, receipt)?, receipt)
     }
 
     fn restore_verified(
@@ -888,20 +888,16 @@ impl Installer {
         );
         self.commit_activation(app, receipt)
     }
-    fn descriptor(&self, pkg: &VerifiedPackage, r: &Receipt) -> NativeApp {
-        NativeApp {
-            id: if self.slot.id == "default" {
-                "cmz-redux".into()
-            } else {
-                format!("cmz-redux-{}", self.slot.id)
-            },
-            title: self.slot.menu_title(),
+    fn descriptor(&self, pkg: &VerifiedPackage, r: &Receipt) -> Result<NativeApp> {
+        Ok(NativeApp {
+            id: self.slot.app_id(),
+            title: self.current_menu_title()?,
             executable: pkg.game_executable.clone(),
             working_directory: pkg.directory.clone(),
             assets: self.installation().join(&r.assets),
             data: self.data(),
             icon: None,
-        }
+        })
     }
     pub fn launch(&self) -> Result<(Child, std::time::SystemTime)> {
         check_audio_runtime()?;
@@ -911,7 +907,7 @@ impl Installer {
             .prepared(&pkg)?
             .filter(|r| r.ready_for(&pkg))
             .context("Install CMZ Redux before launching it.")?;
-        let child = redux_app::launch(&self.descriptor(&pkg, &r))?;
+        let child = redux_app::launch(&self.descriptor(&pkg, &r)?)?;
         // Once the process exists the UI must receive its handle even if the metadata write fails.
         let started = std::time::SystemTime::now();
         if let Err(error) = self.record_last_played(started) {

@@ -180,11 +180,11 @@ pub(crate) fn applications_directory() -> Result<PathBuf> {
     anyhow::bail!("Native registration supports Windows and Linux only")
 }
 
-fn ownership_path(app: &NativeApp, applications: &Path) -> PathBuf {
-    applications.join(if app.id == APP_ID {
+pub(crate) fn ownership_path(id: &str, applications: &Path) -> PathBuf {
+    applications.join(if id == APP_ID {
         RECORD_FILE.to_owned()
     } else {
-        format!(".cmlauncher-{}-registration.json", app.id)
+        format!(".cmlauncher-{id}-registration.json")
     })
 }
 
@@ -217,7 +217,7 @@ fn read_ownership(app: &NativeApp, record_path: &Path) -> Result<Option<Ownershi
 
 pub(crate) fn registration_started(app: &NativeApp, applications: &Path) -> Result<bool> {
     let descriptor = app.descriptor_digest()?;
-    Ok(read_ownership(app, &ownership_path(app, applications))?
+    Ok(read_ownership(app, &ownership_path(&app.id, applications))?
         .is_some_and(|record| record.descriptor == descriptor))
 }
 
@@ -244,7 +244,7 @@ pub fn register_in(app: &NativeApp, applications: &Path) -> Result<Registration>
         .open(&lock_path)?;
     fs2::FileExt::try_lock_exclusive(&registration_lock)
         .context("Another CMZ Redux registration is in progress")?;
-    let record_path = ownership_path(app, applications);
+    let record_path = ownership_path(&app.id, applications);
     let old = read_ownership(app, &record_path)?;
 
     let descriptor = app.descriptor_digest()?;

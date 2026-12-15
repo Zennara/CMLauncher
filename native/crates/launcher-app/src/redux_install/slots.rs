@@ -32,7 +32,15 @@ pub struct Slot {
 }
 
 impl Slot {
-    pub(super) fn menu_title(&self) -> String {
+    pub(super) fn app_id(&self) -> String {
+        if self.id == "default" {
+            "cmz-redux".into()
+        } else {
+            format!("cmz-redux-{}", self.id)
+        }
+    }
+
+    fn menu_title(&self) -> String {
         if self.id == "default" {
             "CMZ Redux".into()
         } else {
@@ -276,6 +284,18 @@ impl Installer {
         library.save(&self.root)
     }
 
+    // The installer can predate another launcher's edit. Resolve the title under
+    // the same lock as registration, without recursively recovering activation.
+    pub(super) fn current_menu_title(&self) -> Result<String> {
+        let library = Library::load(&self.root)?;
+        let slot = library
+            .slots
+            .iter()
+            .find(|s| s.id == self.slot.id)
+            .context("Redux installation does not exist")?;
+        Ok(slot.menu_title())
+    }
+
     pub fn edit_details(&self, original: &Slot, name: &str, icon: &str) -> Result<()> {
         let name = name.trim();
         let _guard = self.lock()?;
@@ -295,12 +315,16 @@ impl Installer {
             slot.name == original.name && slot.icon == original.icon,
             "Installation details changed. Reopen the editor."
         );
-        // A repair can temporarily mark an existing registration as incomplete.
-        // Once installed, keep using its owned shortcut even across multiple edits.
+        // The menu journal may outlive the game files and their receipt.
         if id != "default"
             && slot.name != name
             && slot.menu_name.is_none()
-            && self.record().try_exists()?
+            && (self.record().try_exists()?
+                || crate::redux_app::ownership_path(
+                    &slot.app_id(),
+                    &self.applications_directory()?,
+                )
+                .try_exists()?)
         {
             slot.menu_name = Some(slot.name.clone());
         }
@@ -402,6 +426,43 @@ mod tests {
             Installer::for_slot(&store, "default").unwrap().slot.name,
             "CMZ Redux"
         );
+    }
+
+    #[test]
+    fn rename_recovers_the_menu_name_when_only_the_registration_survives() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = LauncherStore::new(tmp.path().into());
+        Installer::new(&store)
+            .unwrap()
+            .create_with_icon("Before", ReleaseTarget::Preview, "Grass.png")
+            .unwrap();
+        let pending = Installer::new(&store).unwrap();
+        let editor = Installer::new(&store).unwrap();
+        editor
+            .edit_details(editor.slot(), "Registered", "Stone.png")
+            .unwrap();
+        {
+            let _lock = pending.lock().unwrap();
+            assert_eq!(
+                pending.current_menu_title().unwrap(),
+                "CMZ Redux - Registered"
+            );
+            let path = crate::redux_app::ownership_path(
+                &pending.slot.app_id(),
+                &pending.applications_directory().unwrap(),
+            );
+            atomic_json(&path, &serde_json::json!({"id": pending.slot.app_id()})).unwrap();
+        }
+        assert!(!pending.record().exists());
+        let editor = Installer::new(&store).unwrap();
+        editor
+            .edit_details(editor.slot(), "Renamed", "Grass.png")
+            .unwrap();
+        assert_eq!(
+            pending.current_menu_title().unwrap(),
+            "CMZ Redux - Registered"
+        );
+        assert_eq!(Installer::new(&store).unwrap().slot.name, "Renamed");
     }
 
     #[test]
@@ -670,8 +731,8 @@ mod tests {
         create_safe_dir(&slot.data()).unwrap();
         fs::write(slot.data().join("world"), b"player save").unwrap();
         let profile = slot.applications_directory().unwrap();
-        let old_app = slot.descriptor(&old, &previous);
-        let new_app = slot.descriptor(&new, &next);
+        let old_app = slot.descriptor(&old, &previous).unwrap();
+        let new_app = slot.descriptor(&new, &next).unwrap();
         slot.commit_activation(&old_app, &previous).unwrap();
 
         // Interrupted after writing intent, before changing the operating system.
