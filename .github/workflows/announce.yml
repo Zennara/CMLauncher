@@ -1,0 +1,28 @@
+name: Announce release
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published version to validate without sending
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  statuses: write
+
+concurrency:
+  group: announce-${{ github.event.release.tag_name || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: Zennara/CMLauncher/.github/actions/release-notes@ad50f46d61ec0eb0f3cb4b30e5d8c433ea06169a
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_RELEASE_WEBHOOK: ${{ github.event_name == 'release' && secrets.DISCORD_RELEASE_WEBHOOK || '' }}
