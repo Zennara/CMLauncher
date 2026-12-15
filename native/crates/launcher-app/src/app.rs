@@ -6,7 +6,7 @@ mod keyboard_input;
 mod notes;
 mod patch_notes;
 mod progress;
-mod prompts;
+pub(crate) mod prompts;
 mod redux;
 mod redux_versions;
 mod shell;
@@ -1472,7 +1472,7 @@ impl Launcher {
             matches!(action, Action::Up | Action::Down | Action::Left | Action::Right)
         });
         for action in actions {
-            if action == Action::Start {
+            if action == Action::Start && self.keyboard.builtin.is_none() {
                 continue;
             }
             if action == Action::Accept && moving_focus && self.keyboard.builtin.is_none() {

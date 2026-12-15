@@ -36,6 +36,14 @@ fn cap(p: &Painter, center: Pos2, label: &str, trigger: bool) {
     lettering(p, center, label, INK);
 }
 
+fn shoulder(family: Family, right: bool) -> &'static str {
+    (match family {
+        Family::PlayStation | Family::Steam => ["L1", "R1"],
+        Family::Nintendo => ["L", "R"],
+        _ => ["LB", "RB"],
+    })[usize::from(right)]
+}
+
 pub(super) fn bumper(ui: &mut egui::Ui, family: Option<Family>, right: bool) {
     let Some(family) = family else {
         // A mouse press hides the hints. Keep the tab IDs stable for its release.
@@ -43,17 +51,7 @@ pub(super) fn bumper(ui: &mut egui::Ui, family: Option<Family>, right: bool) {
         return;
     };
     let (_, rect) = ui.allocate_space(vec2(48., 36.));
-    let labels = match family {
-        Family::PlayStation | Family::Steam => ["L1", "R1"],
-        Family::Nintendo => ["L", "R"],
-        _ => ["LB", "RB"],
-    };
-    cap(
-        ui.painter(),
-        rect.center(),
-        labels[usize::from(right)],
-        false,
-    );
+    cap(ui.painter(), rect.center(), shoulder(family, right), false);
 }
 
 pub(super) fn account(p: &Painter, center: Pos2, family: Family) {
@@ -137,12 +135,137 @@ fn select_button(p: &Painter, center: Pos2, family: Family) {
     }
 }
 
-pub(super) fn sidebar(p: &Painter, bounds: Rect, family: Family, scroll: bool, account: bool) {
-    let triggers = match family {
+#[derive(Clone, Copy)]
+pub(crate) enum Glyph {
+    Back,
+    West,
+    North,
+    Select,
+    Start,
+    Stick,
+    Left,
+    Right,
+    Symbols,
+}
+
+impl Glyph {
+    // Center the icon and label as one unit, including on small keyboard keys.
+    pub(crate) fn label(
+        self,
+        ui: &egui::Ui,
+        rect: Rect,
+        family: Family,
+        text: &str,
+        color: Color32,
+    ) {
+        let p = ui.painter();
+        let gap = 4.;
+        let room = (rect.width() - self.width() - gap - 4.).max(1.);
+        let font = FontId::proportional(13.);
+        let mut galley = p.layout_no_wrap(text.into(), font, color);
+        if galley.size().x > room {
+            galley = p.layout_no_wrap(
+                text.into(),
+                FontId::proportional((13. * room / galley.size().x).max(9.)),
+                color,
+            );
+        }
+        let left = rect.center() - vec2((self.width() + gap + galley.size().x) * 0.5, 0.);
+        self.paint(p, left + vec2(self.width() * 0.5, 0.), family);
+        p.galley(
+            left + vec2(self.width() + gap, -galley.size().y * 0.5),
+            galley,
+            color,
+        );
+    }
+
+    pub(crate) fn width(self) -> f32 {
+        match self {
+            Self::Left | Self::Right => 30.,
+            Self::Symbols => 26.,
+            _ => 20.,
+        }
+    }
+
+    pub(crate) fn paint(self, p: &Painter, center: Pos2, family: Family) {
+        match self {
+            Self::Select => account(p, center, family),
+            Self::Start => start(p, center, family),
+            Self::Left | Self::Right => cap(
+                p,
+                center,
+                shoulder(family, matches!(self, Self::Right)),
+                false,
+            ),
+            Self::Symbols => cap(p, center, triggers(family)[0], true),
+            Self::Stick => {
+                p.circle_stroke(center, 10., Stroke::new(1.2, KEY));
+                p.circle_filled(center, 8., KEY);
+                lettering(p, center, "R", INK);
+            }
+            Self::Back | Self::West | Self::North => {
+                let (xbox, nintendo, color) = match self {
+                    Self::Back => ("B", "A", Color32::from_rgb(248, 129, 119)),
+                    Self::West => ("X", "Y", Color32::from_rgb(128, 191, 255)),
+                    _ => ("Y", "X", Color32::from_rgb(255, 215, 100)),
+                };
+                if family == Family::PlayStation {
+                    let stroke = Stroke::new(
+                        1.8,
+                        match self {
+                            Self::West => Color32::from_rgb(246, 155, 205),
+                            Self::North => Color32::from_rgb(115, 223, 184),
+                            _ => color,
+                        },
+                    );
+                    p.circle_filled(center, 10., Color32::from_gray(44));
+                    match self {
+                        Self::West => {
+                            p.rect_stroke(
+                                Rect::from_center_size(center, vec2(9., 9.)),
+                                0.,
+                                stroke,
+                                egui::StrokeKind::Middle,
+                            );
+                        }
+                        Self::North => {
+                            p.add(egui::Shape::closed_line(
+                                vec![
+                                    center + vec2(0., -6.),
+                                    center + vec2(6., 4.),
+                                    center + vec2(-6., 4.),
+                                ],
+                                stroke,
+                            ));
+                        }
+                        _ => {
+                            p.circle_stroke(center, 5.5, stroke);
+                        }
+                    }
+                } else {
+                    let (label, fill) = match family {
+                        Family::Nintendo => (nintendo, KEY),
+                        Family::Xbox | Family::Steam => (xbox, color),
+                        _ => (xbox, KEY),
+                    };
+                    p.circle_filled(center, 10., fill);
+                    lettering(p, center, label, INK);
+                }
+            }
+        }
+    }
+}
+
+fn triggers(family: Family) -> [&'static str; 2] {
+    match family {
         Family::PlayStation | Family::Steam => ["L2", "R2"],
         Family::Nintendo => ["ZL", "ZR"],
         _ => ["LT", "RT"],
-    };
+    }
+}
+
+pub(super) fn sidebar(p: &Painter, bounds: Rect, family: Family, scroll: bool, account: bool) {
+    let triggers = triggers(family);
     // Yield rows to status messages and download progress on small windows.
     let rows = ((bounds.height() - 6.) / 28.).floor().clamp(0., 3.) as usize;
     if rows == 0 {
@@ -165,23 +288,7 @@ pub(super) fn sidebar(p: &Painter, bounds: Rect, family: Family, scroll: bool, a
         c
     };
     if account {
-        let center = hint(0, 0, "Back");
-        if family == Family::PlayStation {
-            p.circle_filled(center, 10., Color32::from_gray(52));
-            p.circle_stroke(
-                center,
-                5.5,
-                Stroke::new(2., Color32::from_rgb(255, 130, 130)),
-            );
-        } else {
-            let (label, color) = match family {
-                Family::Nintendo => ("A", KEY),
-                Family::Xbox | Family::Steam => ("B", Color32::from_rgb(248, 129, 119)),
-                _ => ("B", KEY),
-            };
-            p.circle_filled(center, 10., color);
-            lettering(p, center, label, INK);
-        }
+        Glyph::Back.paint(p, hint(0, 0, "Back"), family);
     } else {
         cap(p, hint(0, 0, "Up"), triggers[0], true);
         cap(p, hint(1, 0, "Down"), triggers[1], true);
@@ -193,10 +300,7 @@ pub(super) fn sidebar(p: &Painter, bounds: Rect, family: Family, scroll: bool, a
         }
         p.circle_filled(c, 1.9, INK);
         if scroll {
-            let c = hint(1, 1, "Scroll");
-            p.circle_stroke(c, 10., Stroke::new(1.2, KEY));
-            p.circle_filled(c, 8., KEY);
-            lettering(p, c, "R", INK);
+            Glyph::Stick.paint(p, hint(1, 1, "Scroll"), family);
         }
     }
     if rows >= 3 {

@@ -220,9 +220,11 @@ Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
   Navigating past a field or clicking in mouse mode leaves it closed. B dismisses it.
   In Settings, System tries the desktop keyboard and falls back to Built-In.
   Choose Built-In to use the launcher keyboard directly or None to disable it.
-  In the built-in keyboard, A types, Y deletes, LB inserts a space and B closes it.
+  In the built-in keyboard, A types. Hold A and move left or right for a number
+  or accent. X erases, Y inserts a space, LB/RB move the caret and LT switches
+  to symbols. Start accepts the text. B cancels without changing the field.
   Click the right stick (RS or R3) once for Shift or twice within 300 ms for
-  Caps Lock. Click again to turn Caps Lock off. RB still toggles Shift.
+  Caps Lock. Click again to turn Caps Lock off.
   Mouse and touch input remain available.
 - Steam+X can also open Steam's keyboard.
 

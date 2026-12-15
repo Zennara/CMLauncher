@@ -1,10 +1,13 @@
-use crate::controller::{Action, Family};
+use crate::{
+    app::prompts::Glyph,
+    controller::{Action, Family},
+};
 use eframe::egui::{
     self,
     text::{CCursor, CCursorRange},
     Color32, RichText,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const LETTERS: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm,.?"];
 const SYMBOLS: [[&str; 3]; 2] = [
@@ -13,6 +16,7 @@ const SYMBOLS: [[&str; 3]; 2] = [
 ];
 const DIGITS: &str = "1234567890";
 const DOUBLE_TAP: Duration = Duration::from_millis(300);
+const HOLD_DELAY: Duration = Duration::from_millis(450);
 
 #[derive(Clone, Copy)]
 enum Key {
@@ -30,8 +34,7 @@ enum Key {
 impl Key {
     fn width(self) -> f32 {
         match self {
-            Self::Caps | Self::Backspace => 1.8,
-            Self::Shift | Self::Enter => 1.5,
+            Self::Caps | Self::Backspace | Self::Shift | Self::Enter => 1.5,
             Self::Symbols => 1.75,
             Self::Space => 7.,
             Self::Left | Self::Right => 1.375,
@@ -39,26 +42,15 @@ impl Key {
         }
     }
 
-    fn label(self, symbols: bool, caps: bool, family: Option<Family>) -> String {
-        if let Some(family) = family {
-            let stick = if family == Family::PlayStation {
-                "R3"
-            } else {
-                "RS"
-            };
-            match self {
-                Self::Caps if caps => return format!("{stick} Caps"),
-                Self::Caps => return format!("{stick} x2 Caps"),
-                Self::Shift if !caps => return format!("{stick} Shift"),
-                _ => {}
-            }
-        }
+    fn label(self, symbols: bool, pad: bool) -> String {
         match self {
             Self::Character(c, _) => return c.to_string(),
+            Self::Caps if pad => "Caps",
             Self::Caps => "Caps Lock",
             Self::Shift => "Shift",
             Self::Symbols if symbols => "ABC",
             Self::Symbols => "?123",
+            Self::Backspace if pad => "Erase",
             Self::Backspace => "Backspace",
             Self::Enter => "Enter",
             Self::Space => "Space",
@@ -66,6 +58,84 @@ impl Key {
             Self::Right => ">",
         }
         .into()
+    }
+
+    fn glyph(self, caps: bool) -> Option<Glyph> {
+        Some(match self {
+            Self::Caps => Glyph::Stick,
+            Self::Shift if !caps => Glyph::Stick,
+            Self::Symbols => Glyph::Symbols,
+            Self::Backspace => Glyph::West,
+            Self::Enter => Glyph::Start,
+            Self::Space => Glyph::North,
+            Self::Left => Glyph::Left,
+            Self::Right => Glyph::Right,
+            _ => return None,
+        })
+    }
+
+    // Match Redux's long-press ordering, including the top row's number first.
+    fn alternatives(self) -> Vec<char> {
+        let Self::Character(ch, digit) = self else {
+            return vec![];
+        };
+        let accents = match ch {
+            'a' => "áàâäãåæ",
+            'A' => "ÁÀÂÄÃÅÆ",
+            'c' => "ç",
+            'C' => "Ç",
+            'd' => "ð",
+            'D' => "Ð",
+            'e' => "éèêë",
+            'E' => "ÉÈÊË",
+            'i' => "íìîï",
+            'I' => "ÍÌÎÏ",
+            'n' => "ñ",
+            'N' => "Ñ",
+            'o' => "óòôöõø",
+            'O' => "ÓÒÔÖÕØ",
+            's' => "ß",
+            'T' => "Þ",
+            'u' => "úùûü",
+            'U' => "ÚÙÛÜ",
+            'Y' => "Ý",
+            _ => "",
+        };
+        if digit.is_none() && accents.is_empty() {
+            return vec![];
+        }
+        std::iter::once(digit.unwrap_or(ch))
+            .chain(accents.chars())
+            .collect()
+    }
+}
+
+struct HeldKey {
+    key: Key,
+    choices: Vec<char>,
+    choice: usize,
+    started: Instant,
+    pointer: bool,
+}
+
+impl HeldKey {
+    fn begin(key: Key, pointer: bool) -> Option<Self> {
+        let choices = key.alternatives();
+        (!choices.is_empty()).then(|| Self {
+            key,
+            choices,
+            choice: 0,
+            started: Instant::now(),
+            pointer,
+        })
+    }
+
+    fn value(&self) -> Key {
+        if self.started.elapsed() < HOLD_DELAY {
+            self.key
+        } else {
+            Key::Character(self.choices[self.choice], None)
+        }
     }
 }
 
@@ -82,6 +152,7 @@ pub(super) struct Keyboard {
     caps: bool,
     shift: bool,
     rs_tap: Option<(u32, Duration)>,
+    held_key: Option<HeldKey>,
     symbols: bool,
     secret: bool,
     eye_selected: bool,
@@ -104,6 +175,7 @@ impl Keyboard {
             caps: false,
             shift: false,
             rs_tap: None,
+            held_key: None,
             symbols: false,
             secret,
             eye_selected: false,
@@ -172,19 +244,55 @@ impl Keyboard {
     }
 
     pub fn action(&mut self, action: Action) -> Option<Outcome> {
+        if action == Action::Back {
+            return Some(Outcome::Cancel);
+        }
+        if action == Action::Disconnected {
+            self.focus_lost();
+            return None;
+        }
+        if let Some(mut held) = self.held_key.take() {
+            if !held.pointer {
+                if held.started.elapsed() >= HOLD_DELAY
+                    && matches!(
+                        action,
+                        Action::Up | Action::Down | Action::Left | Action::Right
+                    )
+                {
+                    match action {
+                        Action::Left => held.choice = held.choice.saturating_sub(1),
+                        Action::Right => {
+                            held.choice = (held.choice + 1).min(held.choices.len() - 1)
+                        }
+                        _ => {}
+                    }
+                    self.held_key = Some(held);
+                    return None;
+                }
+                self.apply_key(held.value());
+            }
+        }
         if let Action::RightStick(device, when) = action {
             self.stick_shift(device, when);
             return None;
         }
         let rows = self.rows();
         match action {
-            Action::Back => return Some(Outcome::Cancel),
+            Action::Start => return self.apply_key(Key::Enter),
             Action::Accept if self.eye_selected => self.controller_reveal = true,
-            Action::Accept => return self.apply_key(rows[self.row][self.column], false),
+            Action::Accept => {
+                let key = rows[self.row][self.column];
+                self.held_key = HeldKey::begin(key, false);
+                if self.held_key.is_none() {
+                    return self.apply_key(key);
+                }
+            }
             Action::AcceptReleased => self.controller_reveal = false,
-            Action::Backspace => return self.apply_key(Key::Backspace, false),
-            Action::Previous => return self.apply_key(Key::Space, false),
-            Action::Next => return self.apply_key(Key::Shift, false),
+            Action::Backspace => return self.apply_key(Key::Backspace),
+            Action::North => return self.apply_key(Key::Space),
+            Action::Previous => return self.apply_key(Key::Left),
+            Action::Next => return self.apply_key(Key::Right),
+            Action::SidebarUp => return self.apply_key(Key::Symbols),
             Action::Down if self.eye_selected => {
                 self.eye_selected = false;
                 self.controller_reveal = false;
@@ -213,6 +321,7 @@ impl Keyboard {
 
     pub fn focus_lost(&mut self) {
         self.controller_reveal = false;
+        self.held_key = None;
         self.rs_tap = None;
     }
 
@@ -220,7 +329,7 @@ impl Keyboard {
         self.submit_requested = true;
     }
 
-    fn apply_key(&mut self, key: Key, use_digit: bool) -> Option<Outcome> {
+    fn apply_key(&mut self, key: Key) -> Option<Outcome> {
         self.rs_tap = None;
         let [start, end] = self.selection.sorted_cursors().map(|cursor| cursor.index.0);
         let length = self.draft.chars().count();
@@ -265,7 +374,6 @@ impl Keyboard {
             }
             Key::Space | Key::Character(..) => {
                 let value = match key {
-                    Key::Character(c, digit) if use_digit => digit.unwrap_or(c),
                     Key::Character(c, _) => c,
                     _ => ' ',
                 };
@@ -292,6 +400,68 @@ impl Keyboard {
             .replace_range(range, new.map_or("", |c| c.encode_utf8(&mut buf)));
     }
 
+    fn show_choices(&mut self, ui: &egui::Ui, key_rect: egui::Rect) -> Option<Key> {
+        let held = self.held_key.as_mut()?;
+        let held_for = held.started.elapsed();
+        let released = held.pointer && !ui.input(|i| i.pointer.primary_down());
+        if held_for < HOLD_DELAY {
+            ui.ctx().request_repaint_after(HOLD_DELAY - held_for);
+            if released {
+                self.held_key = None;
+            }
+            return None;
+        }
+        let cell = key_rect.width().min(48.);
+        let width = cell * held.choices.len() as f32;
+        let left = (key_rect.center().x - width / 2.).clamp(
+            ui.min_rect().left(),
+            (ui.min_rect().right() - width).max(ui.min_rect().left()),
+        );
+        let top = if self.row == 0 {
+            key_rect.bottom() + 4.
+        } else {
+            key_rect.top() - cell - 4.
+        };
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        let strip = egui::Rect::from_min_size(egui::pos2(left, top), egui::vec2(width, cell));
+        let over_strip = pointer.is_some_and(|p| strip.contains(p));
+        if held.pointer {
+            held.choice = pointer.filter(|_| over_strip).map_or(0, |p| {
+                (((p.x - left) / cell) as usize).min(held.choices.len() - 1)
+            });
+        }
+        let p = ui.painter();
+        p.rect_filled(strip.expand(3.), 2., Color32::from_gray(20));
+        for (i, ch) in held.choices.iter().enumerate() {
+            let rect = egui::Rect::from_min_size(
+                egui::pos2(left + i as f32 * cell, top),
+                egui::Vec2::splat(cell),
+            );
+            p.rect_filled(
+                rect.shrink(1.),
+                2.,
+                if i == held.choice {
+                    Color32::from_rgb(183, 28, 28)
+                } else {
+                    Color32::from_gray(70)
+                },
+            );
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                ch,
+                egui::FontId::proportional(17.),
+                Color32::WHITE,
+            );
+        }
+        if released {
+            let held = self.held_key.take()?;
+            return (over_strip || pointer.is_some_and(|p| key_rect.contains(p)))
+                .then(|| held.value());
+        }
+        None
+    }
+
     pub fn show(
         &mut self,
         ctx: &egui::Context,
@@ -301,13 +471,21 @@ impl Keyboard {
         let rows = self.rows();
         let mut chosen = None;
         let result = egui::Modal::new(egui::Id::unique("built-in-keyboard")).show(ctx, |ui| {
-            let width = (ctx.content_rect().width() - 48.).clamp(1., 568.);
-            let height = ((ctx.content_rect().height() - 120.) / 5.).clamp(22., 40.);
+            let width = (ctx.content_rect().width() - 48.).clamp(1., 680.);
+            let height = ((ctx.content_rect().height() - 120.) / 5.).clamp(25., 48.);
             ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = 4.;
             ui.horizontal(|ui| {
-                ui.label(field_name);
+                ui.strong(field_name);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("×").on_hover_text("Cancel").clicked() {
+                    let close = if let Some(family) = family {
+                        let r = ui.add_sized([32., 26.], egui::Button::new(""));
+                        Glyph::Back.paint(ui.painter(), r.rect.center(), family);
+                        r
+                    } else {
+                        ui.small_button("×")
+                    };
+                    if close.on_hover_text("Cancel").clicked() {
                         ui.close();
                     }
                 });
@@ -337,6 +515,7 @@ impl Keyboard {
             if editor.response.changed() {
                 self.rs_tap = None;
                 self.shift = false;
+                self.held_key = None;
             }
             if let Some(selection) = editor.cursor_range {
                 self.selection = selection;
@@ -346,6 +525,7 @@ impl Keyboard {
                 self.first_frame = false;
             }
             self.selection_changed = false;
+            let mut held_rect = None;
             for (row, keys) in rows.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.;
@@ -357,15 +537,40 @@ impl Keyboard {
                             !self.eye_selected && (self.row, self.column) == (row, column);
                         let toggled = matches!(key, Key::Caps) && self.caps
                             || matches!(key, Key::Shift) && self.shift;
-                        let mut button = egui::Button::new(
-                            RichText::new(key.label(self.symbols, self.caps, family)).size(13.),
-                        )
-                        .truncate()
-                        .selected(selected || toggled);
-                        if matches!(key, Key::Enter) {
-                            button = button.fill(Color32::from_rgb(183, 28, 28));
-                        }
+                        let label = key.label(self.symbols, family.is_some());
+                        let glyph = family.zip(key.glyph(self.caps));
+                        let text = if glyph.is_some() { "" } else { &label };
+                        let button =
+                            egui::Button::new(RichText::new(text).color(Color32::WHITE).size(
+                                if matches!(key, Key::Character(..)) {
+                                    16.
+                                } else {
+                                    13.
+                                },
+                            ))
+                            .truncate()
+                            .corner_radius(2.)
+                            .fill(if matches!(key, Key::Enter) {
+                                Color32::from_rgb(183, 28, 28)
+                            } else if selected || toggled {
+                                Color32::from_gray(103)
+                            } else {
+                                Color32::from_gray(62)
+                            });
                         let response = ui.add_sized([columns * key.width(), height], button);
+                        if let Some((family, icon)) = glyph {
+                            icon.label(ui, response.rect, family, &label, Color32::WHITE);
+                        }
+                        if selected || response.hovered() {
+                            ui.painter().rect_filled(
+                                egui::Rect::from_min_size(
+                                    response.rect.left_top(),
+                                    egui::vec2(response.rect.width(), 2.),
+                                ),
+                                0.,
+                                Color32::WHITE,
+                            );
+                        }
                         if toggled {
                             let rect = response.rect.shrink(3.);
                             ui.painter().line_segment(
@@ -373,31 +578,49 @@ impl Keyboard {
                                 egui::Stroke::new(2., Color32::WHITE),
                             );
                         }
-                        if let Key::Character(_, Some(digit)) = key {
+                        let hint = match key {
+                            Key::Character(_, Some(digit)) => Some(digit.to_string()),
+                            Key::Caps if family.is_some() && !self.caps => Some("x2".into()),
+                            _ => None,
+                        };
+                        if let Some(hint) = hint {
                             ui.painter().text(
                                 response.rect.left_top() + egui::vec2(4., 1.),
                                 egui::Align2::LEFT_TOP,
-                                digit,
+                                hint,
                                 egui::FontId::proportional(9.),
                                 Color32::from_gray(174),
                             );
                         }
-                        if response.clicked() || response.long_touched() {
+                        if response.is_pointer_button_down_on() && self.held_key.is_none() {
+                            self.held_key = HeldKey::begin(key, true);
+                            self.eye_selected = false;
+                            (self.row, self.column) = (row, column);
+                        }
+                        if self.held_key.is_some() && (self.row, self.column) == (row, column) {
+                            held_rect = Some(response.rect);
+                        }
+                        if response.clicked() {
                             self.eye_selected = false;
                             self.controller_reveal = false;
                             (self.row, self.column) = (row, column);
-                            chosen = Some((key, response.long_touched()));
+                            chosen = Some(key);
                         }
                     }
                 });
+            }
+            if let Some(rect) = held_rect {
+                if let Some(key) = self.show_choices(ui, rect) {
+                    chosen = Some(key);
+                }
             }
         });
         if result.should_close() {
             Some(Outcome::Cancel)
         } else if self.submit_requested {
-            self.apply_key(Key::Enter, false)
+            self.apply_key(Key::Enter)
         } else {
-            chosen.and_then(|(key, use_digit)| self.apply_key(key, use_digit))
+            chosen.and_then(|key| self.apply_key(key))
         }
     }
 }
@@ -422,11 +645,7 @@ pub(super) fn password_edit(
             )
             .on_hover_text("Hold to show password");
         eye.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                eye.enabled(),
-                "Hold to show password",
-            )
+            egui::WidgetInfo::labeled(egui::Role::Button, eye.enabled(), "Hold to show password")
         });
         let focused = eye.has_focus();
         let held =
@@ -480,7 +699,9 @@ mod tests {
         keyboard.action(Action::RightStick(1, Duration::ZERO));
         assert!(keyboard.shift && !keyboard.caps);
         keyboard.action(Action::Accept);
+        keyboard.action(Action::AcceptReleased);
         keyboard.action(Action::Accept);
+        keyboard.action(Action::AcceptReleased);
         assert_eq!(keyboard.draft, "Qq");
         let now = Duration::from_millis(50);
         keyboard.action(Action::RightStick(1, now));
@@ -488,10 +709,12 @@ mod tests {
         keyboard.action(Action::RightStick(1, now + DOUBLE_TAP));
         assert!(!keyboard.shift && keyboard.caps);
         keyboard.action(Action::Accept);
+        keyboard.action(Action::AcceptReleased);
         keyboard.action(Action::Accept);
         keyboard.action(Action::RightStick(1, Duration::from_secs(1)));
         assert!(!keyboard.shift && !keyboard.caps);
         keyboard.action(Action::Accept);
+        keyboard.action(Action::AcceptReleased);
         assert_eq!(keyboard.draft, "QqQQq");
     }
 
@@ -505,10 +728,10 @@ mod tests {
         keyboard.focus_lost();
         keyboard.stick_shift(1, now);
         assert!(keyboard.shift && !keyboard.caps);
-        keyboard.action(Action::Previous);
+        keyboard.action(Action::North);
         keyboard.stick_shift(1, now);
         assert!(keyboard.shift && !keyboard.caps);
-        keyboard.action(Action::Next);
+        keyboard.action(Action::North);
         assert!(!keyboard.shift && !keyboard.caps);
         keyboard.stick_shift(1, now);
         assert!(keyboard.shift && !keyboard.caps);
@@ -519,17 +742,57 @@ mod tests {
     #[test]
     fn caps_shift_and_selection_edit_the_draft_without_submitting_a_form() {
         let mut keyboard = Keyboard::new("éx".into(), false);
-        keyboard.apply_key(Key::Caps, false);
+        keyboard.apply_key(Key::Caps);
         keyboard.action(Action::Accept);
-        keyboard.action(Action::Next);
+        keyboard.action(Action::AcceptReleased);
+        keyboard.apply_key(Key::Shift);
         keyboard.action(Action::Accept);
+        keyboard.action(Action::AcceptReleased);
         keyboard.action(Action::Accept);
+        keyboard.action(Action::AcceptReleased);
         assert_eq!(keyboard.draft, "éxQqQ");
-        keyboard.apply_key(Key::Left, false);
+        keyboard.apply_key(Key::Left);
         keyboard.action(Action::Backspace);
         assert!(
-            matches!(keyboard.apply_key(Key::Enter, false), Some(Outcome::Apply(text)) if text == "éxQQ")
+            matches!(keyboard.apply_key(Key::Enter), Some(Outcome::Apply(text)) if text == "éxQQ")
         );
+    }
+
+    #[test]
+    fn keyboard_shortcuts_edit_the_draft_and_start_only_applies_it() {
+        let mut kb = Keyboard::new("abcd".into(), false);
+        for action in [
+            Action::Previous,
+            Action::Previous,
+            Action::Backspace,
+            Action::North,
+            Action::Next,
+            Action::SidebarUp,
+            Action::Accept,
+            Action::AcceptReleased,
+        ] {
+            assert!(kb.action(action).is_none());
+        }
+        assert!(matches!(kb.action(Action::Start),Some(Outcome::Apply(s)) if s=="a c1d"));
+    }
+
+    #[test]
+    fn holding_a_gives_the_digit_then_accents_and_focus_loss_cancels() {
+        let mut kb = Keyboard::new(String::new(), false);
+        kb.column = 2;
+        for steps in [0, 1, 2] {
+            kb.action(Action::Accept);
+            kb.held_key.as_mut().unwrap().started -= HOLD_DELAY;
+            for _ in 0..steps {
+                kb.action(Action::Right);
+            }
+            kb.action(Action::AcceptReleased);
+        }
+        assert_eq!(kb.draft, "3éè");
+        kb.action(Action::Accept);
+        kb.focus_lost();
+        kb.action(Action::AcceptReleased);
+        assert_eq!(kb.draft, "3éè");
     }
 
     #[test]

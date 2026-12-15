@@ -39,10 +39,12 @@ pub enum Action {
     Right,
     Accept,
     AcceptReleased,
+    Disconnected,
     Start,
     Account,
     Back,
     Backspace,
+    North,
     // Polling may drain multiple clicks together after a slow frame.
     RightStick(u32, Duration),
     Previous,
@@ -183,6 +185,9 @@ impl Gamepads {
                             self.active = None;
                         }
                         if self.devices.swap_remove(index).input.accept {
+                            if keyboard_open {
+                                actions.push(Action::Disconnected);
+                            }
                             actions.push(Action::AcceptReleased);
                         }
                     }
@@ -345,7 +350,8 @@ fn button_action(button: SDL_GamepadButton) -> Option<Action> {
         SDL_GAMEPAD_BUTTON_START => Action::Start,
         SDL_GAMEPAD_BUTTON_BACK => Action::Account,
         SDL_GAMEPAD_BUTTON_EAST => Action::Back,
-        SDL_GAMEPAD_BUTTON_NORTH => Action::Backspace,
+        SDL_GAMEPAD_BUTTON_WEST => Action::Backspace,
+        SDL_GAMEPAD_BUTTON_NORTH => Action::North,
         SDL_GAMEPAD_BUTTON_LEFT_SHOULDER => Action::Previous,
         SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER => Action::Next,
         _ => return None,
@@ -522,7 +528,7 @@ mod tests {
                 ));
                 SDL_UpdateGamepads();
             }
-            assert!(pads.poll(false).contains(&Action::Backspace));
+            assert!(pads.poll(false).contains(&Action::North));
             for keyboard_open in [false, true] {
                 pads.active = None;
                 for pressed in [true, false, true, false] {
@@ -568,7 +574,8 @@ mod tests {
 
     #[test]
     fn controller_buttons_map_to_keyboard_navigation_and_back() {
-        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_WEST), None);
+        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_WEST), Some(Action::Backspace));
+        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_NORTH), Some(Action::North));
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_START), Some(Action::Start));
         assert!(navigation_event(Action::Start).is_none());
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_BACK), Some(Action::Account));
