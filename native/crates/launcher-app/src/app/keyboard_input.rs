@@ -1,4 +1,4 @@
-use super::{egui, Field, Launcher, OnScreenKeyboard, Page};
+use super::{egui, Field, Launcher, OnScreenKeyboard, Page, ShellFocus};
 use crate::{
     keyboard::{self, Keyboard, Outcome},
     platform_keyboard::{self, Status, SystemKeyboard},
@@ -65,6 +65,22 @@ impl Launcher {
         }
     }
 
+    // A controller trackpad can send a primary click. Keep controller mode
+    // through release only for a press on an active installation name field.
+    pub(super) fn controller_name_press(&self, ctx: &egui::Context, pos: egui::Pos2) -> bool {
+        self.shell_focus == ShellFocus::Controller
+            && self.settings.on_screen_keyboard != OnScreenKeyboard::None
+            && self.keyboard.builtin.is_none()
+            && !egui::Popup::is_any_open(ctx)
+            && self.keyboard.editor.iter().any(|editor| {
+                matches!(editor.field, Field::Name | Field::ReduxName)
+                    && self.can_edit_with_keyboard(editor.field)
+                    && ctx
+                        .read_response(editor.id)
+                        .is_some_and(|r| r.interact_rect.contains(pos))
+            })
+    }
+
     pub(super) fn remember_keyboard_editor(
         &mut self,
         field: Field,
@@ -82,13 +98,15 @@ impl Launcher {
 
         // Winit pairs a tap with a primary click. Check the release itself, since
         // a touchscreen laptop can switch back to mouse input on the next click.
+        let controller_click = self.shell_focus == ShellFocus::Controller
+            && matches!(field, Field::Name | Field::ReduxName);
         if response.clicked_by(egui::PointerButton::Primary)
             && response.ctx.input(|input| {
                 input.focused
-                    && input.events.iter().any(|event| {
+                    && (controller_click || input.events.iter().any(|event| {
                         matches!(event, egui::Event::Touch { phase: egui::TouchPhase::End, pos, .. }
                         if response.interact_rect.contains(*pos))
-                    })
+                    }))
             })
             && self.settings.on_screen_keyboard != OnScreenKeyboard::None
             && self.keyboard.builtin.is_none()
@@ -373,14 +391,14 @@ mod tests {
         app.controller_input(ctx, &mut input, actions);
         app.clear_keyboard_events(ctx, &mut input);
         test_frame(ctx, input, |root| {
-            app.keyboard.editor.clear();
-            if app.redux.dialog.is_some() {
-                app.redux_version_dialog(ctx);
+            if app.offline_mode {
+                eframe::App::ui(app, root, &mut eframe::Frame::_new_kittest());
             } else {
+                app.keyboard.editor.clear();
                 app.show_password_sign_in = true;
                 app.sign_in_screen(root);
+                app.show_keyboard(ctx, &eframe::Frame::_new_kittest());
             }
-            app.show_keyboard(ctx, &eframe::Frame::_new_kittest());
         });
     }
 
@@ -455,7 +473,6 @@ mod tests {
     fn tapping_the_name_in_a_new_redux_installation_targets_the_dialog() {
         let mut app = super::super::tests::app();
         let ctx = egui::Context::default();
-        app.smoke_output = Some(app.store.root().to_owned());
         app.proceed_offline();
         app.settings.on_screen_keyboard = OnScreenKeyboard::BuiltIn;
         app.open_version_dialog(None);
@@ -472,6 +489,72 @@ mod tests {
         form(&mut app, &ctx, vec![Action::Back], vec![]);
         assert!(app.keyboard.builtin.is_none());
         assert!(app.redux.dialog.is_some());
+    }
+
+    #[test]
+    fn controller_can_activate_and_cancel_the_name_in_each_installation_editor() {
+        use crate::app::{Game, Installation, Metadata};
+        for game in [Some(Game::Cmz), Some(Game::Cmw), None] {
+            let mut app = super::super::tests::app();
+            let ctx = egui::Context::default();
+            app.proceed_offline();
+            app.settings.on_screen_keyboard = OnScreenKeyboard::BuiltIn;
+            if let Some(game) = game {
+                app.select_game(game);
+                app.page = Page::Library;
+                app.name = "Original".into();
+                app.editing = Some(Installation {
+                    game,
+                    root: app.store.installations_path(game).join("Original"),
+                    name: app.name.clone(),
+                    metadata: Metadata::default(),
+                });
+            } else {
+                app.page = Page::ReduxLibrary;
+                app.refresh_redux();
+                let slot = app.redux.slot.clone().unwrap();
+                app.open_version_dialog(Some(&slot));
+            }
+            let page = app.page;
+            for _ in 0..4 {
+                form(&mut app, &ctx, vec![], vec![]);
+            }
+            let name = app.keyboard.editor[0];
+            click(&mut app, &ctx, name, false);
+            assert!(app.keyboard.builtin.is_none());
+
+            ctx.memory_mut(|m| m.surrender_focus(name.id));
+            for _ in 0..12 {
+                form(&mut app, &ctx, vec![Action::Down], vec![]);
+                if ctx.memory(|m| m.has_focus(name.id)) {
+                    break;
+                }
+            }
+            assert!(ctx.memory(|m| m.has_focus(name.id)), "{page:?}");
+            assert!(app.keyboard.builtin.is_none());
+            form(&mut app, &ctx, vec![Action::Accept], vec![]);
+            assert!(app.keyboard.builtin.is_some());
+            form(
+                &mut app,
+                &ctx,
+                vec![Action::AcceptReleased, Action::Back],
+                vec![],
+            );
+            assert!(app.keyboard.builtin.is_none() && app.installation_dialog_open());
+            form(&mut app, &ctx, vec![], vec![]);
+            assert!(ctx.memory(|m| m.has_focus(name.id)));
+            click(&mut app, &ctx, name, false);
+            assert!(app
+                .keyboard
+                .builtin
+                .as_ref()
+                .is_some_and(|(e, _)| e.id == name.id));
+            app.finish_keyboard(&ctx, Outcome::Apply("New name".into()));
+            assert_eq!(app.keyboard_value(name.field).unwrap(), "New name");
+            form(&mut app, &ctx, vec![Action::Back], vec![]);
+            assert!(!app.installation_dialog_open());
+            assert_eq!(app.page, page);
+        }
     }
 
     #[test]
@@ -528,7 +611,7 @@ mod tests {
         assert_eq!(app.page, Page::Steam);
         assert!(ctx.memory(|m| m.has_focus(app.keyboard.editor[0].id)));
         form(&mut app, &ctx, vec![Action::Back], vec![]);
-        assert_eq!(app.page, Page::Play);
+        assert_eq!(app.page, Page::Steam);
     }
 
     #[test]

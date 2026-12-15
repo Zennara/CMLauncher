@@ -1435,12 +1435,13 @@ impl Launcher {
             if self.shell_focus != ShellFocus::EnterPage {
                 self.shell_focus = ShellFocus::Controller;
             }
-        } else if input.events.iter().any(|event| {
-            matches!(
-                event,
-                egui::Event::Key { pressed: true, .. }
-                    | egui::Event::PointerButton { pressed: true, .. }
-            )
+        } else if input.events.iter().any(|event| match event {
+            egui::Event::PointerButton {
+                button: egui::PointerButton::Primary, pressed: true, pos, ..
+            } => !self.controller_name_press(ctx, *pos),
+            egui::Event::Key { pressed: true, .. }
+            | egui::Event::PointerButton { pressed: true, .. } => true,
+            _ => false,
         }) {
             self.shell_focus = ShellFocus::Standard;
         }
