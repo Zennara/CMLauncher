@@ -23,7 +23,7 @@ impl Artwork {
     pub(super) fn fallback(ctx: &egui::Context) -> Self {
         Self {
             redux: TitleArt {
-                icon: Some(redux_icon(ctx)),
+                icon: Some(bundled_texture(ctx, "CMZ Redux icon", REDUX_ICON)),
                 ..Default::default()
             },
             originals: Default::default(),
@@ -39,13 +39,13 @@ impl Artwork {
         online: bool,
         mut redux: TitleArt,
     ) -> (Self, Option<local_art::GameArt>) {
-        // Decode once on the artwork worker and reuse the texture across library refreshes.
-        redux.backdrop.get_or_insert_with(|| {
-            let image = image::load_from_memory(REDUX_BACKGROUND)
-                .expect("bundled CMZ Redux background")
-                .into_rgba8();
-            texture(ctx, "CMZ Redux background", image)
-        });
+        // Decode once on the artwork worker and reuse both textures across library refreshes.
+        redux
+            .wordmark
+            .get_or_insert_with(|| bundled_texture(ctx, "CMZ Redux logo", REDUX_LOGO));
+        redux
+            .backdrop
+            .get_or_insert_with(|| bundled_texture(ctx, "CMZ Redux background", REDUX_BACKGROUND));
         let sources = local_art::Sources::discover(store, steam);
         let mut resurrection = sources.load_resurrection();
         local_art::resurrection::fill(
@@ -114,13 +114,12 @@ impl Artwork {
 
 // The 36 px PNG frame from CMZ Redux's shell icon, at twice the sidebar size.
 const REDUX_ICON: &[u8] = include_bytes!("../../assets/cmz-redux.png");
+const REDUX_LOGO: &[u8] = include_bytes!("../../assets/cmz-redux-logo.png");
 const REDUX_BACKGROUND: &[u8] = include_bytes!("../../assets/cmz-redux-background.png");
 
-fn redux_icon(ctx: &egui::Context) -> TextureHandle {
-    let image = image::load_from_memory(REDUX_ICON)
-        .expect("bundled CMZ Redux icon")
-        .into_rgba8();
-    texture(ctx, "CMZ Redux icon", image)
+fn bundled_texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> TextureHandle {
+    let image = image::load_from_memory(bytes).expect(name).into_rgba8();
+    texture(ctx, name, image)
 }
 
 #[test]
@@ -129,6 +128,14 @@ fn sidebar_uses_the_transparent_small_redux_mark() {
     assert_eq!(icon.dimensions(), (36, 36));
     assert!(icon.pixels().any(|p| p[0] >= 192 && p[3] == 255));
     assert!(icon.pixels().filter(|p| p[3] == 0).count() > 36 * 36 / 4);
+}
+
+#[test]
+fn redux_logo_is_transparent_over_the_play_page_background() {
+    let logo = image::load_from_memory(REDUX_LOGO).unwrap().into_rgba8();
+    assert_eq!(logo.dimensions(), (1024, 688));
+    assert!(logo.pixels().any(|p| p[3] == 255));
+    assert!(logo.pixels().filter(|p| p[3] == 0).count() > 1024 * 688 / 4);
 }
 
 fn title_texture(ctx: &egui::Context, art: local_art::GameArt) -> TitleArt {

@@ -25,6 +25,7 @@ class ArtworkAuditTests(unittest.TestCase):
     def test_reviewed_redux_art_matches_bundled_artwork(self):
         for name, digest in (
             ("cmz-redux.png", audit.REDUX_PNG),
+            ("cmz-redux-logo.png", audit.REDUX_LOGO_PNG),
             ("cmz-redux-background.png", audit.REDUX_BACKGROUND_PNG),
         ):
             with self.subTest(name=name):
