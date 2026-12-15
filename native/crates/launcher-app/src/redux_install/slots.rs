@@ -15,6 +15,9 @@ use std::{
 pub struct Slot {
     pub id: String,
     pub name: String,
+    // Registered Windows shortcut filenames include the original installation name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    menu_name: Option<String>,
     pub target: ReleaseTarget,
     #[serde(default = "default_icon")]
     pub icon: String,
@@ -26,6 +29,19 @@ pub struct Slot {
     pub action: Action,
     #[serde(skip)]
     pub version: Option<String>,
+}
+
+impl Slot {
+    pub(super) fn menu_title(&self) -> String {
+        if self.id == "default" {
+            "CMZ Redux".into()
+        } else {
+            format!(
+                "CMZ Redux - {}",
+                self.menu_name.as_ref().unwrap_or(&self.name)
+            )
+        }
+    }
 }
 
 fn default_icon() -> String {
@@ -45,6 +61,7 @@ impl Default for Library {
             slots: vec![Slot {
                 id: "default".into(),
                 name: "CMZ Redux".into(),
+                menu_name: None,
                 target: ReleaseTarget::Preview,
                 icon: default_icon(),
                 last_played: None,
@@ -95,6 +112,9 @@ impl Library {
                 "Invalid or duplicate Redux installation ID"
             );
             validate_name(&slot.name)?;
+            if let Some(name) = &slot.menu_name {
+                validate_name(name)?;
+            }
         }
         ensure!(
             library.slots.iter().any(|s| s.id == library.selected),
@@ -105,6 +125,24 @@ impl Library {
 
     fn save(&self, root: &Path) -> Result<()> {
         atomic_json(&root.join("slots.json"), self)
+    }
+
+    fn check_name(&self, name: &str, editing: Option<&str>) -> Result<()> {
+        validate_name(name)?;
+        for other in self.slots.iter().filter(|s| Some(s.id.as_str()) != editing) {
+            ensure!(
+                !other.name.eq_ignore_ascii_case(name),
+                "An installation with that name already exists."
+            );
+            ensure!(
+                !other
+                    .menu_name
+                    .as_ref()
+                    .is_some_and(|old| old.eq_ignore_ascii_case(name)),
+                "Another installation still uses that name in the app menu."
+            );
+        }
+        Ok(())
     }
 }
 
@@ -238,18 +276,44 @@ impl Installer {
         library.save(&self.root)
     }
 
-    pub fn create_with_icon(&self, name: &str, target: ReleaseTarget, icon: &str) -> Result<()> {
+    pub fn edit_details(&self, original: &Slot, name: &str, icon: &str) -> Result<()> {
         let name = name.trim();
-        validate_name(name)?;
         let _guard = self.lock()?;
         let mut library = Library::load(&self.root)?;
+        let id = &self.slot.id;
         ensure!(
-            !library
-                .slots
-                .iter()
-                .any(|s| s.name.eq_ignore_ascii_case(name)),
-            "An installation with that name already exists."
+            *id == original.id && library.selected == *id,
+            "Installation selection changed. Reopen the editor."
         );
+        library.check_name(name, Some(id))?;
+        let slot = library
+            .slots
+            .iter_mut()
+            .find(|s| s.id == *id)
+            .context("Redux installation does not exist")?;
+        ensure!(
+            slot.name == original.name && slot.icon == original.icon,
+            "Installation details changed. Reopen the editor."
+        );
+        // A repair can temporarily mark an existing registration as incomplete.
+        // Once installed, keep using its owned shortcut even across multiple edits.
+        if id != "default"
+            && slot.name != name
+            && slot.menu_name.is_none()
+            && self.record().try_exists()?
+        {
+            slot.menu_name = Some(slot.name.clone());
+        }
+        slot.name = name.into();
+        slot.icon = icon.into();
+        library.save(&self.root)
+    }
+
+    pub fn create_with_icon(&self, name: &str, target: ReleaseTarget, icon: &str) -> Result<()> {
+        let name = name.trim();
+        let _guard = self.lock()?;
+        let mut library = Library::load(&self.root)?;
+        library.check_name(name, None)?;
         let parent = self.root.join("installations");
         create_safe_dir(&parent)?;
         let dir = tempfile::Builder::new()
@@ -260,6 +324,7 @@ impl Installer {
         library.slots.push(Slot {
             id,
             name: name.into(),
+            menu_name: None,
             target,
             icon: icon.to_owned(),
             last_played: None,
@@ -276,6 +341,105 @@ impl Installer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edits_keep_the_selected_installation_receipt_shortcut_and_saves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = LauncherStore::new(tmp.path().into());
+        let default = Installer::new(&store).unwrap();
+        default
+            .create_with_icon("First", ReleaseTarget::Preview, "Grass.png")
+            .unwrap();
+        let first = Installer::new(&store).unwrap();
+        first
+            .edit_details(first.slot(), " Second ", "Lava.png")
+            .unwrap();
+        let installed = Installer::new(&store).unwrap();
+        assert_eq!(installed.slot.menu_title(), "CMZ Redux - Second");
+        let save = installed.data().join("world");
+        create_safe_dir(&installed.data()).unwrap();
+        fs::write(&save, b"saved world").unwrap();
+        atomic_json(
+            &installed.record(),
+            &serde_json::json!({
+                "release":"v0.5.0", "format":1, "recipe":"test", "assets":"assets-example",
+                "registered":true, "target":"Stable"
+            }),
+        )
+        .unwrap();
+        let receipt = fs::read(installed.record()).unwrap();
+        let original = Installer::new(&store).unwrap();
+        {
+            let _lock = original.lock().unwrap();
+            original.record_last_played(UNIX_EPOCH).unwrap();
+        }
+        original
+            .edit_details(original.slot(), "Third", "Stone.png")
+            .unwrap();
+        let renamed = Installer::new(&store).unwrap();
+        renamed
+            .edit_details(renamed.slot(), "Fourth", "Grass.png")
+            .unwrap();
+        let current = Installer::new(&store).unwrap();
+        assert_eq!(current.slot.id, first.slot.id);
+        assert_eq!(current.slot.name, "Fourth");
+        assert_eq!(current.slot.icon, "Grass.png");
+        assert_eq!(current.slot.menu_title(), "CMZ Redux - Second");
+        assert_eq!(current.slot.target, ReleaseTarget::Stable);
+        assert_eq!(
+            current.slot.last_played.as_deref(),
+            Some("1970-01-01T00:00:00Z")
+        );
+        assert_eq!(fs::read(current.record()).unwrap(), receipt);
+        assert_eq!(
+            fs::read(current.data().join("world")).unwrap(),
+            b"saved world"
+        );
+        assert!(current
+            .create_with_icon("SECOND", ReleaseTarget::Preview, "Grass.png")
+            .is_err());
+        assert_eq!(
+            Installer::for_slot(&store, "default").unwrap().slot.name,
+            "CMZ Redux"
+        );
+    }
+
+    #[test]
+    fn invalid_conflicting_and_stale_edits_leave_the_library_intact() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = LauncherStore::new(tmp.path().into());
+        let default = Installer::new(&store).unwrap();
+        default
+            .create_with_icon("Other", ReleaseTarget::Preview, "Grass.png")
+            .unwrap();
+        let selected = Installer::new(&store).unwrap();
+        let file = selected.root.join("slots.json");
+        let before = fs::read(&file).unwrap();
+        for name in ["", "   ", "../outside", "cmZ reDUX"] {
+            assert!(selected
+                .edit_details(selected.slot(), name, "Lava.png")
+                .is_err());
+        }
+        assert!(default
+            .edit_details(default.slot(), "Wrong slot", "Lava.png")
+            .is_err());
+        {
+            let _lock = selected.lock().unwrap();
+            assert!(selected
+                .edit_details(selected.slot(), "Busy", "Lava.png")
+                .is_err());
+        }
+        assert_eq!(fs::read(&file).unwrap(), before);
+        selected
+            .edit_details(selected.slot(), "Other", "Lava.png")
+            .unwrap();
+        assert!(selected
+            .edit_details(selected.slot(), "Stale", "Grass.png")
+            .is_err());
+        let latest = Installer::new(&store).unwrap();
+        assert_eq!(latest.slot.name, "Other");
+        assert_eq!(latest.slot.icon, "Lava.png");
+    }
 
     #[test]
     fn legacy_slot_is_retained_and_selected_slots_have_independent_data() {

@@ -1043,7 +1043,7 @@ impl Launcher {
                 .get(self.selected_version)
                 .map(|v| v.version.as_str())
                 .unwrap_or("No versions");
-            let editor = installation_form::new_fields(
+            let editor = installation_form::fields(
                 ui,
                 &self.artwork.blocks,
                 &mut self.selected_icon,

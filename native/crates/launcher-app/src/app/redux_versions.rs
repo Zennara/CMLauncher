@@ -3,7 +3,7 @@ use crate::{
     redux_install::{Installer, Slot},
     redux_package::{self, ReleaseChoice, ReleaseTarget},
 };
-use anyhow::Result;
+use anyhow::{Context, Result};
 use eframe::egui;
 
 pub(super) struct VersionDialog {
@@ -66,10 +66,27 @@ fn catalog_list(catalog: &Option<Result<Vec<ReleaseChoice>, String>>) -> &[Relea
 
 impl VersionDialog {
     pub fn editable_name(&mut self) -> Option<&mut String> {
-        if self.slot_id.is_none() && !self.warning {
-            Some(&mut self.name)
+        (!self.warning).then_some(&mut self.name)
+    }
+
+    fn details_changed(&self, slot: &Slot) -> bool {
+        self.name.trim() != slot.name || self.icon != slot.icon
+    }
+
+    fn can_save(&self, selected: Option<&Slot>, releases: &[ReleaseChoice]) -> bool {
+        if self.name.trim().is_empty() {
+            return false;
+        }
+        let Some(id) = &self.slot_id else {
+            return true;
+        };
+        let Some(slot) = selected.filter(|s| s.id == *id) else {
+            return false;
+        };
+        if self.target != slot.target {
+            candidate(&self.target, releases).is_some()
         } else {
-            None
+            self.details_changed(slot)
         }
     }
 }
@@ -124,7 +141,7 @@ impl Launcher {
             warning: false,
             error: None,
         });
-        if self.smoke_output.is_none() {
+        if self.smoke_output.is_none() && !self.offline_mode {
             self.redux_catalog();
         }
     }
@@ -267,6 +284,46 @@ impl Launcher {
         }
     }
 
+    fn save_redux_dialog(&mut self, dialog: &VersionDialog) -> Result<()> {
+        if let Some(id) = &dialog.slot_id {
+            let slot = self
+                .redux
+                .slot
+                .as_ref()
+                .filter(|s| s.id == *id)
+                .context("Installation selection changed. Reopen the editor.")?;
+            let change_version = slot.target != dialog.target;
+            anyhow::ensure!(
+                !change_version || dialog.warning,
+                "Confirm the version change first."
+            );
+            if dialog.details_changed(slot) {
+                Installer::for_slot(&self.store, id)?.edit_details(
+                    slot,
+                    &dialog.name,
+                    &dialog.icon,
+                )?;
+                self.refresh_redux();
+            }
+            if change_version {
+                anyhow::ensure!(
+                    self.redux.slot.as_ref().is_some_and(|s| s.id == *id),
+                    "Installation selection changed. Reopen the editor."
+                );
+                self.redux_intent(Intent::Change(dialog.target.clone()));
+            }
+        } else {
+            Installer::new(&self.store)?.create_with_icon(
+                &dialog.name,
+                dialog.target.clone(),
+                &dialog.icon,
+            )?;
+            self.clear_redux_selection();
+            self.refresh_redux();
+        }
+        Ok(())
+    }
+
     pub(super) fn redux_version_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut dialog) = self.redux.dialog.take() else {
             return;
@@ -276,13 +333,7 @@ impl Launcher {
         let mut apply = false;
         let mut shortcut = None;
         let mut name_editor = None;
-        let list = self
-            .redux
-            .catalog
-            .as_ref()
-            .and_then(|r| r.as_ref().ok())
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
+        let list = catalog_list(&self.redux.catalog);
         let target = target_name(&dialog.target, candidate(&dialog.target, list));
         let editing = dialog.slot_id.is_some();
         if dialog.warning {
@@ -292,6 +343,9 @@ impl Launcher {
                 if let Some(slot) = &self.redux.slot {
                     let from = target_name(&slot.target, self.redux.status.version.as_deref());
                     ui.label(format!("{}: {from} to {target}", dialog.name));
+                    if dialog.details_changed(slot) {
+                        ui.label("Your name and icon changes will be saved before switching versions.");
+                    }
                 }
                 ui.label("This installation will keep its saves. Other game versions may be unable to open them. Make your own backup before switching if you want to protect these saves.");
                 ui.horizontal(|ui| {
@@ -349,20 +403,17 @@ impl Launcher {
                             dialog.has_saves,
                         );
                         ui.separator();
-                        ui.label(&dialog.name);
-                        form::version_picker(ui, &target, choices);
-                    } else {
-                        let editor = form::new_fields(
-                            ui,
-                            &self.artwork.blocks,
-                            &mut dialog.icon,
-                            &mut dialog.name,
-                            &target,
-                            choices,
-                        );
-                        let visible = ui.is_rect_visible(editor.rect);
-                        name_editor = Some((editor, visible));
                     }
+                    let editor = form::fields(
+                        ui,
+                        &self.artwork.blocks,
+                        &mut dialog.icon,
+                        &mut dialog.name,
+                        &target,
+                        choices,
+                    );
+                    let visible = ui.is_rect_visible(editor.rect);
+                    name_editor = Some((editor, visible));
                     let missing = matches!(&self.redux.catalog, Some(Ok(_)))
                         && candidate(&dialog.target, list).is_none();
                     if self.redux.loading_catalog {
@@ -375,18 +426,10 @@ impl Launcher {
                     } else if missing {
                         ui.label("There is no compatible release on this channel yet.");
                     }
-                    let allowed = if editing {
-                        candidate(&dialog.target, list).is_some()
-                            && self
-                                .redux
-                                .slot
-                                .as_ref()
-                                .is_some_and(|s| s.target != dialog.target)
-                    } else {
-                        !dialog.name.trim().is_empty()
-                    };
+                    let selected = self.redux.slot.as_ref();
+                    let allowed = dialog.can_save(selected, list);
                     let submit = if editing {
-                        "Change version"
+                        "Save changes"
                     } else {
                         "Create installation"
                     };
@@ -394,8 +437,9 @@ impl Launcher {
                         Some(form::Command::Refresh) => refresh = true,
                         Some(form::Command::Cancel) => close = true,
                         Some(form::Command::Submit) => {
-                            dialog.warning = editing;
-                            apply = !editing;
+                            dialog.warning = editing
+                                && selected.is_some_and(|s| s.target != dialog.target);
+                            apply = !dialog.warning;
                         }
                         None => {}
                     }
@@ -440,27 +484,12 @@ impl Launcher {
             self.redux_catalog();
         }
         if apply {
-            let result: Result<()> = (|| {
-                if let Some(id) = &dialog.slot_id {
-                    anyhow::ensure!(
-                        self.redux.slot.as_ref().is_some_and(|s| s.id == *id),
-                        "Installation selection changed. Reopen the version dialog."
-                    );
-                    self.redux_intent(Intent::Change(dialog.target.clone()));
-                } else {
-                    Installer::new(&self.store)?.create_with_icon(
-                        dialog.name.trim(),
-                        dialog.target.clone(),
-                        &dialog.icon,
-                    )?;
-                    self.clear_redux_selection();
-                    self.refresh_redux();
-                }
-                Ok(())
-            })();
-            match result {
+            match self.save_redux_dialog(&dialog) {
                 Ok(()) => close = true,
-                Err(e) => dialog.error = Some(format!("{e:#}")),
+                Err(e) => {
+                    dialog.warning = false;
+                    dialog.error = Some(format!("{e:#}"));
+                }
             }
         }
         if !close {
@@ -472,6 +501,39 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_details_works_without_a_release_catalog_or_version_job() {
+        let mut app = super::super::tests::app();
+        app.proceed_offline();
+        app.refresh_redux();
+        let slot = app.redux.slot.clone().unwrap();
+        app.open_version_dialog(Some(&slot));
+        assert!(!app.redux.loading_catalog);
+        let mut draft = app.redux.dialog.take().unwrap();
+        assert!(!draft.can_save(Some(&slot), &[]));
+        draft.icon = "Lava.png".into();
+        assert!(draft.can_save(Some(&slot), &[]));
+        draft.name = "  ".into();
+        assert!(!draft.can_save(Some(&slot), &[]));
+        draft.name = "My Redux".into();
+        draft.target = ReleaseTarget::Stable;
+        assert!(!draft.can_save(Some(&slot), &[]));
+        draft.target = ReleaseTarget::Pinned("v0.5.0".into());
+        assert!(app.save_redux_dialog(&draft).is_err());
+        assert_eq!(Installer::new(&app.store).unwrap().slot().name, slot.name);
+        draft.target = slot.target.clone();
+        assert!(draft.can_save(Some(&slot), &[]));
+        app.save_redux_dialog(&draft).unwrap();
+        assert!(!app.busy && app.redux.retry.is_none());
+        assert_eq!(app.redux.slot.as_ref().unwrap().name, "My Redux");
+        assert_eq!(app.redux.slots[0].icon, "Lava.png");
+        let reopened = Installer::new(&app.store).unwrap();
+        assert_eq!(reopened.slot().id, slot.id);
+        assert_eq!(reopened.slot().name, "My Redux");
+        assert_eq!(reopened.slot().icon, "Lava.png");
+        assert_eq!(reopened.slot().target, slot.target);
+    }
 
     #[test]
     fn canceling_the_warning_preserves_the_selected_version_and_saves() {

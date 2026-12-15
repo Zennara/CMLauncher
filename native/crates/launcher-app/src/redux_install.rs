@@ -895,11 +895,7 @@ impl Installer {
             } else {
                 format!("cmz-redux-{}", self.slot.id)
             },
-            title: if self.slot.id == "default" {
-                "CMZ Redux".into()
-            } else {
-                format!("CMZ Redux - {}", self.slot.name)
-            },
+            title: self.slot.menu_title(),
             executable: pkg.game_executable.clone(),
             working_directory: pkg.directory.clone(),
             assets: self.installation().join(&r.assets),

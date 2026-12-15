@@ -101,8 +101,10 @@ checks GitHub again without updating the game.
 Use **Installations > New installation** to create another installation with its own
 saves. Choose a block icon, name the installation, and pick a channel or a specific
 release. A pinned installation stays on that version. Existing preview installations retain their saves and follow Latest Preview.
-Choose **… > Edit** on an installation card, then **Change version** to review the
-current and requested versions before confirming.
+Choose **… > Edit** on an installation card to change its name, block icon or
+version. **Save changes** updates the name and icon even offline. Existing
+app menu shortcuts keep their original names. If you change the version, review
+the current and requested versions before confirming.
 Switching keeps the same save folder. Players are responsible for backing up saves
 before opening them in another build. A channel with no compatible release yet can
 be selected for a new installation and downloaded once a release exists.

@@ -31,7 +31,7 @@ pub(super) fn window(
     open
 }
 
-pub(super) fn new_fields(
+pub(super) fn fields(
     ui: &mut egui::Ui,
     blocks: &[(String, egui::TextureHandle)],
     icon: &mut String,
