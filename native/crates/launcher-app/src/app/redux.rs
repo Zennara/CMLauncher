@@ -1,5 +1,5 @@
 use super::redux_versions::VersionDialog;
-use super::{Job, Launcher, Page};
+use super::{Job, Launcher};
 use crate::redux_install::{
     Action, DepotRequest, DownloadAgain, InstallOutcome, Installer, MissingWindowsAudio, Progress,
     Slot, Status,
