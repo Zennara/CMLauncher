@@ -265,8 +265,8 @@ impl Launcher {
                     if sidebar_button(
                         ui,
                         entry.label(),
-                        self.artwork.sidebar_icon(entry),
-                        initial,
+                        self.artwork.sidebar_icon(entry)
+                            .map_or(SidebarIcon::Text(initial), SidebarIcon::Image),
                         self.section() == section,
                         nav_sense,
                     )
@@ -288,15 +288,14 @@ impl Launcher {
                                     .color(Color32::from_gray(119)),
                             );
                         });
-                        for (section, text, glyph) in [
-                            (Section::Settings, "SETTINGS", "⚙"),
-                            (Section::WhatsNew, "WHAT'S NEW", "="),
+                        for (section, text, icon) in [
+                            (Section::Settings, "SETTINGS", SidebarIcon::Gear),
+                            (Section::WhatsNew, "WHAT'S NEW", SidebarIcon::Text("=")),
                         ] {
                             let button = sidebar_button(
                                 ui,
                                 text,
-                                None,
-                                glyph,
+                                icon,
                                 self.section() == section,
                                 nav_sense,
                             );
@@ -666,11 +665,16 @@ impl Launcher {
     }
 }
 
+enum SidebarIcon<'a> {
+    Image(&'a egui::TextureHandle),
+    Text(&'a str),
+    Gear,
+}
+
 fn sidebar_button(
     ui: &mut egui::Ui,
     text: &str,
-    texture: Option<&egui::TextureHandle>,
-    glyph: &str,
+    icon: SidebarIcon<'_>,
     selected: bool,
     sense: egui::Sense,
 ) -> egui::Response {
@@ -701,24 +705,38 @@ fn sidebar_button(
             }),
         );
     }
-    if let Some(texture) = texture {
-        ui.painter().image(
-            texture.id(),
-            egui::Rect::from_center_size(
-                egui::pos2(rect.left() + 24., rect.center().y),
-                egui::vec2(18., 18.),
-            ),
-            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            Color32::WHITE,
-        );
-    } else {
-        ui.painter().text(
-            egui::pos2(rect.left() + 24., rect.center().y),
-            egui::Align2::CENTER_CENTER,
-            glyph,
-            egui::FontId::proportional(14.),
-            Color32::from_gray(204),
-        );
+    let center = egui::pos2(rect.left() + 24., rect.center().y);
+    let color = Color32::from_gray(204);
+    let painter = ui.painter();
+    match icon {
+        SidebarIcon::Image(texture) => {
+            painter.image(
+                texture.id(),
+                egui::Rect::from_center_size(center, egui::vec2(18., 18.)),
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                Color32::WHITE,
+            );
+        }
+        SidebarIcon::Text(glyph) => {
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                glyph,
+                egui::FontId::proportional(14.),
+                color,
+            );
+        }
+        SidebarIcon::Gear => {
+            // The bundled font has no gear glyph.
+            painter.circle_stroke(center, 4.6, egui::Stroke::new(3.2, color));
+            for tooth in 0..8 {
+                let axis = egui::Vec2::angled(tooth as f32 * std::f32::consts::FRAC_PI_4);
+                painter.line_segment(
+                    [center + axis * 5.4, center + axis * 8.3],
+                    egui::Stroke::new(2.6, color),
+                );
+            }
+        }
     }
     ui.painter().text(
         egui::pos2(rect.left() + 43., rect.center().y),
