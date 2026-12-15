@@ -5,7 +5,7 @@ use image::RgbaImage;
 use launcher_core::LauncherStore;
 use std::path::Path;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct TitleArt {
     icon: Option<TextureHandle>,
     pub(super) wordmark: Option<TextureHandle>,
@@ -13,7 +13,7 @@ pub(super) struct TitleArt {
 }
 
 pub(super) struct Artwork {
-    redux_icon: TextureHandle,
+    redux: TitleArt,
     originals: [TitleArt; 3],
     has_local_blocks: bool,
     pub(super) blocks: Vec<(String, TextureHandle)>,
@@ -22,7 +22,10 @@ pub(super) struct Artwork {
 impl Artwork {
     pub(super) fn fallback(ctx: &egui::Context) -> Self {
         Self {
-            redux_icon: redux_icon(ctx),
+            redux: TitleArt {
+                icon: Some(redux_icon(ctx)),
+                ..Default::default()
+            },
             originals: Default::default(),
             has_local_blocks: false,
             blocks: block_textures(ctx, block_art::fallbacks()),
@@ -34,7 +37,15 @@ impl Artwork {
         store: &LauncherStore,
         steam: Option<&Path>,
         online: bool,
+        mut redux: TitleArt,
     ) -> (Self, Option<local_art::GameArt>) {
+        // Decode once on the artwork worker and reuse the texture across library refreshes.
+        redux.backdrop.get_or_insert_with(|| {
+            let image = image::load_from_memory(REDUX_BACKGROUND)
+                .expect("bundled CMZ Redux background")
+                .into_rgba8();
+            texture(ctx, "CMZ Redux background", image)
+        });
         let sources = local_art::Sources::discover(store, steam);
         let mut resurrection = sources.load_resurrection();
         local_art::resurrection::fill(
@@ -65,7 +76,7 @@ impl Artwork {
         );
         (
             Self {
-                redux_icon: redux_icon(ctx),
+                redux,
                 originals,
                 has_local_blocks: icons.is_some(),
                 blocks: block_textures(ctx, icons.unwrap_or_else(block_art::fallbacks)),
@@ -83,16 +94,15 @@ impl Artwork {
             Entry::Game(Game::Cmz) => Some(&self.originals[0]),
             Entry::Game(Game::Cmw) => Some(&self.originals[1]),
             Entry::Resurrection => Some(&self.originals[2]),
+            Entry::Port(Port::CmzRedux) => Some(&self.redux),
             Entry::Port(_) => None,
         }
     }
 
     pub(super) fn sidebar_icon(&self, entry: Entry) -> Option<&TextureHandle> {
         let key = match entry {
-            Entry::Port(Port::CmzRedux) => return Some(&self.redux_icon),
-            Entry::Port(_) if !self.has_local_blocks => return None,
-            Entry::Port(Port::CmwRedux) => "StoneCrate.png",
-            Entry::Port(Port::CmRedux) => "Grass.png",
+            Entry::Port(Port::CmwRedux) if self.has_local_blocks => "StoneCrate.png",
+            Entry::Port(Port::CmRedux) if self.has_local_blocks => "Grass.png",
             _ => return self.title(entry)?.icon.as_ref(),
         };
         self.blocks
@@ -104,6 +114,7 @@ impl Artwork {
 
 // The 36 px PNG frame from CMZ Redux's shell icon, at twice the sidebar size.
 const REDUX_ICON: &[u8] = include_bytes!("../../assets/cmz-redux.png");
+const REDUX_BACKGROUND: &[u8] = include_bytes!("../../assets/cmz-redux-background.png");
 
 fn redux_icon(ctx: &egui::Context) -> TextureHandle {
     let image = image::load_from_memory(REDUX_ICON)
@@ -165,6 +176,7 @@ impl Launcher {
         self.artwork_dirty = false;
         self.artwork_loading = true;
         let store = self.store.clone();
+        let redux = self.artwork.redux.clone();
         let steam = self.settings.steam_root.clone();
         let online = self
             .artwork_session
@@ -174,8 +186,13 @@ impl Launcher {
         let tx = self.tx.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let (art, missing) =
-                Artwork::load(&ctx, &store, steam.as_deref(), online.strong_count() > 0);
+            let (art, missing) = Artwork::load(
+                &ctx,
+                &store,
+                steam.as_deref(),
+                online.strong_count() > 0,
+                redux,
+            );
             if tx.send(Job::Artwork(Box::new(art))).is_err() {
                 return;
             }

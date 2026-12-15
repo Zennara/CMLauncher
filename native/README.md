@@ -56,8 +56,10 @@ versions. Open the account header to sign in later.
 
 ### Launcher artwork
 
-The original CMLauncher app icon is approved for distribution. On a fresh
-installation CMLauncher draws a neutral background, title text and picker badges.
+The original CMLauncher app icon is approved for distribution. The launcher
+also bundles the RX sidebar icon and a gameplay screenshot for the CMZ Redux
+Play tab. Both work offline. Other games use a neutral background and title
+text until their artwork loads.
 All launcher actions work with these defaults. Artwork discovery runs in the
 background. For Resurrection, CMLauncher first uses Steam's local artwork. After
 sign-in it downloads a missing logo from DigitalDNA and a missing background

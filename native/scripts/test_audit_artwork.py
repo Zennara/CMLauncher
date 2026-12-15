@@ -22,9 +22,13 @@ class ArtworkAuditTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
-    def test_reviewed_redux_icon_matches_bundled_artwork(self):
-        icon = (audit.BRAND / "cmz-redux.png").read_bytes()
-        self.assertEqual(hashlib.sha256(icon).hexdigest(), audit.REDUX_PNG)
+    def test_reviewed_redux_art_matches_bundled_artwork(self):
+        for name, digest in (
+            ("cmz-redux.png", audit.REDUX_PNG),
+            ("cmz-redux-background.png", audit.REDUX_BACKGROUND_PNG),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(hashlib.sha256((audit.BRAND / name).read_bytes()).hexdigest(), digest)
 
     def test_rejects_unapproved_png_and_accepts_decoder_signatures(self):
         exe = self.root / "cmlauncher"

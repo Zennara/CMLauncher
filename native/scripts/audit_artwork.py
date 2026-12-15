@@ -17,6 +17,8 @@ WINDOWS_ICO = "25674fffbf8f5f185a7d0bade209db3ebf202158fdefaff4dd314c2b19a3ca5a"
 # eframe 0.38.0/data/icon.png, embedded by epi_integration.rs.
 EFRAME_PNG = "9e076c34e32a0b0ef35c62ebf6be8b5594a4601e7bcd478b681e9eff1f327973"
 REDUX_PNG = "42215770c498423991684792b9eaa2dfdeb024dadb23f12de80dff7e637a14fe"
+REDUX_BACKGROUND_PNG = "484c7e8a5a06df499ad5e11a0636477b74be875b24c46eea46a4031d3d4f2f29"
+REDUX_ART = {REDUX_PNG, REDUX_BACKGROUND_PNG}
 PNG = b"\x89PNG\r\n\x1a\n"
 JPEG = b"\xff\xd8\xff"
 CACHE = b"CATBLOCK"
@@ -204,11 +206,11 @@ def audit(root, legacy=False, replacing_zip=None):
         check_tree(root, binaries={launcher.name} | {"steam-helper/" + name for name in helper})
         check_binary(root / "steam-helper" / ("SteamHelper.exe" if windows else "SteamHelper"), allowed)
         check_binary(root / "steam-helper/SteamHelper.dll", allowed)
-        allowed.add(REDUX_PNG)
+        allowed.update(REDUX_ART)
     embedded = check_binary(launcher, allowed)
     required = frames if launcher.suffix == ".exe" else {WINDOW_PNG}
     if not legacy:
-        required = required | {REDUX_PNG}
+        required = required | REDUX_ART
     if not required.issubset(embedded):
         raise ValueError(f"{launcher.name} is missing the reviewed CMLauncher branding")
 
