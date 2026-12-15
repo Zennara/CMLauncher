@@ -1079,11 +1079,9 @@ impl Launcher {
                 &mut self.selected_icon,
                 &mut self.name,
                 selected,
-                |ui| {
+                |ui, nav| {
                     for (index, version) in self.catalog.iter().enumerate() {
-                        if ui.selectable_value(&mut self.selected_version, index, &version.version).clicked() {
-                            ui.close();
-                        }
+                        nav.version(ui, &mut self.selected_version, index, &version.version);
                     }
                 },
             );
@@ -1542,6 +1540,8 @@ impl Launcher {
             } else if action == Action::Accept
                 && (self.shell_focus == ShellFocus::EnterPage
                     || self.keyboard.reveal_focused
+                    || (form_ready && self.form_nav.reveal_hidden_choice(ctx))
+                    || (self.shell_input_available() && self.library_nav.reveal_hidden_row(ctx, self.page))
                     || (!egui::Popup::is_any_open(ctx) && self.request_focused_keyboard(ctx)))
             {
                 continue;

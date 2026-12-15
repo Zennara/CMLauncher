@@ -397,31 +397,17 @@ impl Launcher {
                 .filter(|s| Some(&s.id) == dialog.slot_id.as_ref());
             let open = form::window(ctx, mode, |ui| {
                 ui.add_enabled_ui(available, |ui| {
-                    let choices = |ui: &mut egui::Ui| {
+                    let choices = |ui: &mut egui::Ui, nav: &mut form::Navigation| {
                         for channel in [ReleaseTarget::Stable, ReleaseTarget::Preview] {
                             let label = target_name(&channel, candidate(&channel, list));
-                            if ui
-                                .selectable_value(&mut dialog.target, channel, label)
-                                .clicked()
-                            {
-                                ui.close();
-                            }
+                            nav.version(ui, &mut dialog.target, channel, &label);
                         }
                         let mut pins = pinned_choices(selected.map(|s| &s.target), list).peekable();
                         if pins.peek().is_some() {
                             ui.separator();
                         }
                         for tag in pins {
-                            if ui
-                                .selectable_value(
-                                    &mut dialog.target,
-                                    ReleaseTarget::Pinned(tag.into()),
-                                    tag,
-                                )
-                                .clicked()
-                            {
-                                ui.close();
-                            }
+                            nav.version(ui, &mut dialog.target, ReleaseTarget::Pinned(tag.into()), tag);
                         }
                     };
                     if editing {

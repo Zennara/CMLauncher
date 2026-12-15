@@ -117,6 +117,24 @@ impl Navigation {
         }
     }
 
+    pub(in crate::app) fn reveal_hidden_row(&mut self, ctx: &egui::Context, page: Page) -> bool {
+        if self.page != Some(page) || !self.controller || egui::Popup::is_any_open(ctx) {
+            return false;
+        }
+        let Some(id) = ctx.memory(|m| m.focused()) else {
+            return false;
+        };
+        if self.rows.iter().any(|row| row.0.contains(&Some(id)))
+            && ctx
+                .read_response(id)
+                .is_some_and(|r| !r.interact_rect.contains(r.rect.center()))
+        {
+            self.scroll_to = Some(id);
+            return true;
+        }
+        false
+    }
+
     pub(in crate::app) fn navigate(
         &mut self,
         ctx: &egui::Context,

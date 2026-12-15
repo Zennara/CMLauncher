@@ -45,7 +45,7 @@ pub(super) fn fields(
     icon: &mut String,
     name: &mut String,
     version: &str,
-    versions: impl FnOnce(&mut egui::Ui),
+    versions: impl FnOnce(&mut egui::Ui, &mut Navigation),
 ) -> egui::Response {
     ui.set_width(360.);
     icon_picker(ui, blocks, icon, nav);
@@ -53,8 +53,8 @@ pub(super) fn fields(
     ui.label(Field::Name.label());
     let response = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
     nav.control(&response);
-    let version = version_picker(ui, version, versions);
-    nav.control(&version);
+    let version = version_picker(ui, version, |ui| versions(ui, nav));
+    nav.popup(&version, false);
     response
 }
 
@@ -62,13 +62,12 @@ pub(super) fn version_picker(
     ui: &mut egui::Ui,
     selected: &str,
     choices: impl FnOnce(&mut egui::Ui),
-) -> egui::Response {
+) -> egui::InnerResponse<Option<()>> {
     ui.label(RichText::new("Version").strong());
     egui::ComboBox::from_id_salt("installation-version")
         .selected_text(selected)
         .width(360.)
         .show_ui(ui, choices)
-        .response
 }
 
 pub(super) enum Command {
@@ -158,8 +157,13 @@ fn icon_picker(
     nav: &mut Navigation,
 ) {
     ui.horizontal(|ui| {
+        // Keep the button's position and widget ID stable when an unknown
+        // or missing icon is replaced by the user's first selection.
+        let preview = egui::vec2(56., 56.);
         if let Some((_, image)) = blocks.iter().find(|(name, _)| name == selected_icon) {
-            ui.add(egui::Image::new(image).fit_to_exact_size(egui::vec2(56., 56.)));
+            ui.add(egui::Image::new(image).fit_to_exact_size(preview));
+        } else {
+            ui.allocate_space(preview);
         }
         let menu = ui.menu_button("Choose icon", |ui| {
             let axis = nav.scroll;
@@ -197,6 +201,6 @@ fn icon_picker(
                     }
                 });
         });
-        nav.icon_button(&menu);
+        nav.popup(&menu, true);
     });
 }

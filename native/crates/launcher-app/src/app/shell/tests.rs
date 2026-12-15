@@ -799,6 +799,38 @@ fn a_direction_and_accept_in_one_poll_cannot_launch_or_select_a_neighbor() {
 }
 
 #[test]
+fn a_and_start_cannot_activate_a_hidden_card() {
+    let mut app = with_installations(14);
+    let ctx = egui::Context::default();
+    app.smoke_output = None;
+    frame(
+        &mut app,
+        &ctx,
+        vec![Action::Next, Action::AcceptReleased],
+        vec![],
+    );
+    let first = ctx.memory(|m| m.focused()).unwrap();
+    for _ in 1..14 {
+        frame(&mut app, &ctx, vec![Action::Down], vec![]);
+    }
+    for _ in 0..24 {
+        frame(&mut app, &ctx, vec![], vec![]);
+    }
+    ctx.memory_mut(|m| m.request_focus(first));
+    frame(&mut app, &ctx, vec![], vec![]);
+    assert!(app.play_shortcut.visible.is_none());
+    let mut input = egui::RawInput::default();
+    app.controller_input(&ctx, &mut input, vec![Action::Accept]);
+    assert!(!input.events.iter().any(|e| matches!(
+        e,
+        egui::Event::Key {
+            key: egui::Key::Enter,
+            ..
+        }
+    )));
+}
+
+#[test]
 fn long_libraries_scroll_the_focused_card_into_view() {
     let mut app = with_installations(14);
     let ctx = egui::Context::default();
