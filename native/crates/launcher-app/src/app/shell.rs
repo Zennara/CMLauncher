@@ -444,13 +444,7 @@ impl Launcher {
                 .inner;
         if let Some(family) = hints {
             let (painter, bounds) = sidebar;
-            prompts::sidebar(
-                &painter,
-                bounds,
-                family,
-                overflow,
-                content_page != Page::Play,
-            );
+            prompts::sidebar(&painter, bounds, family, overflow);
         }
         if self.page == Page::Install {
             let open = installation_form::window(root.ctx(), installation_form::Mode::New, |ui| {

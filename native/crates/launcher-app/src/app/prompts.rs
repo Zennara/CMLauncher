@@ -83,40 +83,27 @@ pub(super) fn start(p: &Painter, center: Pos2, family: Family) {
     }
 }
 
-fn face(p: &Painter, center: Pos2, family: Family, back: bool) {
+fn select_button(p: &Painter, center: Pos2, family: Family) {
     if family == Family::PlayStation {
         p.circle_filled(center, 10., Color32::from_gray(52));
-        if back {
-            p.circle_stroke(
-                center,
-                5.5,
-                Stroke::new(1.8, Color32::from_rgb(255, 126, 130)),
+        for y in [-4., 4.] {
+            p.line_segment(
+                [center - vec2(4., y), center + vec2(4., y)],
+                Stroke::new(2., Color32::from_rgb(128, 191, 255)),
             );
-        } else {
-            for y in [-4., 4.] {
-                p.line_segment(
-                    [center - vec2(4., y), center + vec2(4., y)],
-                    Stroke::new(2., Color32::from_rgb(128, 191, 255)),
-                );
-            }
         }
     } else {
         let color = match family {
-            Family::Xbox | Family::Steam if back => Color32::from_rgb(255, 125, 114),
             Family::Xbox | Family::Steam => Color32::from_rgb(137, 213, 112),
             _ => KEY,
         };
         p.circle_filled(center, 10., color);
-        let labels = match family {
-            Family::Nintendo => ["B", "A"],
-            Family::GameCube => ["A", "X"],
-            _ => ["A", "B"],
-        };
-        lettering(p, center, labels[usize::from(back)], INK);
+        let label = if family == Family::Nintendo { "B" } else { "A" };
+        lettering(p, center, label, INK);
     }
 }
 
-pub(super) fn sidebar(p: &Painter, bounds: Rect, family: Family, scroll: bool, back: bool) {
+pub(super) fn sidebar(p: &Painter, bounds: Rect, family: Family, scroll: bool) {
     let triggers = match family {
         Family::PlayStation | Family::Steam => ["L2", "R2"],
         Family::Nintendo => ["ZL", "ZR"],
@@ -156,14 +143,9 @@ pub(super) fn sidebar(p: &Painter, bounds: Rect, family: Family, scroll: bool, b
             p.circle_stroke(c, 10., Stroke::new(1.2, KEY));
             p.circle_filled(c, 8., KEY);
             lettering(p, c, "R", INK);
-        } else if back && rows == 2 {
-            face(p, hint(1, 1, "Back"), family, true);
         }
     }
     if rows >= 3 {
-        face(p, hint(0, 2, "Select"), family, false);
-        if back {
-            face(p, hint(1, 2, "Back"), family, true);
-        }
+        select_button(p, hint(0, 2, "Select"), family);
     }
 }

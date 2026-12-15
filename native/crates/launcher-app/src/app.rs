@@ -1491,20 +1491,12 @@ impl Launcher {
                         self.library_nav.close_popup(ctx);
                         egui::Popup::close_all(ctx);
                     }
+                    Action::Back if self.close_confirmation => self.close_confirmation = false,
                     Action::Back if self.updates.show_offer || self.installation_dialog_open() => {
                         self.dismiss_dialog();
                     }
-                    Action::Back => {
-                        self.page = match self.page {
-                            Page::ReduxPatchNotes | Page::ReduxLibrary => {
-                                Page::Port(Port::CmzRedux)
-                            }
-                            _ => Page::Play,
-                        };
-                        self.editing = None;
-                        self.delete_confirmation = None;
-                        self.close_confirmation = false;
-                    }
+                    // Back only dismisses overlays. Never forward it as Escape to a page.
+                    Action::Back => {}
                     _ => {
                         if let Some(event) = navigation_event(action) {
                             input.events.push(event);
@@ -1606,6 +1598,26 @@ mod tests {
     }
 
     #[test]
+    fn controller_back_dismisses_the_close_prompt_and_never_navigates() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.proceed_offline();
+        for page in [
+            Page::Play, Page::PatchNotes, Page::Changelog, Page::Resurrection,
+            Page::Port(Port::CmzRedux), Page::Library, Page::ReduxLibrary,
+            Page::ReduxPatchNotes, Page::Steam, Page::Settings,
+        ] {
+            let mut input = egui::RawInput { focused: true, ..Default::default() };
+            app.page = page;
+            app.close_confirmation = true;
+            app.controller_input(&ctx, &mut input, vec![Action::Back]);
+            assert!(!app.close_confirmation && app.page == page);
+            app.controller_input(&ctx, &mut input, vec![Action::Back]);
+            assert!(app.page == page && input.events.is_empty());
+        }
+    }
+
+    #[test]
     fn redux_starts_with_download_and_keeps_its_own_library() {
         let mut app = app();
         app.proceed_offline();
@@ -1627,7 +1639,7 @@ mod tests {
             },
             vec![Action::Back],
         );
-        assert!(app.page == Page::Port(Port::CmzRedux));
+        assert!(app.page == Page::ReduxPatchNotes);
         app.open_entry(Entry::Game(Game::Cmz));
         assert_eq!(app.entry(), Entry::Game(Game::Cmz));
     }

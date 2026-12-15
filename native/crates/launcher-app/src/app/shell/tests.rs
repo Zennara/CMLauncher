@@ -265,7 +265,8 @@ fn controller_hints_fit_the_minimum_window_and_keep_click_targets_stable() {
     app.shell_focus = ShellFocus::Controller;
     let hints = draw(&mut app, vec![]);
     assert!(hints["LB"].x < hints["Play"].x && hints["RB"].x > hints["Patch Notes"].x);
-    for label in ["LT", "RT", "Move", "Scroll", "Select", "Back"] {
+    assert!(!hints.contains_key("Back"));
+    for label in ["LT", "RT", "Move", "Scroll", "Select"] {
         let p = hints[label];
         assert!(
             p.x < 200. && p.y > 310. && p.y < hints["WHAT'S NEW"].y,
