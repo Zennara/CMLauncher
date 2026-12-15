@@ -137,7 +137,7 @@ fn select_button(p: &Painter, center: Pos2, family: Family) {
     }
 }
 
-pub(super) fn sidebar(p: &Painter, bounds: Rect, family: Family, scroll: bool) {
+pub(super) fn sidebar(p: &Painter, bounds: Rect, family: Family, scroll: bool, account: bool) {
     let triggers = match family {
         Family::PlayStation | Family::Steam => ["L2", "R2"],
         Family::Nintendo => ["ZL", "ZR"],
@@ -164,8 +164,28 @@ pub(super) fn sidebar(p: &Painter, bounds: Rect, family: Family, scroll: bool) {
         );
         c
     };
-    cap(p, hint(0, 0, "Up"), triggers[0], true);
-    cap(p, hint(1, 0, "Down"), triggers[1], true);
+    if account {
+        let center = hint(0, 0, "Back");
+        if family == Family::PlayStation {
+            p.circle_filled(center, 10., Color32::from_gray(52));
+            p.circle_stroke(
+                center,
+                5.5,
+                Stroke::new(2., Color32::from_rgb(255, 130, 130)),
+            );
+        } else {
+            let (label, color) = match family {
+                Family::Nintendo => ("A", KEY),
+                Family::Xbox | Family::Steam => ("B", Color32::from_rgb(248, 129, 119)),
+                _ => ("B", KEY),
+            };
+            p.circle_filled(center, 10., color);
+            lettering(p, center, label, INK);
+        }
+    } else {
+        cap(p, hint(0, 0, "Up"), triggers[0], true);
+        cap(p, hint(1, 0, "Down"), triggers[1], true);
+    }
     if rows >= 2 {
         let c = hint(0, 1, "Move");
         for size in [vec2(20., 7.), vec2(7., 20.)] {

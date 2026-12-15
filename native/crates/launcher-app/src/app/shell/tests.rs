@@ -15,14 +15,9 @@ fn press(app: &mut Launcher, action: Action) {
 }
 
 #[test]
-fn triggers_wrap_without_entering_the_account_and_select_opens_it() {
+fn triggers_wrap_without_entering_the_account() {
     let mut app = offline();
-    press(&mut app, Action::Account);
-    assert_eq!(app.page, Page::Steam);
-    press(&mut app, Action::SidebarUp);
-    assert_eq!(app.page, Page::Settings);
-    press(&mut app, Action::Account);
-    assert_eq!(app.page, Page::Steam);
+    app.page = Page::Settings;
     let order = [
         Page::Port(Port::CmzRedux),
         Page::Port(Port::CmwRedux),
@@ -55,6 +50,86 @@ fn triggers_wrap_without_entering_the_account_and_select_opens_it() {
         press(&mut app, Action::SidebarUp);
         assert_eq!(app.page, page);
     }
+}
+
+#[test]
+fn select_and_back_restore_the_exact_page_while_triggers_stay_in_account() {
+    let mut app = offline();
+    app.select_game(Game::Cmw);
+    for page in [
+        Page::Library,
+        Page::PatchNotes,
+        Page::Port(Port::CmzRedux),
+        Page::ReduxLibrary,
+        Page::ReduxPatchNotes,
+        Page::Changelog,
+        Page::Resurrection,
+        Page::Settings,
+    ] {
+        app.page = page;
+        for close in [Action::Back, Action::Account] {
+            press(&mut app, Action::Account);
+            assert_eq!(app.page, Page::Steam);
+            for key in [
+                Action::SidebarUp,
+                Action::SidebarDown,
+                Action::Next,
+                Action::Previous,
+            ] {
+                press(&mut app, key);
+                assert_eq!(app.page, Page::Steam);
+            }
+            press(&mut app, close);
+            assert_eq!(app.page, page);
+            assert_eq!(app.game, Game::Cmw);
+            assert_eq!(app.account_return, None);
+            press(&mut app, Action::Back);
+            assert_eq!(app.page, page);
+        }
+    }
+}
+
+#[test]
+fn a_late_sign_in_prompt_returns_to_the_current_tab_without_resuming_install() {
+    let mut app = offline();
+    app.page = Page::ReduxLibrary;
+    app.redux.resume_install = true;
+    app.open_account();
+    app.open_section(Section::Settings);
+    app.challenge = Some(crate::app::Challenge {
+        id: "test".into(),
+        method: "approval".into(),
+        message: String::new(),
+    });
+    app.open_account();
+    app.open_account();
+    press(&mut app, Action::Back);
+    assert_eq!(app.page, Page::Settings);
+    assert!(app.challenge.is_none() && !app.redux.resume_install);
+}
+
+#[test]
+fn signed_in_account_shows_back_instead_of_triggers_and_closes_prompts_first() {
+    let mut app = offline();
+    app.offline_mode = false;
+    app.signed_in = true;
+    app.page = Page::ReduxLibrary;
+    press(&mut app, Action::Account);
+    let output = sidebar_frame(&mut app, &egui::Context::default(), vec![]);
+    let hint = |label: &str| {
+        output.shapes.iter().any(|s| {
+            matches!(&s.shape,
+        egui::Shape::Text(t) if t.pos.x < 200. && t.galley.text() == label)
+        })
+    };
+    assert!(hint("Back") && !hint("LT") && !hint("RT"));
+    app.close_confirmation = true;
+    press(&mut app, Action::Back);
+    assert!(!app.close_confirmation);
+    assert_eq!(app.page, Page::Steam);
+    press(&mut app, Action::Back);
+    assert_eq!(app.page, Page::ReduxLibrary);
+    assert!(app.signed_in);
 }
 
 fn sidebar_frame(
@@ -106,6 +181,8 @@ fn account_row_highlights_and_opens_from_the_edge_without_a_dropdown() {
     }
     assert_eq!(app.page, Page::Steam);
     assert!(!egui::Popup::is_any_open(&ctx));
+    press(&mut app, Action::Back);
+    assert_eq!(app.page, Page::Play);
 }
 
 #[test]

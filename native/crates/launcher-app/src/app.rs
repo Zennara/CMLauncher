@@ -163,6 +163,7 @@ pub struct Launcher {
     store: LauncherStore,
     game: Game,
     page: Page,
+    account_return: Option<Page>,
     installations: Vec<Installation>,
     cached: Vec<String>,
     steam_installs: Vec<SteamInstall>,
@@ -288,6 +289,7 @@ impl Launcher {
             store,
             game: Game::Cmz,
             page: Page::Play,
+            account_return: None,
             installations: vec![],
             cached: vec![],
             steam_installs: vec![],
@@ -715,7 +717,7 @@ impl Launcher {
                         method: event.method,
                         message: event.message,
                     });
-                    self.page = Page::Steam;
+                    self.open_account();
                 }
                 "progress" => {
                     self.progress = (event.completed, event.total);
@@ -1495,11 +1497,14 @@ impl Launcher {
             {
                 continue;
             } else {
+                let shell_ready = self.shell_input_available() && !egui::Popup::is_any_open(ctx);
                 match action {
-                    Action::Account if self.system_keyboard_active() || self.operation_progress_open() => {}
+                    Action::Back if !shell_ready || self.page != Page::Steam => self.dismiss_overlay(ctx),
+                    Action::Back | Action::Account
+                        if self.system_keyboard_active() || self.operation_progress_open() => {}
                     Action::Previous | Action::Next | Action::SidebarUp | Action::SidebarDown
-                    | Action::Account => {
-                        if self.shell_input_available() && !egui::Popup::is_any_open(ctx) {
+                    | Action::Account | Action::Back => {
+                        if shell_ready {
                             self.navigate_shell(action);
                         }
                     }
@@ -1509,7 +1514,6 @@ impl Launcher {
                             // Keep normal focus traversal to Cancel during downloads.
                             && self.available()
                             && self.library_nav.navigate(ctx, self.page, action) => {}
-                    Action::Back => self.dismiss_overlay(ctx),
                     _ => {
                         if let Some(event) = navigation_event(action) {
                             input.events.push(event);
@@ -1611,7 +1615,7 @@ mod tests {
     }
 
     #[test]
-    fn controller_back_dismisses_the_close_prompt_and_never_navigates() {
+    fn controller_back_dismisses_the_close_prompt_and_stays_put_without_a_return_page() {
         let mut app = app();
         let ctx = egui::Context::default();
         app.proceed_offline();

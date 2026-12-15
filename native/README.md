@@ -211,10 +211,10 @@ Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
 - Button icons use the controller type reported by SDL3. A keyboard press or
   mouse click hides the prompts. Steam Input may report a virtual Xbox controller.
 - LB and RB cycle through Play, Installations and Patch Notes on games with tabs.
-- Select (View, Share/Create or −) opens Steam Account. You can also click
-  anywhere on the account row.
+- Select (View, Share/Create or −) or a click on the account row opens Steam
+  Account. Press Select again or B to return to the previous game and tab.
 - LT and RT cycle through the games, What's New and Settings, wrapping at
-  either end. From Steam Account, LT opens Settings and RT opens CMZ Redux.
+  either end. They stay inactive while Steam Account is open.
 - Press A on a text field or tap it on a touchscreen to open the keyboard.
   In controller mode, clicking an installation name also opens the keyboard.
   Navigating past a field or clicking in mouse mode leaves it closed. B dismisses it.

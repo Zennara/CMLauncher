@@ -232,6 +232,7 @@ impl Launcher {
         self.username = event.username.clone();
         self.steam_id = event.steam_id.clone();
         self.accept_profile(&event);
+        self.account_return = None;
         self.page = Page::Play;
         self.persistence_notice = "Saving login securely...".into();
         if self.account_io_enabled && !event.refresh_token.is_empty() && !event.username.is_empty()
@@ -301,6 +302,7 @@ impl Launcher {
         self.avatar_hash.clear();
         self.steam_id.clear();
         self.persona_name.clear();
+        self.account_return = None;
         self.page = Page::Play;
         self.error = None;
     }

@@ -300,7 +300,7 @@ impl Launcher {
                 .clicked()
         {
             self.redux.resume_install = true;
-            self.page = Page::Steam;
+            self.open_account();
         }
         if self.redux.needs_windows_audio {
             let link = ui.hyperlink_to(

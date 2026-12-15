@@ -118,9 +118,19 @@ impl Launcher {
         }
     }
 
+    pub(super) fn open_account(&mut self) {
+        if self.page != Page::Steam {
+            self.account_return = (self.signed_in || self.offline_mode).then_some(self.page);
+            self.page = Page::Steam;
+        }
+    }
+
     fn open_section(&mut self, section: Section) {
+        if section != Section::Account {
+            self.account_return = None;
+        }
         match section {
-            Section::Account => self.page = Page::Steam,
+            Section::Account => self.open_account(),
             Section::Product(entry) => self.open_entry(entry),
             Section::WhatsNew => {
                 self.page = Page::Changelog;
@@ -133,6 +143,14 @@ impl Launcher {
     pub(super) fn navigate_shell(&mut self, action: Action) {
         let section = self.section();
         match action {
+            Action::Back | Action::Account if section == Section::Account => {
+                let Some(page) = self.account_return.take() else { return };
+                if self.qr_sign_in.is_some() || self.challenge.is_some() {
+                    self.cancel();
+                }
+                self.redux.resume_install = false;
+                self.page = page;
+            }
             Action::Account => self.open_section(Section::Account),
             Action::Previous | Action::Next => {
                 let Some(&(page, _)) = adjacent(section.tabs(), action == Action::Next, |tab| {
@@ -145,14 +163,10 @@ impl Launcher {
             Action::SidebarUp | Action::SidebarDown => {
                 let order = &Section::TRIGGER_ORDER;
                 let down = action == Action::SidebarDown;
-                let next = match section {
-                    Section::Account if down => order.first(),
-                    Section::Account => order.last(),
-                    _ => adjacent(order, down, |s| *s == section),
+                let Some(&next) = adjacent(order, down, |s| *s == section) else {
+                    return;
                 };
-                if let Some(&next) = next {
-                    self.open_section(next);
-                }
+                self.open_section(next);
             }
             _ => return,
         }
@@ -456,7 +470,7 @@ impl Launcher {
                 .inner;
         if let Some(family) = hints {
             let (painter, bounds) = sidebar;
-            prompts::sidebar(&painter, bounds, family, overflow);
+            prompts::sidebar(&painter, bounds, family, overflow, self.page == Page::Steam);
         }
         if self.page == Page::Install {
             let open = installation_form::window(root.ctx(), installation_form::Mode::New, |ui| {
