@@ -263,7 +263,14 @@ impl Launcher {
             self.finish_keyboard(ctx, Outcome::Cancel);
         }
         if let Some((editor, keyboard)) = &mut self.keyboard.builtin {
-            if let Some(outcome) = keyboard.show(ctx, editor.field.label()) {
+            let family = if self.smoke_output.is_some() {
+                Some(crate::controller::Family::Xbox)
+            } else if self.shell_focus != super::ShellFocus::Standard {
+                self.controller.family()
+            } else {
+                None
+            };
+            if let Some(outcome) = keyboard.show(ctx, editor.field.label(), family) {
                 self.finish_keyboard(ctx, outcome);
             }
         }

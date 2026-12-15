@@ -1427,7 +1427,7 @@ impl Launcher {
             self.controller.reset();
             self.cancel_keyboard_request();
             self.keyboard.accept_held = false;
-            if let Some((_, keyboard)) = &mut self.keyboard.builtin { keyboard.clear_reveal(); }
+            if let Some((_, keyboard)) = &mut self.keyboard.builtin { keyboard.focus_lost(); }
             return;
         }
         // Inspect real input before adding our own Tab and Enter events.
@@ -2007,7 +2007,7 @@ mod tests {
 
 impl eframe::App for Launcher {
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
-        let actions = self.controller.poll();
+        let actions = self.controller.poll(self.keyboard.builtin.is_some());
         self.controller_input(ctx, input, actions);
         self.clear_keyboard_events(ctx, input);
     }

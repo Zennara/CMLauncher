@@ -42,6 +42,8 @@ pub enum Action {
     Start,
     Back,
     Backspace,
+    // Polling may drain multiple clicks together after a slow frame.
+    RightStick(u32, Duration),
     Previous,
     Next,
     SidebarUp,
@@ -61,7 +63,7 @@ impl Controller {
         }
     }
 
-    pub fn poll(&mut self) -> Vec<Action> {
+    pub fn poll(&mut self, keyboard_open: bool) -> Vec<Action> {
         // Only initialize SDL on the event-loop thread, when input is requested.
         if self.pads.is_none() && self.error.is_none() {
             self.pads = Gamepads::open();
@@ -69,7 +71,9 @@ impl Controller {
                 self.error = Some("Controller input unavailable. Keyboard, mouse and Steam Input keyboard mappings still work.".into());
             }
         }
-        self.pads.as_mut().map_or_else(Vec::new, Gamepads::poll)
+        self.pads
+            .as_mut()
+            .map_or_else(Vec::new, |pads| pads.poll(keyboard_open))
     }
 
     pub fn family(&self) -> Option<Family> {
@@ -138,7 +142,7 @@ impl Gamepads {
         }
     }
 
-    fn poll(&mut self) -> Vec<Action> {
+    fn poll(&mut self, keyboard_open: bool) -> Vec<Action> {
         let now = Instant::now();
         let mut actions = Vec::new();
         let mut event = SDL_Event::default();
@@ -185,8 +189,16 @@ impl Gamepads {
                 SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_BUTTON_UP => {
                     let button = unsafe { event.gbutton };
                     if let Some(pad) = self.devices.iter_mut().find(|pad| pad.id == button.which) {
-                        if let Some(action) = button_action(SDL_GamepadButton(button.button.into()))
-                        {
+                        let key = SDL_GamepadButton(button.button.into());
+                        let action = if keyboard_open && key == SDL_GAMEPAD_BUTTON_RIGHT_STICK {
+                            Some(Action::RightStick(
+                                pad.id.0,
+                                Duration::from_nanos(button.timestamp),
+                            ))
+                        } else {
+                            button_action(key)
+                        };
+                        if let Some(action) = action {
                             if button.down {
                                 self.active = Some(pad.id);
                             }
@@ -475,7 +487,7 @@ mod tests {
             assert_ne!(id.0, 0);
             let stick = SDL_OpenJoystick(id);
             assert!(!stick.is_null());
-            pads.poll();
+            pads.poll(false);
             assert!(pads.devices.iter().any(|pad| pad.id == id));
             for value in [i16::MAX, 0] {
                 assert!(SDL_SetJoystickVirtualAxis(
@@ -484,7 +496,7 @@ mod tests {
                     value
                 ));
                 SDL_UpdateGamepads();
-                pads.poll();
+                pads.poll(false);
                 let active = pads.active_pad().unwrap();
                 assert_eq!(active.id.0, id.0);
                 assert_eq!(active.input.scroll, if value == 0 { 0. } else { 1. });
@@ -498,7 +510,7 @@ mod tests {
                     assert!(SDL_SetJoystickVirtualAxis(stick, axis.0, value));
                     SDL_UpdateGamepads();
                 }
-                assert!(pads.poll().contains(&expected));
+                assert!(pads.poll(false).contains(&expected));
             }
             for pressed in [true, false] {
                 assert!(SDL_SetJoystickVirtualButton(
@@ -508,7 +520,25 @@ mod tests {
                 ));
                 SDL_UpdateGamepads();
             }
-            assert!(pads.poll().contains(&Action::Backspace));
+            assert!(pads.poll(false).contains(&Action::Backspace));
+            for keyboard_open in [false, true] {
+                pads.active = None;
+                for pressed in [true, false, true, false] {
+                    assert!(SDL_SetJoystickVirtualButton(
+                        stick,
+                        SDL_GAMEPAD_BUTTON_RIGHT_STICK.0,
+                        pressed
+                    ));
+                    SDL_UpdateGamepads();
+                }
+                let clicks = pads
+                    .poll(keyboard_open)
+                    .into_iter()
+                    .filter(|a| matches!(a, Action::RightStick(source, _) if *source == id.0))
+                    .count();
+                assert_eq!(clicks, if keyboard_open { 2 } else { 0 });
+                assert_eq!(pads.active.map(|pad| pad.0), keyboard_open.then_some(id.0));
+            }
             for pressed in [true, false] {
                 assert!(SDL_SetJoystickVirtualButton(
                     stick,
@@ -518,19 +548,22 @@ mod tests {
                 SDL_UpdateGamepads();
             }
             assert_eq!(
-                pads.poll().iter().filter(|&&a| a == Action::Start).count(),
+                pads.poll(false)
+                    .iter()
+                    .filter(|&&a| a == Action::Start)
+                    .count(),
                 1
             );
-            assert!(!pads.poll().contains(&Action::Start));
+            assert!(!pads.poll(false).contains(&Action::Start));
             assert!(SDL_SetJoystickVirtualButton(
                 stick,
                 SDL_GAMEPAD_BUTTON_SOUTH.0,
                 true
             ));
-            assert!(pads.poll().contains(&Action::Accept));
+            assert!(pads.poll(false).contains(&Action::Accept));
             SDL_CloseJoystick(stick);
             assert!(SDL_DetachVirtualJoystick(id));
-            assert!(pads.poll().contains(&Action::AcceptReleased));
+            assert!(pads.poll(false).contains(&Action::AcceptReleased));
             assert!(!pads.devices.iter().any(|pad| pad.id == id));
             assert!(pads.active_pad().is_none());
         }
@@ -541,6 +574,8 @@ mod tests {
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_WEST), None);
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_START), Some(Action::Start));
         assert!(navigation_event(Action::Start).is_none());
+        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_RIGHT_STICK), None);
+        assert!(navigation_event(Action::RightStick(0, Duration::ZERO)).is_none());
         assert_eq!(
             button_action(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER),
             Some(Action::Previous)

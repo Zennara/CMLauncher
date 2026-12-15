@@ -212,8 +212,10 @@ Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
   Moving through the form or clicking with a mouse leaves it closed. B dismisses it.
   In Settings, System tries the desktop keyboard and falls back to Built-In.
   Choose Built-In to use the launcher keyboard directly or None to disable it.
-  In the built-in keyboard, A types, Y deletes, LB inserts a space, RB toggles
-  uppercase and B closes it. Mouse and touch input remain available.
+  In the built-in keyboard, A types, Y deletes, LB inserts a space and B closes it.
+  Click the right stick (RS or R3) once for Shift or twice within 300 ms for
+  Caps Lock. Click again to turn Caps Lock off. RB still toggles Shift.
+  Mouse and touch input remain available.
 - Steam+X can also open Steam's keyboard.
 
 The launcher being Linux-native does not make the original games Linux-native.

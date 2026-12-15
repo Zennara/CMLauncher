@@ -1,9 +1,10 @@
-use crate::controller::Action;
+use crate::controller::{Action, Family};
 use eframe::egui::{
     self,
     text::{CCursor, CCursorRange},
     Color32, RichText,
 };
+use std::time::Duration;
 
 const LETTERS: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm,.?"];
 const SYMBOLS: [[&str; 3]; 2] = [
@@ -11,6 +12,7 @@ const SYMBOLS: [[&str; 3]; 2] = [
     ["1234567890", ";:\"'<>,./", "`~\\|€£¥§+?"],
 ];
 const DIGITS: &str = "1234567890";
+const DOUBLE_TAP: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Copy)]
 enum Key {
@@ -37,7 +39,20 @@ impl Key {
         }
     }
 
-    fn label(self, symbols: bool) -> String {
+    fn label(self, symbols: bool, caps: bool, family: Option<Family>) -> String {
+        if let Some(family) = family {
+            let stick = if family == Family::PlayStation {
+                "R3"
+            } else {
+                "RS"
+            };
+            match self {
+                Self::Caps if caps => return format!("{stick} Caps"),
+                Self::Caps => return format!("{stick} x2 Caps"),
+                Self::Shift if !caps => return format!("{stick} Shift"),
+                _ => {}
+            }
+        }
         match self {
             Self::Character(c, _) => return c.to_string(),
             Self::Caps => "Caps Lock",
@@ -66,6 +81,7 @@ pub(super) struct Keyboard {
     column: usize,
     caps: bool,
     shift: bool,
+    rs_tap: Option<(u32, Duration)>,
     symbols: bool,
     secret: bool,
     eye_selected: bool,
@@ -87,6 +103,7 @@ impl Keyboard {
             column: 0,
             caps: false,
             shift: false,
+            rs_tap: None,
             symbols: false,
             secret,
             eye_selected: false,
@@ -94,6 +111,25 @@ impl Keyboard {
             selection_changed: true,
             first_frame: true,
             submit_requested: false,
+        }
+    }
+
+    fn stick_shift(&mut self, device: u32, now: Duration) {
+        let gap = self
+            .rs_tap
+            .take()
+            .filter(|(id, _)| *id == device)
+            .and_then(|(_, first)| now.checked_sub(first));
+        if self.caps {
+            self.caps = false;
+            self.shift = false;
+        } else if gap.is_some_and(|elapsed| elapsed <= DOUBLE_TAP) {
+            self.shift = false;
+            self.caps = true;
+        } else {
+            // Shift must work immediately, even if the next key is typed very quickly.
+            self.shift = !self.shift;
+            self.rs_tap = Some((device, now));
         }
     }
 
@@ -136,6 +172,10 @@ impl Keyboard {
     }
 
     pub fn action(&mut self, action: Action) -> Option<Outcome> {
+        if let Action::RightStick(device, when) = action {
+            self.stick_shift(device, when);
+            return None;
+        }
         let rows = self.rows();
         match action {
             Action::Back => return Some(Outcome::Cancel),
@@ -171,8 +211,9 @@ impl Keyboard {
         None
     }
 
-    pub fn clear_reveal(&mut self) {
+    pub fn focus_lost(&mut self) {
         self.controller_reveal = false;
+        self.rs_tap = None;
     }
 
     pub fn request_submit(&mut self) {
@@ -180,6 +221,7 @@ impl Keyboard {
     }
 
     fn apply_key(&mut self, key: Key, use_digit: bool) -> Option<Outcome> {
+        self.rs_tap = None;
         let [start, end] = self.selection.sorted_cursors().map(|cursor| cursor.index.0);
         let length = self.draft.chars().count();
         let (start, end) = (start.min(length), end.min(length));
@@ -250,7 +292,12 @@ impl Keyboard {
             .replace_range(range, new.map_or("", |c| c.encode_utf8(&mut buf)));
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, field_name: &str) -> Option<Outcome> {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        field_name: &str,
+        family: Option<Family>,
+    ) -> Option<Outcome> {
         let rows = self.rows();
         let mut chosen = None;
         let result = egui::Modal::new(egui::Id::unique("built-in-keyboard")).show(ctx, |ui| {
@@ -287,6 +334,10 @@ impl Keyboard {
                     .desired_width(width)
                     .show(ui)
             };
+            if editor.response.changed() {
+                self.rs_tap = None;
+                self.shift = false;
+            }
             if let Some(selection) = editor.cursor_range {
                 self.selection = selection;
             }
@@ -306,14 +357,22 @@ impl Keyboard {
                             !self.eye_selected && (self.row, self.column) == (row, column);
                         let toggled = matches!(key, Key::Caps) && self.caps
                             || matches!(key, Key::Shift) && self.shift;
-                        let mut button =
-                            egui::Button::new(RichText::new(key.label(self.symbols)).size(13.))
-                                .truncate()
-                                .selected(selected || toggled);
+                        let mut button = egui::Button::new(
+                            RichText::new(key.label(self.symbols, self.caps, family)).size(13.),
+                        )
+                        .truncate()
+                        .selected(selected || toggled);
                         if matches!(key, Key::Enter) {
                             button = button.fill(Color32::from_rgb(183, 28, 28));
                         }
                         let response = ui.add_sized([columns * key.width(), height], button);
+                        if toggled {
+                            let rect = response.rect.shrink(3.);
+                            ui.painter().line_segment(
+                                [rect.left_bottom(), rect.right_bottom()],
+                                egui::Stroke::new(2., Color32::WHITE),
+                            );
+                        }
                         if let Key::Character(_, Some(digit)) = key {
                             ui.painter().text(
                                 response.rect.left_top() + egui::vec2(4., 1.),
@@ -416,6 +475,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stick_shift_types_once_and_caps_lock_lasts_until_the_next_click() {
+        let mut keyboard = Keyboard::new(String::new(), false);
+        keyboard.action(Action::RightStick(1, Duration::ZERO));
+        assert!(keyboard.shift && !keyboard.caps);
+        keyboard.action(Action::Accept);
+        keyboard.action(Action::Accept);
+        assert_eq!(keyboard.draft, "Qq");
+        let now = Duration::from_millis(50);
+        keyboard.action(Action::RightStick(1, now));
+        assert!(keyboard.shift && !keyboard.caps);
+        keyboard.action(Action::RightStick(1, now + DOUBLE_TAP));
+        assert!(!keyboard.shift && keyboard.caps);
+        keyboard.action(Action::Accept);
+        keyboard.action(Action::Accept);
+        keyboard.action(Action::RightStick(1, Duration::from_secs(1)));
+        assert!(!keyboard.shift && !keyboard.caps);
+        keyboard.action(Action::Accept);
+        assert_eq!(keyboard.draft, "QqQQq");
+    }
+
+    #[test]
+    fn separate_clicks_and_intervening_actions_do_not_lock_caps() {
+        let mut keyboard = Keyboard::new(String::new(), true);
+        keyboard.action(Action::RightStick(1, Duration::ZERO));
+        keyboard.action(Action::RightStick(1, DOUBLE_TAP + Duration::from_millis(1)));
+        let now = Duration::from_secs(1);
+        assert!(!keyboard.caps && !keyboard.shift);
+        keyboard.focus_lost();
+        keyboard.stick_shift(1, now);
+        assert!(keyboard.shift && !keyboard.caps);
+        keyboard.action(Action::Previous);
+        keyboard.stick_shift(1, now);
+        assert!(keyboard.shift && !keyboard.caps);
+        keyboard.action(Action::Next);
+        assert!(!keyboard.shift && !keyboard.caps);
+        keyboard.stick_shift(1, now);
+        assert!(keyboard.shift && !keyboard.caps);
+        keyboard.stick_shift(2, now);
+        assert!(!keyboard.caps);
+    }
+
+    #[test]
     fn caps_shift_and_selection_edit_the_draft_without_submitting_a_form() {
         let mut keyboard = Keyboard::new("éx".into(), false);
         keyboard.apply_key(Key::Caps, false);
@@ -440,7 +541,7 @@ mod tests {
         keyboard.action(Action::AcceptReleased);
         assert!(!keyboard.controller_reveal);
         keyboard.action(Action::Accept);
-        keyboard.clear_reveal();
+        keyboard.focus_lost();
         assert!(!keyboard.controller_reveal);
         assert!(matches!(
             keyboard.action(Action::Back),
