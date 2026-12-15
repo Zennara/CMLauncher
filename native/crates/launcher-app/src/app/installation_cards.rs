@@ -2,6 +2,7 @@ use super::{
     assets::Artwork,
     prompts::{self, Glyph},
     shell::{PlayShortcut, ACCENT},
+    Action,
 };
 use eframe::egui::{self, Color32, RichText};
 
@@ -17,33 +18,22 @@ pub(super) enum LibraryAction {
 pub(super) fn library_header(
     ui: &mut egui::Ui,
     enabled: bool,
-    nav: &mut Navigation,
-    refresh: bool,
+    nav: &Navigation,
+    shortcut: Option<Action>,
 ) -> Option<LibraryAction> {
     let mut action = None;
-    let mut row = Row::default();
-    let header = ui.horizontal(|ui| {
+    ui.horizontal(|ui| {
         ui.heading("Installations");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_enabled_ui(enabled, |ui| {
-                if row
-                    .track(1, ui.add(primary_button("New Installation")))
-                    .clicked()
-                {
-                    action = Some(LibraryAction::New);
-                }
-                let button =
-                    prompts::button(ui, nav.hints, Glyph::North, "Refresh", enabled, false);
-                if button.clicked() || (refresh && button.enabled()) {
-                    action = Some(LibraryAction::Refresh);
-                }
-                if !nav.controller {
-                    row.track(0, button);
-                }
-            });
+            let new = prompts::button(ui, nav.hints, Glyph::West, "New Installation", enabled, true);
+            let refresh = prompts::button(ui, nav.hints, Glyph::North, "Refresh", enabled, false);
+            if new.clicked() || (new.enabled() && shortcut == Some(Action::West)) {
+                action = Some(LibraryAction::New);
+            } else if refresh.clicked() || (refresh.enabled() && shortcut == Some(Action::North)) {
+                action = Some(LibraryAction::Refresh);
+            }
         });
     });
-    nav.row(row, &header.response, false);
     ui.add_space(12.);
     action
 }
@@ -187,11 +177,11 @@ impl InstallationCard<'_> {
                                 let name = RichText::new(self.name).size(16.).color(Color32::WHITE);
                                 let selectable =
                                     self.enabled || !matches!(self.kind, CardKind::Redux);
-                                let title = ui.add_enabled(
-                                    selectable,
-                                    egui::Button::selectable(false, name).truncate(),
-                                );
-                                if row.track(0, title).clicked() {
+                                let mut title = egui::Button::selectable(false, name).truncate();
+                                if nav.controller {
+                                    title = title.sense(egui::Sense::CLICK);
+                                }
+                                if ui.add_enabled(selectable, title).clicked() {
                                     action = Some(CardAction::Select);
                                 }
                                 ui.add(
@@ -220,8 +210,13 @@ impl InstallationCard<'_> {
                     },
                 );
             });
+        let moving_here = nav.targets(&row);
         if nav.row(row, &card.response, self.selected) {
             if nav.controller {
+                // Select once per move. An idle frame must never retry a failed disk write.
+                if moving_here && self.enabled && !self.selected && action.is_none() {
+                    action = Some(CardAction::Select);
+                }
                 ui.painter().rect_stroke(
                     card.response.rect,
                     3.,
@@ -242,6 +237,9 @@ impl InstallationCard<'_> {
                     action = Some(CardAction::Primary);
                 }
             }
+        }
+        if action == Some(CardAction::Select) {
+            nav.select_current_row();
         }
         ui.add_space(2.);
         action
@@ -267,7 +265,7 @@ mod tests {
             egui::CentralPanel::default().show(root, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let mut nav = Navigation::default();
-                    library_header(ui, true, &mut nav, false);
+                    library_header(ui, true, &nav, None);
                     for (kind, name) in
                         [(CardKind::Original, "Original"), (CardKind::Redux, "Redux")]
                     {

@@ -202,10 +202,10 @@ Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
 
 - Use the D-pad or left stick to navigate the main area. A selects. B or Escape closes
   the open menu, dialog or keyboard and leaves the current tab selected.
-- In Installations, Up and Down select a whole row. Left and Right move among
-  its actions. The controller layout replaces the bottom picker and Play bar
-  with a Start prompt on the highlighted row. Y refreshes installations or
-  the current game's patch notes.
+- In Installations, Up and Down select an installation immediately and focus
+  its primary action. Left and Right move between the row's available actions.
+  X opens New Installation. Y refreshes installations or the current game's
+  patch notes. Start plays the selected installation when Play is visible.
 - When editing a Redux installation, Select opens the installation folder,
   Y refreshes versions, B cancels and Start saves. Use the D-pad or left stick
   to move through the fields or the icon grid. The right stick scrolls the grid.

@@ -12,13 +12,8 @@ impl Row {
         response
     }
 
-    fn nearest(&self, column: usize) -> Option<Id> {
-        self.0
-            .iter()
-            .enumerate()
-            .filter_map(|(i, id)| id.map(|id| (i.abs_diff(column), id)))
-            .min_by_key(|&(distance, _)| distance)
-            .map(|(_, id)| id)
+    fn first(&self) -> Option<Id> {
+        self.0.iter().flatten().next().copied()
     }
 }
 
@@ -41,7 +36,7 @@ impl Navigation {
     pub(in crate::app) fn begin(
         &mut self,
         page: Page,
-        enter: bool,
+        focus_selected: bool,
         controller: bool,
         hints: Option<crate::controller::Family>,
     ) {
@@ -52,21 +47,25 @@ impl Navigation {
         self.page = Some(page);
         self.controller = controller;
         self.hints = hints;
-        self.enter_library = enter;
+        self.enter_library = focus_selected;
         self.rows.clear();
         self.selected = None;
         self.choices.clear();
         self.bar = Row::default();
     }
 
+    pub(super) fn targets(&self, row: &Row) -> bool {
+        self.scroll_to.is_some_and(|id| row.0.contains(&Some(id)))
+    }
+
     pub(in crate::app) fn row(&mut self, row: Row, bounds: &Response, selected: bool) -> bool {
         if self.enter_library && selected {
-            if let Some(id) = row.0[0] {
+            if let Some(id) = row.first() {
                 bounds.ctx.memory_mut(|m| m.request_focus(id));
                 self.scroll_to = Some(id);
             }
         }
-        if self.scroll_to.is_some_and(|id| row.0.contains(&Some(id))) {
+        if self.targets(&row) {
             bounds.scroll_to_me(None);
             self.scroll_to = None;
         }
@@ -77,10 +76,15 @@ impl Navigation {
             selected
         };
         if selected {
-            self.selected = Some(self.rows.len());
+            self.selected.get_or_insert(self.rows.len());
         }
         self.rows.push(row);
         focused
+    }
+
+    pub(super) fn select_current_row(&mut self) {
+        // A direction can arrive immediately after a click, before another UI pass.
+        self.selected = self.rows.len().checked_sub(1);
     }
 
     pub(in crate::app) fn choice(&mut self, item: Response, selected: bool) -> bool {
@@ -117,17 +121,25 @@ impl Navigation {
         }
     }
 
-    pub(in crate::app) fn reveal_hidden_row(&mut self, ctx: &egui::Context, page: Page) -> bool {
-        if self.page != Some(page) || !self.controller || egui::Popup::is_any_open(ctx) {
+    pub(in crate::app) fn focused_action(&self, ctx: &egui::Context) -> Option<Id> {
+        let id = ctx.memory(|m| m.focused())?;
+        self.rows
+            .iter()
+            .any(|row| row.0.contains(&Some(id)))
+            .then_some(id)
+    }
+
+    pub(in crate::app) fn guard_accept(&mut self, ctx: &egui::Context, page: Page) -> bool {
+        if !matches!(page, Page::Library | Page::ReduxLibrary) || egui::Popup::is_any_open(ctx) {
             return false;
         }
-        let Some(id) = ctx.memory(|m| m.focused()) else {
-            return false;
+        // A must never activate a header or a name left focused by keyboard input.
+        let Some(id) = self.focused_action(ctx).filter(|_| self.page == Some(page)) else {
+            return true;
         };
-        if self.rows.iter().any(|row| row.0.contains(&Some(id)))
-            && ctx
-                .read_response(id)
-                .is_some_and(|r| !r.interact_rect.contains(r.rect.center()))
+        if ctx
+            .read_response(id)
+            .is_none_or(|r| !r.interact_rect.contains(r.rect.center()))
         {
             self.scroll_to = Some(id);
             return true;
@@ -142,7 +154,8 @@ impl Navigation {
         action: Action,
     ) -> bool {
         if self.page != Some(page) {
-            return false;
+            return matches!(page, Page::Library | Page::ReduxLibrary)
+                && !egui::Popup::is_any_open(ctx);
         }
         let focused = ctx.memory(|m| m.focused());
         let target = if egui::Popup::is_any_open(ctx) {
@@ -173,7 +186,7 @@ impl Navigation {
     }
 
     fn neighbor(&self, focused: Option<Id>, action: Action) -> Option<Id> {
-        // Vertical movement lands on the whole card. Row actions never carry over.
+        // A new row starts at its primary action, even when leaving Folder or More.
         let Some((index, column)) = self
             .rows
             .iter()
@@ -182,23 +195,20 @@ impl Navigation {
                 let column = row.0.iter().position(|id| id.is_some() && *id == focused)?;
                 Some((index, column))
             })
-            .or_else(|| self.selected.map(|index| (index, 0)))
+            .or_else(|| {
+                let index = self.selected?;
+                let column = self.rows[index].0.iter().position(Option::is_some)?;
+                Some((index, column))
+            })
         else {
-            return self.rows.iter().find_map(|row| row.nearest(0));
+            return self.rows.iter().find_map(Row::first);
         };
         let row = &self.rows[index];
         match action {
             Action::Left => row.0[..column].iter().rev().flatten().next().copied(),
             Action::Right => row.0[column + 1..].iter().flatten().next().copied(),
-            Action::Up => self.rows[..index]
-                .iter()
-                .rev()
-                .find_map(|row| row.nearest(0)),
-            Action::Down => self
-                .rows
-                .iter()
-                .skip(index + 1)
-                .find_map(|row| row.nearest(0)),
+            Action::Up => self.rows[..index].iter().rev().find_map(Row::first),
+            Action::Down => self.rows.iter().skip(index + 1).find_map(Row::first),
             _ => None,
         }
     }

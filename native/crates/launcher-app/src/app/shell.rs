@@ -410,8 +410,16 @@ impl Launcher {
         let enter_page = self.shell_focus == ShellFocus::EnterPage;
         let card_navigation = controller_active
             && matches!(content_page, Page::Library | Page::ReduxLibrary | Page::Install);
-        self.library_nav.begin(content_page, enter_page, card_navigation, hints);
-        if enter_page {
+        // Restore focus after mouse input or a dialog, only when the list owns input.
+        let focus_selected = card_navigation
+            && self.shell_input_available()
+            && self.available()
+            && !self.system_keyboard_active()
+            && !egui::Popup::is_any_open(root.ctx())
+            && (enter_page || self.library_nav.focused_action(root.ctx()).is_none());
+        self.library_nav
+            .begin(content_page, focus_selected, card_navigation, hints);
+        if enter_page || focus_selected {
             self.shell_focus = ShellFocus::Controller;
             root.memory_mut(|m| m.stop_text_input());
         }
@@ -423,7 +431,11 @@ impl Launcher {
             self.play_bar(root);
         }
         // Signed-in accounts only have a destructive sign-out button.
-        if enter_page && !hero && !(content_page == Page::Steam && self.signed_in) {
+        if enter_page
+            && !hero
+            && !card_navigation
+            && !(content_page == Page::Steam && self.signed_in)
+        {
             root.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
         }
         let scroll = if self.shell_input_available()
@@ -457,11 +469,33 @@ impl Launcher {
                         self.whats_new(ui, scroll)
                     } else if content_page == Page::ReduxPatchNotes {
                         self.redux_patch_notes(ui, scroll)
+                    } else if matches!(
+                        content_page,
+                        Page::Library | Page::Install | Page::ReduxLibrary
+                    ) {
+                        let redux = content_page == Page::ReduxLibrary;
+                        // Keep the header visible and button IDs stable when switching
+                        // input modes adds or removes the bottom Play bar.
+                        let library = egui::UiBuilder::new()
+                            .scope_id(egui::Id::unique("installation-library"));
+                        ui.scope_builder(library, |ui| {
+                            if redux {
+                                self.redux_library_header(ui);
+                            } else {
+                                self.library_header(ui);
+                            }
+                            scroll_page(ui, egui::ScrollArea::vertical(), scroll, |ui| {
+                                if redux {
+                                    self.redux_library(ui);
+                                } else {
+                                    self.library(ui);
+                                }
+                            })
+                        })
+                        .inner
                     } else {
                         scroll_page(ui, egui::ScrollArea::vertical(), scroll, |ui| {
                             match content_page {
-                                Page::Library | Page::Install => self.library(ui),
-                                Page::ReduxLibrary => self.redux_library(ui),
                                 Page::Steam => self.steam_page(ui),
                                 Page::Settings => self.settings_page(ui),
                                 Page::PatchNotes => self.patch_notes(ui),

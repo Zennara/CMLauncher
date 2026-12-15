@@ -290,7 +290,7 @@ impl Keyboard {
                 }
             }
             Action::AcceptReleased => self.controller_reveal = false,
-            Action::Backspace => return self.apply_key(Key::Backspace),
+            Action::West => return self.apply_key(Key::Backspace),
             Action::North => return self.apply_key(Key::Space),
             Action::Previous => return self.apply_key(Key::Left),
             Action::Next => return self.apply_key(Key::Right),
@@ -759,7 +759,7 @@ mod tests {
         keyboard.action(Action::AcceptReleased);
         assert_eq!(keyboard.draft, "éxQqQ");
         keyboard.apply_key(Key::Left);
-        keyboard.action(Action::Backspace);
+        keyboard.action(Action::West);
         assert!(
             matches!(keyboard.apply_key(Key::Enter), Some(Outcome::Apply(text)) if text == "éxQQ")
         );
@@ -771,7 +771,7 @@ mod tests {
         for action in [
             Action::Previous,
             Action::Previous,
-            Action::Backspace,
+            Action::West,
             Action::North,
             Action::Next,
             Action::SidebarUp,
@@ -785,7 +785,7 @@ mod tests {
 
     #[test]
     fn shortcuts_and_disconnect_discard_a_held_letter() {
-        for action in [Action::Backspace, Action::Disconnected, Action::North] {
+        for action in [Action::West, Action::Disconnected, Action::North] {
             let mut kb = Keyboard::new("abc".into(), false);
             kb.action(Action::Accept);
             kb.action(action);
@@ -793,7 +793,7 @@ mod tests {
             assert_eq!(
                 kb.draft,
                 match action {
-                    Action::Backspace => "ab",
+                    Action::West => "ab",
                     Action::North => "abc ",
                     _ => "abc",
                 }

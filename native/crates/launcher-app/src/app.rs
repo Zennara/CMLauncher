@@ -187,7 +187,7 @@ pub struct Launcher {
     library_nav: installation_cards::Navigation,
     form_nav: installation_form::Navigation,
     play_shortcut: shell::PlayShortcut,
-    refresh_page: Option<Page>,
+    page_shortcut: Option<(Page, Action)>,
     helper: Option<Helper>,
     helper_ready: bool,
     artwork_session: Option<std::sync::Arc<()>>,
@@ -321,7 +321,7 @@ impl Launcher {
             library_nav: installation_cards::Navigation::default(),
             form_nav: installation_form::Navigation::default(),
             play_shortcut: shell::PlayShortcut::default(),
-            refresh_page: None,
+            page_shortcut: None,
             helper: None,
             helper_ready: false,
             artwork_session: None,
@@ -897,13 +897,11 @@ impl Launcher {
         });
     }
 
-    fn library(&mut self, ui: &mut egui::Ui) {
-        use installation_cards::{
-            library_header, CardAction, CardKind, InstallationCard, LibraryAction,
-        };
+    fn library_header(&mut self, ui: &mut egui::Ui) {
+        use installation_cards::{library_header, LibraryAction};
 
-        let refresh = self.take_refresh(ui.ctx());
-        match library_header(ui, self.available(), &mut self.library_nav, refresh) {
+        let shortcut = self.take_page_shortcut(ui.ctx());
+        match library_header(ui, self.available(), &self.library_nav, shortcut) {
             Some(LibraryAction::New) => {
                 self.name = "Unnamed installation".into();
                 self.page = Page::Install;
@@ -914,6 +912,11 @@ impl Launcher {
             }
             None => {}
         }
+    }
+
+    fn library(&mut self, ui: &mut egui::Ui) {
+        use installation_cards::{CardAction, CardKind, InstallationCard};
+
         if let Some(steam) = self
             .steam_installs
             .iter()
@@ -1434,16 +1437,22 @@ impl Launcher {
             && !egui::Popup::is_any_open(ctx)
     }
 
-    fn take_refresh(&mut self, ctx: &egui::Context) -> bool {
-        self.refresh_page.take() == Some(self.page)
+    fn take_page_shortcut(&mut self, ctx: &egui::Context) -> Option<Action> {
+        let (page, action) = self.page_shortcut.take()?;
+        (page == self.page
             && self.shell_input_available()
             && !self.system_keyboard_active()
             && !egui::Popup::is_any_open(ctx)
-            && self.available()
+            && self.available())
+            .then_some(action)
+    }
+
+    fn take_refresh(&mut self, ctx: &egui::Context) -> bool {
+        self.take_page_shortcut(ctx) == Some(Action::North)
     }
 
     fn controller_input(&mut self, ctx: &egui::Context, input: &mut egui::RawInput, actions: Vec<Action>) {
-        self.refresh_page = None;
+        self.page_shortcut = None;
         self.form_nav.shortcut = None;
         let direct_input = input.events.iter().any(|event| {
             matches!(event, egui::Event::Key { pressed: true, .. } | egui::Event::PointerButton { .. })
@@ -1504,19 +1513,21 @@ impl Launcher {
         let form_ready = self.launcher_input_available() && self.available()
             && !self.system_keyboard_active() && self.delete_confirmation.is_none()
             && (self.redux.dialog.is_some() || self.page == Page::Install);
-        if form_ready && !direct_input && self.redux.dialog.is_some() && !egui::Popup::is_any_open(ctx) {
-            let mut taps = actions.iter().copied().filter(|a| *a != Action::AcceptReleased);
-            if let (Some(action @ (Action::North | Action::Start | Action::Account)), None) = (taps.next(), taps.next()) {
-                self.form_nav.shortcut = Some(action);
-            }
-        }
-        if actions.contains(&Action::North)
-            && !direct_input
-            && actions.iter().all(|a| matches!(a, Action::North | Action::AcceptReleased))
-            && self.shell_input_available() && !self.system_keyboard_active()
-            && !egui::Popup::is_any_open(ctx) && self.available()
+        if !direct_input && !egui::Popup::is_any_open(ctx) && !self.system_keyboard_active()
+            && self.available()
         {
-            self.refresh_page = Some(self.page);
+            let mut taps = actions.iter().copied().filter(|a| *a != Action::AcceptReleased);
+            match (taps.next(), taps.next()) {
+                (Some(action @ (Action::North | Action::Start | Action::Account)), None)
+                    if form_ready && self.redux.dialog.is_some() => {
+                    self.form_nav.shortcut = Some(action);
+                }
+                (Some(action @ (Action::North | Action::West)), None)
+                    if self.shell_input_available() => {
+                    self.page_shortcut = Some((self.page, action));
+                }
+                _ => {}
+            }
         }
         for action in actions {
             if action == Action::Start && self.keyboard.builtin.is_none() {
@@ -1541,7 +1552,8 @@ impl Launcher {
                 && (self.shell_focus == ShellFocus::EnterPage
                     || self.keyboard.reveal_focused
                     || (form_ready && self.form_nav.reveal_hidden_choice(ctx))
-                    || (self.shell_input_available() && self.library_nav.reveal_hidden_row(ctx, self.page))
+                    || (self.shell_input_available() && self.available()
+                        && self.library_nav.guard_accept(ctx, self.page))
                     || (!egui::Popup::is_any_open(ctx) && self.request_focused_keyboard(ctx)))
             {
                 continue;
@@ -1560,11 +1572,9 @@ impl Launcher {
                     Action::Up | Action::Down | Action::Left | Action::Right
                         if form_ready && self.form_nav.navigate(ctx, action) => {}
                     Action::Up | Action::Down | Action::Left | Action::Right
-                        if self.shell_input_available()
-                            && self.shell_focus != ShellFocus::EnterPage
-                            // Keep normal focus traversal to Cancel during downloads.
-                            && self.available()
-                            && self.library_nav.navigate(ctx, self.page, action) => {}
+                        if self.shell_input_available() && self.available()
+                            && (self.shell_focus == ShellFocus::EnterPage
+                                || self.library_nav.navigate(ctx, self.page, action)) => {}
                     _ => {
                         if let Some(event) = navigation_event(action) {
                             input.events.push(event);

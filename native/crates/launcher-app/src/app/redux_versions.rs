@@ -230,14 +230,12 @@ impl Launcher {
         self.redux.clear_prompts();
     }
 
-    pub(super) fn redux_library(&mut self, ui: &mut egui::Ui) {
-        use super::installation_cards::{
-            library_header, CardAction, CardKind, InstallationCard, LibraryAction,
-        };
+    pub(super) fn redux_library_header(&mut self, ui: &mut egui::Ui) {
+        use super::installation_cards::{library_header, LibraryAction};
 
         let ready = self.available() && !self.game_running && self.smoke_output.is_none();
-        let refresh = self.take_refresh(ui.ctx());
-        match library_header(ui, ready, &mut self.library_nav, refresh) {
+        let shortcut = self.take_page_shortcut(ui.ctx());
+        match library_header(ui, ready, &self.library_nav, shortcut) {
             Some(LibraryAction::New) => self.open_version_dialog(None),
             Some(LibraryAction::Refresh) => {
                 self.refresh_redux();
@@ -248,6 +246,12 @@ impl Launcher {
             }
             None => {}
         }
+    }
+
+    pub(super) fn redux_library(&mut self, ui: &mut egui::Ui) {
+        use super::installation_cards::{CardAction, CardKind, InstallationCard};
+
+        let ready = self.available() && !self.game_running && self.smoke_output.is_none();
         let releases = catalog_list(&self.redux.catalog);
         let mut clicked = None;
         for slot in &self.redux.slots {

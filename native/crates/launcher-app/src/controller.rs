@@ -43,7 +43,7 @@ pub enum Action {
     Start,
     Account,
     Back,
-    Backspace,
+    West,
     North,
     // Polling may drain multiple clicks together after a slow frame.
     RightStick(u32, Duration),
@@ -363,7 +363,7 @@ fn button_action(button: SDL_GamepadButton) -> Option<Action> {
         SDL_GAMEPAD_BUTTON_START => Action::Start,
         SDL_GAMEPAD_BUTTON_BACK => Action::Account,
         SDL_GAMEPAD_BUTTON_EAST => Action::Back,
-        SDL_GAMEPAD_BUTTON_WEST => Action::Backspace,
+        SDL_GAMEPAD_BUTTON_WEST => Action::West,
         SDL_GAMEPAD_BUTTON_NORTH => Action::North,
         SDL_GAMEPAD_BUTTON_LEFT_SHOULDER => Action::Previous,
         SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER => Action::Next,
@@ -587,10 +587,7 @@ mod tests {
 
     #[test]
     fn controller_buttons_map_to_keyboard_navigation_and_back() {
-        assert_eq!(
-            button_action(SDL_GAMEPAD_BUTTON_WEST),
-            Some(Action::Backspace)
-        );
+        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_WEST), Some(Action::West));
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_NORTH), Some(Action::North));
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_START), Some(Action::Start));
         assert!(navigation_event(Action::Start).is_none());
