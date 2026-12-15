@@ -184,6 +184,7 @@ pub struct Launcher {
     controller: Controller,
     shell_focus: ShellFocus,
     library_nav: installation_cards::Navigation,
+    form_nav: installation_form::Navigation,
     play_shortcut: shell::PlayShortcut,
     refresh_page: Option<Page>,
     helper: Option<Helper>,
@@ -316,6 +317,7 @@ impl Launcher {
             controller: Controller::new(),
             shell_focus: ShellFocus::Standard,
             library_nav: installation_cards::Navigation::default(),
+            form_nav: installation_form::Navigation::default(),
             play_shortcut: shell::PlayShortcut::default(),
             refresh_page: None,
             helper: None,
@@ -1067,8 +1069,10 @@ impl Launcher {
                 .get(self.selected_version)
                 .map(|v| v.version.as_str())
                 .unwrap_or("No versions");
+            self.form_nav.begin(false, self.controller.scroll_axis());
             let editor = installation_form::fields(
                 ui,
+                &mut self.form_nav,
                 &self.artwork.blocks,
                 &mut self.selected_icon,
                 &mut self.name,
@@ -1111,7 +1115,7 @@ impl Launcher {
                     "Offline: only cached versions can be installed. Sign in for Steam downloads.",
                 );
             }
-            match installation_form::footer(ui, "Install", self.can_install_selected(), true) {
+            match installation_form::footer(ui, "Install", self.can_install_selected(), true, None, None) {
                 Some(installation_form::Command::Refresh) => self.refresh_version_catalog(),
                 Some(installation_form::Command::Submit) => {
                     self.install_selected();
@@ -1383,6 +1387,7 @@ impl Launcher {
     fn dismiss_overlay(&mut self, ctx: &egui::Context) {
         if egui::Popup::is_any_open(ctx) {
             self.library_nav.close_popup(ctx);
+            self.form_nav.close_popup(ctx);
             egui::Popup::close_all(ctx);
         } else if self.close_confirmation {
             self.close_confirmation = false;
@@ -1439,6 +1444,10 @@ impl Launcher {
 
     fn controller_input(&mut self, ctx: &egui::Context, input: &mut egui::RawInput, actions: Vec<Action>) {
         self.refresh_page = None;
+        self.form_nav.shortcut = None;
+        let direct_input = input.events.iter().any(|event| {
+            matches!(event, egui::Event::Key { pressed: true, .. } | egui::Event::PointerButton { .. })
+        });
         let start = actions.contains(&Action::Start)
             && input.focused
             && self.shell_focus != ShellFocus::EnterPage
@@ -1446,9 +1455,7 @@ impl Launcher {
             && actions.iter().all(|a| {
                 matches!(a, Action::Start | Action::AcceptReleased)
             })
-            && !input.events.iter().any(|event| {
-                matches!(event, egui::Event::Key { pressed: true, .. } | egui::Event::PointerButton { .. })
-            });
+            && !direct_input;
         self.play_shortcut.begin_input(start);
         if !input.focused {
             self.controller.reset();
@@ -1486,7 +1493,17 @@ impl Launcher {
         let moving_focus = actions.iter().any(|action| {
             matches!(action, Action::Up | Action::Down | Action::Left | Action::Right)
         });
+        let form_ready = self.launcher_input_available() && self.available()
+            && !self.system_keyboard_active() && self.delete_confirmation.is_none()
+            && (self.redux.dialog.is_some() || self.page == Page::Install);
+        if form_ready && !direct_input && self.redux.dialog.is_some() && !egui::Popup::is_any_open(ctx) {
+            let mut taps = actions.iter().copied().filter(|a| *a != Action::AcceptReleased);
+            if let (Some(action @ (Action::North | Action::Start | Action::Account)), None) = (taps.next(), taps.next()) {
+                self.form_nav.shortcut = Some(action);
+            }
+        }
         if actions.contains(&Action::North)
+            && !direct_input
             && actions.iter().all(|a| matches!(a, Action::North | Action::AcceptReleased))
             && self.shell_input_available() && !self.system_keyboard_active()
             && !egui::Popup::is_any_open(ctx) && self.available()
@@ -1515,7 +1532,7 @@ impl Launcher {
             } else if action == Action::Accept
                 && (self.shell_focus == ShellFocus::EnterPage
                     || self.keyboard.reveal_focused
-                    || self.request_focused_keyboard(ctx))
+                    || (!egui::Popup::is_any_open(ctx) && self.request_focused_keyboard(ctx)))
             {
                 continue;
             } else {
@@ -1530,6 +1547,8 @@ impl Launcher {
                             self.navigate_shell(action);
                         }
                     }
+                    Action::Up | Action::Down | Action::Left | Action::Right
+                        if form_ready && self.form_nav.navigate(ctx, action) => {}
                     Action::Up | Action::Down | Action::Left | Action::Right
                         if self.shell_input_available()
                             && self.shell_focus != ShellFocus::EnterPage

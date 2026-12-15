@@ -10,7 +10,6 @@ pub(super) struct VersionDialog {
     slot_id: Option<String>,
     name: String,
     icon: String,
-    has_saves: bool,
     target: ReleaseTarget,
     warning: bool,
     error: Option<String>,
@@ -144,10 +143,8 @@ impl Launcher {
     }
 
     pub(super) fn open_version_dialog(&mut self, existing: Option<&Slot>) {
+        self.form_nav = Default::default();
         self.redux.dialog = Some(VersionDialog {
-            has_saves: existing
-                .and_then(|slot| Installer::for_slot(&self.store, &slot.id).ok())
-                .is_some_and(|i| i.data().is_dir()),
             slot_id: existing.map(|s| s.id.clone()),
             name: existing
                 .map(|s| s.name.clone())
@@ -353,12 +350,13 @@ impl Launcher {
         let mut close = false;
         let mut refresh = false;
         let mut apply = false;
-        let mut shortcut = None;
+        let mut open_folder = false;
         let mut name_editor = None;
         let list = catalog_list(&self.redux.catalog);
         let target = target_name(&dialog.target, candidate(&dialog.target, list));
         let editing = dialog.slot_id.is_some();
         if dialog.warning {
+            self.form_nav = Default::default();
             egui::Modal::new(egui::Id::unique("redux-version-warning")).show(ctx, |ui| {
                 ui.set_width(420.0_f32.min(ctx.content_rect().width() - 48.0));
                 ui.heading("Change installation version?");
@@ -384,6 +382,14 @@ impl Launcher {
                 form::Mode::New
             };
             let available = self.available();
+            let family = self.play_shortcut.icon.filter(|_| editing);
+            let ready = self.launcher_input_available() && !self.system_keyboard_active() && available;
+            let shortcut = self.form_nav.shortcut.take()
+                .filter(|_| ready && editing && !egui::Popup::is_any_open(ctx));
+            self.form_nav.begin(
+                editing && self.shell_focus != super::ShellFocus::Standard,
+                if ready { self.controller.scroll_axis() } else { 0.0 },
+            );
             let selected = self
                 .redux
                 .slot
@@ -419,21 +425,22 @@ impl Launcher {
                         }
                     };
                     if editing {
-                        let has_folder = self.redux.slot.as_ref().is_some_and(|s| s.has_folder);
-                        let action = self.redux.status.action;
-                        let primary = action.label();
-                        shortcut = form::edit_shortcuts(
+                        let folder = super::prompts::button(
                             ui,
-                            &mut self.play_shortcut,
-                            primary,
+                            family,
+                            super::prompts::Glyph::Select,
                             "Installation folder",
-                            has_folder,
-                            dialog.has_saves,
+                            selected.is_some_and(|s| s.has_folder),
+                            false,
                         );
+                        self.form_nav.control(&folder);
+                        open_folder = folder.clicked()
+                            || (folder.enabled() && shortcut == Some(super::Action::Account));
                         ui.separator();
                     }
                     let editor = form::fields(
                         ui,
+                        &mut self.form_nav,
                         &self.artwork.blocks,
                         &mut dialog.icon,
                         &mut dialog.name,
@@ -460,7 +467,7 @@ impl Launcher {
                     } else {
                         "Create installation"
                     };
-                    match form::footer(ui, submit, allowed, !self.redux.loading_catalog) {
+                    match form::footer(ui, submit, allowed, !self.redux.loading_catalog, family, shortcut) {
                         Some(form::Command::Refresh) => refresh = true,
                         Some(form::Command::Cancel) => close = true,
                         Some(form::Command::Submit) => {
@@ -484,27 +491,10 @@ impl Launcher {
             self.redux.dialog = Some(dialog);
             return;
         }
-        if let (Some(shortcut), Some(id)) = (shortcut, &dialog.slot_id) {
-            match shortcut {
-                form::Shortcut::Primary
-                    if self.redux.slot.as_ref().is_some_and(|s| s.id == *id) =>
-                {
-                    close = true;
-                    self.redux_primary();
-                }
-                form::Shortcut::Primary => {
-                    dialog.error = Some("Select this installation again to play it.".into())
-                }
-                folder => {
-                    let path = Installer::for_slot(&self.store, id).and_then(|i| match folder {
-                        form::Shortcut::Saves => Ok(i.data()),
-                        _ => i.installation_folder(),
-                    });
-                    match path.and_then(|p| open::that(p).map_err(Into::into)) {
-                        Ok(()) => {}
-                        Err(error) => dialog.error = Some(format!("Open folder: {error:#}")),
-                    }
-                }
+        if let (true, Some(id)) = (open_folder, &dialog.slot_id) {
+            let path = Installer::for_slot(&self.store, id).and_then(|i| i.installation_folder());
+            if let Err(error) = path.and_then(|p| open::that(p).map_err(Into::into)) {
+                dialog.error = Some(format!("Open folder: {error:#}"));
             }
         }
         if refresh {
@@ -528,6 +518,7 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::Action;
 
     #[test]
     fn the_current_pin_is_available_without_the_release_catalog() {
@@ -537,6 +528,32 @@ mod tests {
             ["v0.5.0-alpha"]
         );
         assert!(pinned_choices(None, &[]).next().is_none());
+    }
+
+    #[test]
+    fn start_saves_edits_but_does_not_accept_a_version_warning() {
+        let mut app = super::super::tests::app();
+        app.proceed_offline();
+        app.refresh_redux();
+        let slot = app.redux.slot.clone().unwrap();
+        app.open_version_dialog(Some(&slot));
+        let ctx = egui::Context::default();
+        let draw = |app: &mut Launcher, actions| {
+            let mut input = egui::RawInput::default();
+            app.controller_input(&ctx, &mut input, actions);
+            super::super::test_frame(&ctx, input, |_| app.redux_version_dialog(&ctx));
+        };
+        draw(&mut app, vec![]);
+        draw(&mut app, vec![Action::Start]);
+        let draft = app.redux.dialog.as_mut().unwrap();
+        draft.name = "Controller test".into();
+        draft.warning = true;
+        draw(&mut app, vec![Action::Start]);
+        assert!(app.redux.dialog.as_ref().unwrap().warning);
+        draw(&mut app, vec![Action::Back]);
+        draw(&mut app, vec![Action::Start]);
+        assert!(app.redux.dialog.is_none());
+        assert_eq!(Installer::new(&app.store).unwrap().slot().name, "Controller test");
     }
 
     #[test]
@@ -594,7 +611,6 @@ mod tests {
             slot_id: Some(slot.id.clone()),
             name: slot.name,
             icon: slot.icon,
-            has_saves: true,
             target: ReleaseTarget::Pinned("v0.5.1".into()),
             warning: true,
             error: None,

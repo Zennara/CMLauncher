@@ -206,6 +206,9 @@ Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
   its actions. The controller layout replaces the bottom picker and Play bar
   with a Start prompt on the highlighted row. Y refreshes installations or
   the current game's patch notes.
+- When editing a Redux installation, Select opens the installation folder,
+  Y refreshes versions, B cancels and Start saves. Use the D-pad or left stick
+  to move through the fields or the icon grid. The right stick scrolls the grid.
 - Scroll long lists and patch notes with the right stick without moving focus.
 - Start (Menu, Options or +) activates Play for the highlighted installation.
   On Resurrection it opens the Steam store page for Wishlist. Start never

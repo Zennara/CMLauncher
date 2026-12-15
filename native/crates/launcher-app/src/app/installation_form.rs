@@ -1,5 +1,12 @@
-use super::{shell::ACCENT, Field};
-use eframe::egui::{self, Color32, RichText};
+use super::{
+    prompts::{self, Glyph},
+    Action, Field,
+};
+use crate::controller::Family;
+use eframe::egui::{self, RichText};
+
+mod navigation;
+pub(super) use navigation::Navigation;
 
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
@@ -33,6 +40,7 @@ pub(super) fn window(
 
 pub(super) fn fields(
     ui: &mut egui::Ui,
+    nav: &mut Navigation,
     blocks: &[(String, egui::TextureHandle)],
     icon: &mut String,
     name: &mut String,
@@ -40,11 +48,13 @@ pub(super) fn fields(
     versions: impl FnOnce(&mut egui::Ui),
 ) -> egui::Response {
     ui.set_width(360.);
-    icon_picker(ui, blocks, icon);
+    icon_picker(ui, blocks, icon, nav);
     ui.add_space(8.);
     ui.label(Field::Name.label());
     let response = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
-    version_picker(ui, version, versions);
+    nav.control(&response);
+    let version = version_picker(ui, version, versions);
+    nav.control(&version);
     response
 }
 
@@ -52,12 +62,13 @@ pub(super) fn version_picker(
     ui: &mut egui::Ui,
     selected: &str,
     choices: impl FnOnce(&mut egui::Ui),
-) {
+) -> egui::Response {
     ui.label(RichText::new("Version").strong());
     egui::ComboBox::from_id_salt("installation-version")
         .selected_text(selected)
         .width(360.)
-        .show_ui(ui, choices);
+        .show_ui(ui, choices)
+        .response
 }
 
 pub(super) enum Command {
@@ -71,22 +82,28 @@ pub(super) fn footer(
     submit: &str,
     can_submit: bool,
     can_refresh: bool,
+    family: Option<Family>,
+    shortcut: Option<Action>,
 ) -> Option<Command> {
     let mut command = None;
     ui.horizontal(|ui| {
-        if ui
-            .add_enabled(can_refresh, egui::Button::new("Refresh versions").small())
-            .clicked()
-        {
+        let refresh = prompts::button(
+            ui,
+            family,
+            Glyph::North,
+            "Refresh versions",
+            can_refresh,
+            false,
+        );
+        if refresh.clicked() || (shortcut == Some(Action::North) && refresh.enabled()) {
             command = Some(Command::Refresh);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let button =
-                egui::Button::new(RichText::new(submit).color(Color32::WHITE)).fill(ACCENT);
-            if ui.add_enabled(can_submit, button).clicked() {
+            let save = prompts::button(ui, family, Glyph::Start, submit, can_submit, true);
+            if save.clicked() || (shortcut == Some(Action::Start) && save.enabled()) {
                 command = Some(Command::Submit);
             }
-            if ui.button("Cancel").clicked() {
+            if prompts::button(ui, family, Glyph::Back, "Cancel", true, false).clicked() {
                 command = Some(Command::Cancel);
             }
         });
@@ -138,36 +155,48 @@ fn icon_picker(
     ui: &mut egui::Ui,
     blocks: &[(String, egui::TextureHandle)],
     selected_icon: &mut String,
+    nav: &mut Navigation,
 ) {
     ui.horizontal(|ui| {
         if let Some((_, image)) = blocks.iter().find(|(name, _)| name == selected_icon) {
             ui.add(egui::Image::new(image).fit_to_exact_size(egui::vec2(56., 56.)));
         }
-        ui.menu_button("Choose icon", |ui| {
+        let menu = ui.menu_button("Choose icon", |ui| {
+            let axis = nav.scroll;
             egui::ScrollArea::vertical()
+                .animated(axis == 0.)
                 .max_height(260.)
                 .show(ui, |ui| {
                     egui::Grid::new("block-icons")
-                        .num_columns(7)
+                        .num_columns(navigation::COLUMNS)
                         .show(ui, |ui| {
                             for (index, (name, image)) in blocks.iter().enumerate() {
-                                if ui
-                                    .add(egui::Button::image(
-                                        egui::Image::new(image)
-                                            .fit_to_exact_size(egui::vec2(40., 40.)),
-                                    ))
-                                    .on_hover_text(name)
-                                    .clicked()
-                                {
+                                let item = ui
+                                    .add(
+                                        egui::Button::image(
+                                            egui::Image::new(image)
+                                                .fit_to_exact_size(egui::vec2(40., 40.)),
+                                        )
+                                        .selected(name == selected_icon),
+                                    )
+                                    .on_hover_text(name);
+                                if nav.icon(&item, name == selected_icon) {
                                     selected_icon.clone_from(name);
                                     ui.close();
                                 }
-                                if index % 7 == 6 {
+                                if (index + 1) % navigation::COLUMNS == 0 {
                                     ui.end_row();
                                 }
                             }
                         });
+                    if axis != 0. {
+                        let dt = ui.input(|i| i.stable_dt.min(0.05));
+                        ui.scroll_with_delta(egui::vec2(0., -axis * 850. * dt));
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(16));
+                    }
                 });
         });
+        nav.icon_button(&menu);
     });
 }
