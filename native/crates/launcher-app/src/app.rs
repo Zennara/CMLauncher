@@ -1496,7 +1496,9 @@ impl Launcher {
                 continue;
             } else {
                 match action {
-                    Action::Previous | Action::Next | Action::SidebarUp | Action::SidebarDown => {
+                    Action::Account if self.system_keyboard_active() || self.operation_progress_open() => {}
+                    Action::Previous | Action::Next | Action::SidebarUp | Action::SidebarDown
+                    | Action::Account => {
                         if self.shell_input_available() && !egui::Popup::is_any_open(ctx) {
                             self.navigate_shell(action);
                         }

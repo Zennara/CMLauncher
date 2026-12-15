@@ -15,9 +15,14 @@ fn press(app: &mut Launcher, action: Action) {
 }
 
 #[test]
-fn triggers_follow_the_visible_sidebar_from_any_tab_and_wrap() {
+fn triggers_wrap_without_entering_the_account_and_select_opens_it() {
     let mut app = offline();
-    app.page = Page::Steam;
+    press(&mut app, Action::Account);
+    assert_eq!(app.page, Page::Steam);
+    press(&mut app, Action::SidebarUp);
+    assert_eq!(app.page, Page::Settings);
+    press(&mut app, Action::Account);
+    assert_eq!(app.page, Page::Steam);
     let order = [
         Page::Port(Port::CmzRedux),
         Page::Port(Port::CmwRedux),
@@ -27,7 +32,6 @@ fn triggers_follow_the_visible_sidebar_from_any_tab_and_wrap() {
         Page::Resurrection,
         Page::Changelog,
         Page::Settings,
-        Page::Steam,
     ];
     for (index, page) in order.into_iter().enumerate() {
         press(&mut app, Action::SidebarDown);
@@ -45,9 +49,93 @@ fn triggers_follow_the_visible_sidebar_from_any_tab_and_wrap() {
             }
         }
     }
-    for page in order.into_iter().rev().skip(1).chain([Page::Steam]) {
+    press(&mut app, Action::SidebarDown);
+    assert_eq!(app.page, order[0]);
+    for page in order.into_iter().rev() {
         press(&mut app, Action::SidebarUp);
         assert_eq!(app.page, page);
+    }
+}
+
+fn sidebar_frame(
+    app: &mut Launcher,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800., 600.),
+        )),
+        events,
+        ..Default::default()
+    };
+    app.controller_input(ctx, &mut input, vec![]);
+    test_frame(ctx, input, |root| app.shell(root))
+}
+
+#[test]
+fn account_row_highlights_and_opens_from_the_edge_without_a_dropdown() {
+    let mut app = offline();
+    let ctx = egui::Context::default();
+    let draw = |app: &mut Launcher, events| sidebar_frame(app, &ctx, events);
+    let pos = egui::pos2(196., 57.);
+    let idle = draw(&mut app, vec![]);
+    let hover = draw(&mut app, vec![egui::Event::PointerMoved(pos)]);
+    let highlighted = |output: &egui::FullOutput| {
+        output.shapes.iter().any(|s| {
+            matches!(&s.shape,
+            egui::Shape::Rect(r) if r.rect.contains(pos)
+                && r.rect.contains(egui::pos2(2., 2.))
+                && r.fill == Color32::from_gray(42))
+        })
+    };
+    assert!(!highlighted(&idle) && highlighted(&hover));
+    assert!(!hover.shapes.iter().any(|s| matches!(&s.shape,
+        egui::Shape::Text(t) if t.galley.text() == "v")));
+    for pressed in [true, false] {
+        draw(
+            &mut app,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            }],
+        );
+    }
+    assert_eq!(app.page, Page::Steam);
+    assert!(!egui::Popup::is_any_open(&ctx));
+}
+
+#[test]
+fn long_steam_names_leave_room_for_the_controller_view_icon() {
+    let mut app = offline();
+    app.signed_in = true;
+    app.offline_mode = false;
+    app.persona_name = "W".repeat(128);
+    let ctx = egui::Context::default();
+    for controller in [false, true] {
+        if controller {
+            app.shell_focus = ShellFocus::Controller;
+        }
+        let output = sidebar_frame(&mut app, &ctx, vec![]);
+        let name = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == app.persona_name => Some(t),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(name.galley.rows.len(), 1);
+        assert!(name.pos.x + name.galley.size().x <= if controller { 164. } else { 190. });
+        let view_icon = output.shapes.iter().any(|s| {
+            matches!(&s.shape,
+            egui::Shape::Rect(r) if r.rect.contains(egui::pos2(183., 32.5))
+                && r.rect.width() < 20.)
+        });
+        assert_eq!(view_icon, controller);
     }
 }
 
@@ -87,7 +175,7 @@ fn controller_shortcuts_leave_sign_in_and_overlays_in_control() {
     let blocked = |app: &mut Launcher| {
         let page = app.page;
         let entry = app.entry();
-        for button in [Action::Next, Action::SidebarDown] {
+        for button in [Action::Next, Action::SidebarDown, Action::Account] {
             press(app, button);
             assert_eq!(app.page, page);
             assert_eq!(app.entry(), entry);
@@ -102,6 +190,10 @@ fn controller_shortcuts_leave_sign_in_and_overlays_in_control() {
     blocked(&mut app);
     app.close_confirmation = false;
     app.page = Page::Settings;
+    app.busy = true;
+    press(&mut app, Action::Account);
+    assert_eq!(app.page, Page::Settings);
+    app.busy = false;
     let editor = app.fake_keyboard_editor(Field::Helper);
     app.keyboard.builtin = Some((editor, keyboard::Keyboard::new(String::new(), false)));
     blocked(&mut app);
@@ -136,7 +228,12 @@ fn accept_cannot_activate_the_destination_in_the_same_poll() {
     app.signed_in = true;
     let ctx = egui::Context::default();
     for (change, start, destination) in [
-        (Action::SidebarDown, Page::Settings, Page::Steam),
+        (Action::Account, Page::Settings, Page::Steam),
+        (
+            Action::SidebarDown,
+            Page::Settings,
+            Page::Port(Port::CmzRedux),
+        ),
         (Action::Next, Page::Play, Page::Library),
     ] {
         for actions in [vec![Action::Accept, change], vec![change, Action::Accept]] {
@@ -158,7 +255,7 @@ fn installation_picker_closes_on_back_or_selection_before_switching_tabs() {
     draw(vec![Action::SidebarUp; 3]);
     draw(vec![Action::Accept]);
     assert!(egui::Popup::is_any_open(&ctx));
-    draw(vec![Action::Next, Action::SidebarDown]);
+    draw(vec![Action::Next, Action::SidebarDown, Action::Account]);
     assert!(egui::Popup::is_any_open(&ctx));
     draw(vec![Action::Back]);
     assert!(!egui::Popup::is_any_open(&ctx));
@@ -238,17 +335,7 @@ fn controller_hints_fit_the_minimum_window_and_collapse_on_mouse_input() {
     let ctx = egui::Context::default();
     app.page = Page::Library;
     let draw = |app: &mut Launcher, events| {
-        let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(800., 600.),
-            )),
-            events,
-            ..Default::default()
-        };
-        app.controller_input(&ctx, &mut input, vec![]);
-        let output = test_frame(&ctx, input, |root| app.shell(root));
-        output
+        sidebar_frame(app, &ctx, events)
             .shapes
             .into_iter()
             .filter_map(|s| {

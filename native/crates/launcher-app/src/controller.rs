@@ -40,6 +40,7 @@ pub enum Action {
     Accept,
     AcceptReleased,
     Start,
+    Account,
     Back,
     Backspace,
     // Polling may drain multiple clicks together after a slow frame.
@@ -342,6 +343,7 @@ fn button_action(button: SDL_GamepadButton) -> Option<Action> {
         SDL_GAMEPAD_BUTTON_DPAD_RIGHT => Action::Right,
         SDL_GAMEPAD_BUTTON_SOUTH => Action::Accept,
         SDL_GAMEPAD_BUTTON_START => Action::Start,
+        SDL_GAMEPAD_BUTTON_BACK => Action::Account,
         SDL_GAMEPAD_BUTTON_EAST => Action::Back,
         SDL_GAMEPAD_BUTTON_NORTH => Action::Backspace,
         SDL_GAMEPAD_BUTTON_LEFT_SHOULDER => Action::Previous,
@@ -539,22 +541,17 @@ mod tests {
                 assert_eq!(clicks, if keyboard_open { 2 } else { 0 });
                 assert_eq!(pads.active.map(|pad| pad.0), keyboard_open.then_some(id.0));
             }
-            for pressed in [true, false] {
-                assert!(SDL_SetJoystickVirtualButton(
-                    stick,
-                    SDL_GAMEPAD_BUTTON_START.0,
-                    pressed
-                ));
-                SDL_UpdateGamepads();
+            for (button, action) in [
+                (SDL_GAMEPAD_BUTTON_START, Action::Start),
+                (SDL_GAMEPAD_BUTTON_BACK, Action::Account),
+            ] {
+                for pressed in [true, false] {
+                    assert!(SDL_SetJoystickVirtualButton(stick, button.0, pressed));
+                    SDL_UpdateGamepads();
+                }
+                assert_eq!(pads.poll(false).iter().filter(|&&a| a == action).count(), 1);
+                assert!(!pads.poll(false).contains(&action));
             }
-            assert_eq!(
-                pads.poll(false)
-                    .iter()
-                    .filter(|&&a| a == Action::Start)
-                    .count(),
-                1
-            );
-            assert!(!pads.poll(false).contains(&Action::Start));
             assert!(SDL_SetJoystickVirtualButton(
                 stick,
                 SDL_GAMEPAD_BUTTON_SOUTH.0,
@@ -574,6 +571,8 @@ mod tests {
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_WEST), None);
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_START), Some(Action::Start));
         assert!(navigation_event(Action::Start).is_none());
+        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_BACK), Some(Action::Account));
+        assert!(navigation_event(Action::Account).is_none());
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_RIGHT_STICK), None);
         assert!(navigation_event(Action::RightStick(0, Duration::ZERO)).is_none());
         assert_eq!(

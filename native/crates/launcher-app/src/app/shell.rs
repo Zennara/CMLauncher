@@ -53,8 +53,7 @@ enum Section {
 }
 
 impl Section {
-    const ORDER: [Self; 9] = [
-        Self::Account,
+    const TRIGGER_ORDER: [Self; 8] = [
         Self::Product(Entry::Port(Port::CmzRedux)),
         Self::Product(Entry::Port(Port::CmwRedux)),
         Self::Product(Entry::Port(Port::CmRedux)),
@@ -134,6 +133,7 @@ impl Launcher {
     pub(super) fn navigate_shell(&mut self, action: Action) {
         let section = self.section();
         match action {
+            Action::Account => self.open_section(Section::Account),
             Action::Previous | Action::Next => {
                 let Some(&(page, _)) = adjacent(section.tabs(), action == Action::Next, |tab| {
                     tab.0 == self.page
@@ -143,9 +143,14 @@ impl Launcher {
                 self.page = page;
             }
             Action::SidebarUp | Action::SidebarDown => {
-                if let Some(&next) = adjacent(&Section::ORDER, action == Action::SidebarDown, |s| {
-                    *s == section
-                }) {
+                let order = &Section::TRIGGER_ORDER;
+                let down = action == Action::SidebarDown;
+                let next = match section {
+                    Section::Account if down => order.first(),
+                    Section::Account => order.last(),
+                    _ => adjacent(order, down, |s| *s == section),
+                };
+                if let Some(&next) = next {
                     self.open_section(next);
                 }
             }
@@ -192,15 +197,17 @@ impl Launcher {
                 }
                 egui::Frame::new()
                     .fill(HEADER)
-                    .inner_margin(egui::Margin::symmetric(6, 4))
                     .show(ui, |ui| {
-                        let response = ui.add_sized(
-                            [188., 52.],
-                            egui::Button::new("").frame(false).sense(nav_sense),
+                        let response = sidebar_row(
+                            ui,
+                            "Steam Account",
+                            60.,
+                            self.section() == Section::Account,
+                            nav_sense,
                         );
                         let rect = response.rect;
                         let avatar_rect = egui::Rect::from_center_size(
-                            egui::pos2(rect.left() + 24., rect.center().y),
+                            egui::pos2(rect.left() + 30., rect.center().y),
                             egui::vec2(28., 28.),
                         );
                         if let Some(avatar) = &self.avatar {
@@ -223,26 +230,31 @@ impl Launcher {
                         } else {
                             "Offline"
                         };
-                        let name: String = name.chars().take(19).collect();
-                        ui.painter().text(
-                            egui::pos2(rect.left() + 46., rect.center().y - 8.),
-                            egui::Align2::LEFT_CENTER,
-                            name,
+                        let left = rect.left() + 52.;
+                        let right = if let Some(family) = hints {
+                            let center = egui::pos2(rect.right() - 20., rect.center().y);
+                            prompts::account(ui.painter(), center, family);
+                            center.x - 16.
+                        } else {
+                            rect.right() - 10.
+                        };
+                        let mut job = egui::text::LayoutJob::simple_singleline(
+                            name.to_owned(),
                             egui::FontId::proportional(12.),
                             Color32::WHITE,
                         );
+                        job.wrap = egui::text::TextWrapping::truncate_at_width(right - left);
+                        let galley = ui.painter().layout_job(job);
+                        ui.painter().galley(
+                            egui::pos2(left, rect.center().y - 8. - galley.size().y / 2.),
+                            galley,
+                            Color32::WHITE,
+                        );
                         ui.painter().text(
-                            egui::pos2(rect.left() + 46., rect.center().y + 8.),
+                            egui::pos2(left, rect.center().y + 8.),
                             egui::Align2::LEFT_CENTER,
                             "Steam Account",
                             egui::FontId::proportional(11.),
-                            Color32::from_gray(170),
-                        );
-                        ui.painter().text(
-                            egui::pos2(rect.right() - 12., rect.center().y),
-                            egui::Align2::CENTER_CENTER,
-                            "v",
-                            egui::FontId::proportional(12.),
                             Color32::from_gray(170),
                         );
                         if response.clicked() {
@@ -250,7 +262,7 @@ impl Launcher {
                         }
                     });
                 ui.add_space(5.);
-                for section in Section::ORDER {
+                for section in Section::TRIGGER_ORDER {
                     let Section::Product(entry) = section else {
                         continue;
                     };
@@ -665,15 +677,15 @@ enum SidebarIcon<'a> {
     Gear,
 }
 
-fn sidebar_button(
+fn sidebar_row(
     ui: &mut egui::Ui,
     text: &str,
-    icon: SidebarIcon<'_>,
+    height: f32,
     selected: bool,
     sense: egui::Sense,
 ) -> egui::Response {
     let response = ui.add_sized(
-        [200., 40.],
+        [200., height],
         egui::Button::new("")
             .sense(sense)
             .fill(if selected {
@@ -699,6 +711,18 @@ fn sidebar_button(
             }),
         );
     }
+    response
+}
+
+fn sidebar_button(
+    ui: &mut egui::Ui,
+    text: &str,
+    icon: SidebarIcon<'_>,
+    selected: bool,
+    sense: egui::Sense,
+) -> egui::Response {
+    let response = sidebar_row(ui, text, 40., selected, sense);
+    let rect = response.rect;
     let center = egui::pos2(rect.left() + 24., rect.center().y);
     let color = Color32::from_gray(204);
     let painter = ui.painter();

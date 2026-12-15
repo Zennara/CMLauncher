@@ -56,6 +56,37 @@ pub(super) fn bumper(ui: &mut egui::Ui, family: Option<Family>, right: bool) {
     );
 }
 
+pub(super) fn account(p: &Painter, center: Pos2, family: Family) {
+    let stroke = Stroke::new(1.5, KEY);
+    match family {
+        Family::Nintendo => {
+            p.line_segment([center - vec2(6., 0.), center + vec2(6., 0.)], stroke);
+        }
+        Family::PlayStation => {
+            // Share / Create
+            for dx in [-1., 0., 1.] {
+                p.line_segment(
+                    [center + vec2(dx * 3., 4.), center + vec2(dx * 7., -5.)],
+                    stroke,
+                );
+            }
+        }
+        _ => {
+            // View / Select
+            let rear = Rect::from_center_size(center - vec2(3., 2.5), vec2(11., 9.));
+            let front = Rect::from_center_size(center + vec2(3., 2.5), rear.size());
+            p.line_segment([rear.left_top(), rear.right_top()], stroke);
+            p.line_segment([rear.left_top(), rear.left_bottom()], stroke);
+            p.line_segment([rear.right_top(), rear.right_top() + vec2(0., 2.)], stroke);
+            p.line_segment(
+                [rear.left_bottom(), rear.left_bottom() + vec2(3., 0.)],
+                stroke,
+            );
+            p.rect_stroke(front, 0., stroke, egui::StrokeKind::Middle);
+        }
+    }
+}
+
 pub(super) fn start(p: &Painter, center: Pos2, family: Family) {
     let stroke = Stroke::new(1.5, Color32::WHITE);
     let line = |a, b| {
