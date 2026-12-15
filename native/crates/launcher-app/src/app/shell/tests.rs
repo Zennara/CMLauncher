@@ -447,6 +447,8 @@ fn refresh_stays_on_the_current_page_and_never_fires_through_overlays() {
         Page::ReduxLibrary,
         Page::PatchNotes,
         Page::ReduxPatchNotes,
+        Page::Changelog,
+        Page::Settings,
     ] {
         app.page = page;
         let request = |app: &mut Launcher| {

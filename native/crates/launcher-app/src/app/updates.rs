@@ -1,4 +1,4 @@
-use super::{notes, Job, Launcher};
+use super::{notes, prompts, Job, Launcher};
 use crate::self_update::{self, Check, Update};
 use eframe::egui;
 use std::{
@@ -124,6 +124,36 @@ mod tests {
     }
 
     #[test]
+    fn y_checks_for_updates_from_whats_new_and_settings() {
+        use crate::app::{test_frame, Action, Page};
+
+        for page in [Page::Changelog, Page::Settings] {
+            let mut app = app();
+            app.proceed_offline();
+            app.smoke_output = Some(app.store.root().to_owned());
+            app.page = page;
+            // Reuse an in-flight history request so this test never needs GitHub.
+            app.updates.source = CheckSource::History;
+            app.updates.checking = true;
+            let ctx = egui::Context::default();
+            let mut input = egui::RawInput::default();
+            app.controller_input(&ctx, &mut input, vec![Action::North]);
+            let frame = test_frame(&ctx, input, |ui| app.shell(ui));
+            assert_eq!(app.page, page);
+            assert!(app.updates.source == CheckSource::Manual, "{page:?}");
+            assert!(!app.take_refresh(&ctx));
+            for label in ["Y", "Check for Updates"] {
+                assert!(
+                    frame.shapes.iter().any(|shape| matches!(
+                        &shape.shape, egui::Shape::Text(t) if t.galley.text() == label
+                    )),
+                    "Missing {label} on {page:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn manual_check_bypasses_saved_opt_out_and_reuses_the_release_dialog() {
         let mut app = app();
         let ctx = egui::Context::default();
@@ -147,7 +177,9 @@ mod tests {
                 history: vec![],
             })));
             let draw = |app: &mut Launcher| {
-                crate::app::test_frame(&ctx, Default::default(), |ui| app.launcher_update_dialog(ui.ctx()))
+                crate::app::test_frame(&ctx, Default::default(), |ui| {
+                    app.launcher_update_dialog(ui.ctx())
+                })
             };
             draw(&mut app);
             let frame = draw(&mut app);
@@ -385,14 +417,16 @@ impl Launcher {
     fn launcher_update_check_ui(&mut self, ui: &mut egui::Ui, label: &str) {
         ui.horizontal(|ui| {
             ui.label(format!("{label} {}", env!("CMLAUNCHER_DISPLAY_VERSION")));
-            if ui
-                .add_enabled(
-                    !self.updates.installing()
-                        && !(self.updates.checking && self.updates.source == CheckSource::Manual),
-                    egui::Button::new("Check for Updates"),
-                )
-                .clicked()
-            {
+            let check = prompts::button(
+                ui,
+                self.play_shortcut.icon,
+                prompts::Glyph::North,
+                "Check for Updates",
+                !self.updates.installing()
+                    && !(self.updates.checking && self.updates.source == CheckSource::Manual),
+                false,
+            );
+            if check.clicked() || (check.enabled() && self.take_refresh(ui.ctx())) {
                 self.check_launcher_update(CheckSource::Manual);
             }
         });

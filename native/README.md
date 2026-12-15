@@ -206,6 +206,7 @@ Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
   its primary action. Left and Right move between the row's available actions.
   X opens New Installation. Y refreshes installations or the current game's
   patch notes. Start plays the selected installation when Play is visible.
+- In What's New and Settings, press Y to check for launcher updates.
 - When editing a Redux installation, Select opens the installation folder,
   Y refreshes versions, B cancels and Start saves. Use the D-pad or left stick
   to move through the fields or the icon grid. The right stick scrolls the grid.
