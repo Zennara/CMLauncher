@@ -37,9 +37,12 @@ fn cap(p: &Painter, center: Pos2, label: &str, trigger: bool) {
 }
 
 pub(super) fn bumper(ui: &mut egui::Ui, family: Option<Family>, right: bool) {
-    // Keep both the button positions and their egui IDs stable on a mouse press.
+    let Some(family) = family else {
+        // A mouse press hides the hints. Keep the tab IDs stable for its release.
+        ui.skip_ahead_auto_ids(1);
+        return;
+    };
     let (_, rect) = ui.allocate_space(vec2(48., 36.));
-    let Some(family) = family else { return };
     let labels = match family {
         Family::PlayStation | Family::Steam => ["L1", "R1"],
         Family::Nintendo => ["L", "R"],

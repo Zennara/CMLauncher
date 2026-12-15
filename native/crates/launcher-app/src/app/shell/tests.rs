@@ -233,7 +233,7 @@ fn start_only_uses_a_visible_enabled_play_button_across_tabs() {
 }
 
 #[test]
-fn controller_hints_fit_the_minimum_window_and_keep_click_targets_stable() {
+fn controller_hints_fit_the_minimum_window_and_collapse_on_mouse_input() {
     let mut app = with_installations(14);
     let ctx = egui::Context::default();
     app.page = Page::Library;
@@ -255,6 +255,10 @@ fn controller_hints_fit_the_minimum_window_and_keep_click_targets_stable() {
                 let egui::Shape::Text(text) = s.shape else {
                     return None;
                 };
+                // Only the header and sidebar. The library also has an Installations heading.
+                if text.pos.x >= 200. && text.pos.y >= 60. {
+                    return None;
+                }
                 Some((
                     text.galley.text().to_owned(),
                     text.pos + text.galley.size() / 2.,
@@ -262,9 +266,14 @@ fn controller_hints_fit_the_minimum_window_and_keep_click_targets_stable() {
             })
             .collect::<std::collections::HashMap<_, _>>()
     };
+    let plain = draw(&mut app, vec![]);
+    assert!(!plain.contains_key("LB") && !plain.contains_key("RB"));
     app.shell_focus = ShellFocus::Controller;
     let hints = draw(&mut app, vec![]);
     assert!(hints["LB"].x < hints["Play"].x && hints["RB"].x > hints["Patch Notes"].x);
+    for tab in ["Play", "Installations", "Patch Notes"] {
+        assert_eq!(hints[tab] - plain[tab], egui::vec2(48., 0.), "{tab}");
+    }
     assert!(!hints.contains_key("Back"));
     for label in ["LT", "RT", "Move", "Scroll", "Select"] {
         let p = hints[label];
@@ -273,24 +282,34 @@ fn controller_hints_fit_the_minimum_window_and_keep_click_targets_stable() {
             "{label} {p:?}"
         );
     }
-    let pos = hints["Patch Notes"];
-    for pressed in [true, false] {
-        let plain = draw(
-            &mut app,
-            vec![
-                egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: Default::default(),
-                },
-            ],
-        );
-        assert!(!plain.contains_key("LB"));
-        assert_eq!(plain["Patch Notes"], pos);
+    // The old Play center is over Installations once LB disappears.
+    // Each click must stay with the tab that was under the pointer on press.
+    for (tab, page) in [
+        ("Play", Page::Play),
+        ("Installations", Page::Library),
+        ("Patch Notes", Page::PatchNotes),
+    ] {
+        assert_ne!(app.page, page);
+        app.shell_focus = ShellFocus::Controller;
+        let pos = draw(&mut app, vec![])[tab];
+        for pressed in [true, false] {
+            let mouse = draw(
+                &mut app,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ],
+            );
+            assert!(!mouse.contains_key("LB") && !mouse.contains_key("RB"));
+            assert_eq!(mouse[tab], plain[tab]);
+        }
+        assert_eq!(app.page, page);
     }
-    assert_eq!(app.page, Page::PatchNotes);
 }
 
 #[test]
