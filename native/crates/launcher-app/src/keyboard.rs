@@ -253,23 +253,25 @@ impl Keyboard {
         }
         if let Some(mut held) = self.held_key.take() {
             if !held.pointer {
-                if held.started.elapsed() >= HOLD_DELAY
-                    && matches!(
-                        action,
-                        Action::Up | Action::Down | Action::Left | Action::Right
-                    )
-                {
-                    match action {
-                        Action::Left => held.choice = held.choice.saturating_sub(1),
-                        Action::Right => {
-                            held.choice = (held.choice + 1).min(held.choices.len() - 1)
+                if matches!(
+                    action,
+                    Action::Up | Action::Down | Action::Left | Action::Right
+                ) {
+                    if held.started.elapsed() >= HOLD_DELAY {
+                        match action {
+                            Action::Left => held.choice = held.choice.saturating_sub(1),
+                            Action::Right => {
+                                held.choice = (held.choice + 1).min(held.choices.len() - 1)
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
                     self.held_key = Some(held);
                     return None;
                 }
-                self.apply_key(held.value());
+                if action == Action::AcceptReleased {
+                    self.apply_key(held.value());
+                }
             }
         }
         if let Action::RightStick(device, when) = action {
@@ -470,6 +472,10 @@ impl Keyboard {
     ) -> Option<Outcome> {
         let rows = self.rows();
         let mut chosen = None;
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            self.held_key = None;
+            self.controller_reveal = false;
+        }
         let result = egui::Modal::new(egui::Id::unique("built-in-keyboard")).show(ctx, |ui| {
             let width = (ctx.content_rect().width() - 48.).clamp(1., 680.);
             let height = ((ctx.content_rect().height() - 120.) / 5.).clamp(25., 48.);
@@ -711,6 +717,7 @@ mod tests {
         keyboard.action(Action::Accept);
         keyboard.action(Action::AcceptReleased);
         keyboard.action(Action::Accept);
+        keyboard.action(Action::AcceptReleased);
         keyboard.action(Action::RightStick(1, Duration::from_secs(1)));
         assert!(!keyboard.shift && !keyboard.caps);
         keyboard.action(Action::Accept);
@@ -774,6 +781,24 @@ mod tests {
             assert!(kb.action(action).is_none());
         }
         assert!(matches!(kb.action(Action::Start),Some(Outcome::Apply(s)) if s=="a c1d"));
+    }
+
+    #[test]
+    fn shortcuts_and_disconnect_discard_a_held_letter() {
+        for action in [Action::Backspace, Action::Disconnected, Action::North] {
+            let mut kb = Keyboard::new("abc".into(), false);
+            kb.action(Action::Accept);
+            kb.action(action);
+            kb.action(Action::AcceptReleased);
+            assert_eq!(
+                kb.draft,
+                match action {
+                    Action::Backspace => "ab",
+                    Action::North => "abc ",
+                    _ => "abc",
+                }
+            );
+        }
     }
 
     #[test]

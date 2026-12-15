@@ -198,6 +198,8 @@ impl Launcher {
         let Some((editor, _)) = self.keyboard.builtin.take() else {
             return;
         };
+        // A release can still be queued behind Start or B in this SDL poll.
+        self.keyboard.accept_held = false;
         ctx.data_mut(|data| {
             data.remove::<egui::text_edit::TextEditState>(egui::Id::unique(keyboard::DRAFT_ID))
         });

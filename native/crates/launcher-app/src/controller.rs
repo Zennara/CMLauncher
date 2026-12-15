@@ -148,6 +148,7 @@ impl Gamepads {
     fn poll(&mut self, keyboard_open: bool) -> Vec<Action> {
         let now = Instant::now();
         let mut actions = Vec::new();
+        let mut keyboard_release = None;
         let mut event = SDL_Event::default();
         // The launcher sleeps between frames. Drain events so short taps still
         // arrive even if a press and release both happened during the sleep.
@@ -180,6 +181,12 @@ impl Gamepads {
                 }
                 SDL_EVENT_GAMEPAD_REMOVED => {
                     let id = unsafe { event.gdevice.which };
+                    // SDL can synthesize South-up immediately before removal.
+                    if let Some((device, index)) = keyboard_release {
+                        if device == id {
+                            actions[index] = Action::Disconnected;
+                        }
+                    }
                     if let Some(index) = self.devices.iter().position(|pad| pad.id == id) {
                         if self.active == Some(id) {
                             self.active = None;
@@ -207,6 +214,9 @@ impl Gamepads {
                         if let Some(action) = action {
                             if button.down {
                                 self.active = Some(pad.id);
+                            }
+                            if keyboard_open && action == Action::Accept && !button.down {
+                                keyboard_release = Some((pad.id, actions.len()));
                             }
                             pad.input.button(action, button.down, now, &mut actions);
                         }
@@ -566,7 +576,7 @@ mod tests {
             assert!(pads.poll(false).contains(&Action::Accept));
             SDL_CloseJoystick(stick);
             assert!(SDL_DetachVirtualJoystick(id));
-            assert!(pads.poll(false).contains(&Action::AcceptReleased));
+            assert!(pads.poll(true).contains(&Action::Disconnected));
             assert!(!pads.devices.iter().any(|pad| pad.id == id));
             assert!(pads.active_pad().is_none());
         }
@@ -574,11 +584,17 @@ mod tests {
 
     #[test]
     fn controller_buttons_map_to_keyboard_navigation_and_back() {
-        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_WEST), Some(Action::Backspace));
+        assert_eq!(
+            button_action(SDL_GAMEPAD_BUTTON_WEST),
+            Some(Action::Backspace)
+        );
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_NORTH), Some(Action::North));
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_START), Some(Action::Start));
         assert!(navigation_event(Action::Start).is_none());
-        assert_eq!(button_action(SDL_GAMEPAD_BUTTON_BACK), Some(Action::Account));
+        assert_eq!(
+            button_action(SDL_GAMEPAD_BUTTON_BACK),
+            Some(Action::Account)
+        );
         assert!(navigation_event(Action::Account).is_none());
         assert_eq!(button_action(SDL_GAMEPAD_BUTTON_RIGHT_STICK), None);
         assert!(navigation_event(Action::RightStick(0, Duration::ZERO)).is_none());

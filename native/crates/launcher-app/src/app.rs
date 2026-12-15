@@ -1480,7 +1480,7 @@ impl Launcher {
             }
             match action {
                 Action::Accept => self.keyboard.accept_held = true,
-                Action::AcceptReleased => self.keyboard.accept_held = false,
+                Action::AcceptReleased | Action::Disconnected => self.keyboard.accept_held = false,
                 _ => {}
             }
             if let Some((_, keyboard)) = &mut self.keyboard.builtin {
@@ -1885,7 +1885,7 @@ mod tests {
         app.controller_input(&ctx, &mut input, vec![Action::Accept]);
         assert!(app.username.is_empty());
         input.focused = true;
-        app.controller_input(&ctx, &mut input, vec![Action::Accept, Action::Down, Action::Left, Action::Accept]);
+        app.controller_input(&ctx, &mut input, vec![Action::Accept, Action::AcceptReleased, Action::Down, Action::Left, Action::Accept]);
         assert_eq!(app.username, "q");
         assert!(app.keyboard.builtin.is_none());
     }
