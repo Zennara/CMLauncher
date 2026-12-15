@@ -198,7 +198,7 @@ Redux accept Steam virtual controllers by default and respect an explicit
 `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD` override. Alternatively,
 Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
 
-- Use the D-pad or left stick to navigate the main area. A selects. B closes
+- Use the D-pad or left stick to navigate the main area. A selects. B or Escape closes
   the open menu, dialog or keyboard and leaves the current tab selected.
 - In Installations, Up and Down move between cards. Left and Right move between
   the controls on a card. The picker opens on the selected installation.

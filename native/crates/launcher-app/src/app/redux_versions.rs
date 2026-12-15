@@ -81,6 +81,10 @@ fn catalog_list(catalog: &Option<Result<Vec<ReleaseChoice>, String>>) -> &[Relea
 }
 
 impl VersionDialog {
+    pub(super) fn back_from_warning(&mut self) -> bool {
+        std::mem::take(&mut self.warning)
+    }
+
     pub fn editable_name(&mut self) -> Option<&mut String> {
         (!self.warning).then_some(&mut self.name)
     }
@@ -612,6 +616,10 @@ mod tests {
             .iter()
             .any(|s| s.contains("Latest Preview (v1.0.0-preview.2) to v0.5.1")));
         assert!(labels.iter().any(|s| s.contains("keep its saves")));
+        app.dismiss_dialog();
+        let draft = app.redux.dialog.as_ref().unwrap();
+        assert!(!draft.warning);
+        assert_eq!(draft.target, ReleaseTarget::Pinned("v0.5.1".into()));
         app.dismiss_dialog();
         assert!(app.redux.dialog.is_none() && !app.busy);
         assert_eq!(

@@ -1374,6 +1374,17 @@ impl Launcher {
             || self.delete_confirmation.is_some()
     }
 
+    fn dismiss_overlay(&mut self, ctx: &egui::Context) {
+        if egui::Popup::is_any_open(ctx) {
+            self.library_nav.close_popup(ctx);
+            egui::Popup::close_all(ctx);
+        } else if self.close_confirmation {
+            self.close_confirmation = false;
+        } else if self.updates.show_offer || self.installation_dialog_open() {
+            self.dismiss_dialog();
+        }
+    }
+
     fn dismiss_dialog(&mut self) {
         if self.updates.show_offer {
             if !self.updates.installing() {
@@ -1381,8 +1392,10 @@ impl Launcher {
             }
         } else if self.delete_confirmation.is_some() {
             self.delete_confirmation = None;
-        } else if self.redux.dialog.is_some() {
-            self.redux.dialog = None;
+        } else if let Some(dialog) = &mut self.redux.dialog {
+            if !dialog.back_from_warning() {
+                self.redux.dialog = None;
+            }
         } else if self.page == Page::Install {
             self.page = Page::Library;
         } else {
@@ -1445,6 +1458,12 @@ impl Launcher {
         }) {
             self.shell_focus = ShellFocus::Standard;
         }
+        // Steam Input can report one press as both SDL Back and Escape.
+        // Don't let either a duplicate or a key repeat close a second layer.
+        let back = actions.contains(&Action::Back);
+        input.events.retain(|event| !matches!(event, egui::Event::Key {
+            key: egui::Key::Escape, pressed: true, repeat, ..
+        } if back || *repeat));
         // SDL can drain A and a direction in either order. A queued Enter
         // must never activate a different installation or control.
         let moving_focus = actions.iter().any(|action| {
@@ -1488,16 +1507,7 @@ impl Launcher {
                             // Keep normal focus traversal to Cancel during downloads.
                             && self.available()
                             && self.library_nav.navigate(ctx, self.page, action) => {}
-                    Action::Back if egui::Popup::is_any_open(ctx) => {
-                        self.library_nav.close_popup(ctx);
-                        egui::Popup::close_all(ctx);
-                    }
-                    Action::Back if self.close_confirmation => self.close_confirmation = false,
-                    Action::Back if self.updates.show_offer || self.installation_dialog_open() => {
-                        self.dismiss_dialog();
-                    }
-                    // Back only dismisses overlays. Never forward it as Escape to a page.
-                    Action::Back => {}
+                    Action::Back => self.dismiss_overlay(ctx),
                     _ => {
                         if let Some(event) = navigation_event(action) {
                             input.events.push(event);
@@ -2051,14 +2061,11 @@ impl eframe::App for Launcher {
 
     fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = &root.ctx().clone();
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             if self.qr_sign_in.is_some() {
                 self.cancel();
-            } else if self.updates.show_offer || self.installation_dialog_open() {
-                self.dismiss_dialog();
             } else {
-                self.page = Page::Play;
-                self.editing = None;
+                self.dismiss_overlay(ctx);
             }
         }
         self.redux_progress_bar(root);

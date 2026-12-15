@@ -558,6 +558,29 @@ mod tests {
     }
 
     #[test]
+    fn steam_back_mapping_closes_one_layer_and_never_changes_the_tab() {
+        let mut app = super::super::tests::app();
+        let ctx = egui::Context::default();
+        app.proceed_offline();
+        app.page = Page::ReduxLibrary;
+        app.open_version_dialog(None);
+        let escape = || crate::controller::navigation_event(Action::Back).unwrap();
+        form(&mut app, &ctx, vec![], vec![]);
+        let popup = egui::Id::unique("test-version-picker");
+        egui::Popup::open_id(&ctx, popup);
+        form(&mut app, &ctx, vec![], vec![escape()]);
+        assert!(!egui::Popup::is_any_open(&ctx));
+        assert!(app.installation_dialog_open());
+        app.close_confirmation = true;
+        form(&mut app, &ctx, vec![Action::Back], vec![escape()]);
+        assert!(!app.close_confirmation && app.installation_dialog_open());
+        form(&mut app, &ctx, vec![], vec![escape()]);
+        assert!(!app.installation_dialog_open());
+        form(&mut app, &ctx, vec![], vec![escape()]);
+        assert_eq!(app.page, Page::ReduxLibrary);
+    }
+
+    #[test]
     fn quick_navigation_and_accept_cannot_open_the_previous_field() {
         let mut app = super::super::tests::app();
         let ctx = egui::Context::default();
