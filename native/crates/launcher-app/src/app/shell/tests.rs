@@ -415,7 +415,7 @@ fn start_tracks_the_focused_card_even_on_its_folder_and_never_the_footer() {
     let mut app = with_installations(3);
     let ctx = egui::Context::default();
     app.smoke_output = None;
-    let key = egui::Id::new(("installation-card", &app.installations[1].root));
+    let key = egui::Id::unique(("installation-card", &app.installations[1].root));
     for action in [Action::Next, Action::Down, Action::Right, Action::Right] {
         frame(&mut app, &ctx, vec![action], vec![]);
     }
@@ -463,7 +463,17 @@ fn refresh_stays_on_the_current_page_and_never_fires_through_overlays() {
         app.updates.show_offer = true;
         assert!(!app.take_refresh(&ctx));
         app.updates.show_offer = false;
-        egui::Popup::open_id(&ctx, egui::Id::new("test popup"));
+        let mut input = egui::RawInput::default();
+        input.events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        });
+        app.controller_input(&ctx, &mut input, vec![Action::North]);
+        assert!(!app.take_refresh(&ctx));
+        egui::Popup::open_id(&ctx, egui::Id::unique("test popup"));
         request(&mut app);
         egui::Popup::close_all(&ctx);
         assert!(!app.take_refresh(&ctx));
@@ -493,7 +503,7 @@ fn controller_click_and_card_popup_keep_the_tab_and_sidebar_hints() {
     assert!(app.shell_focus == ShellFocus::Controller);
     for popup in [false, true] {
         if popup {
-            egui::Popup::open_id(&ctx, egui::Id::new("menu"));
+            egui::Popup::open_id(&ctx, egui::Id::unique("menu"));
         }
         let output = sidebar_frame(&mut app, &ctx, vec![]);
         for label in ["LB", "RB", "LT", "RT", "Y"] {
@@ -510,6 +520,45 @@ fn controller_click_and_card_popup_keep_the_tab_and_sidebar_hints() {
             .iter()
             .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="PLAY")));
     }
+}
+
+#[test]
+fn mouse_activity_between_polls_and_disconnection_restore_the_mouse_layout() {
+    let mut app = with_installations(1);
+    let ctx = egui::Context::default();
+    let pos = egui::pos2(400., 40.);
+    frame(&mut app, &ctx, vec![Action::Next], vec![]);
+    frame(&mut app, &ctx, vec![], vec![egui::Event::PointerMoved(pos)]);
+    assert_eq!(app.shell_focus, ShellFocus::Controller);
+    frame(
+        &mut app,
+        &ctx,
+        vec![],
+        vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        }],
+    );
+    assert_eq!(app.shell_focus, ShellFocus::Standard);
+    app.shell_focus = ShellFocus::Controller;
+    frame(&mut app, &ctx, vec![Action::Disconnected], vec![]);
+    assert_eq!(app.shell_focus, ShellFocus::Standard);
+}
+
+#[test]
+fn directions_follow_the_highlighted_row_after_focus_loss() {
+    let mut app = with_installations(3);
+    app.selected_install = 1;
+    let ctx = egui::Context::default();
+    let pos = frame(&mut app, &ctx, vec![Action::Next], vec![]).unwrap();
+    ctx.memory_mut(|m| m.stop_text_input());
+    let right = frame(&mut app, &ctx, vec![Action::Right], vec![]).unwrap();
+    assert!(right.x > pos.x && (right.y - pos.y).abs() < 15.);
+    ctx.memory_mut(|m| m.stop_text_input());
+    let below = frame(&mut app, &ctx, vec![Action::Down], vec![]).unwrap();
+    assert!(below.y > pos.y && below.x == pos.x);
 }
 
 #[test]

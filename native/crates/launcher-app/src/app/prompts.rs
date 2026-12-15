@@ -280,7 +280,7 @@ pub(super) fn button(
     let response = ui.add_enabled(enabled, button);
     if let Some(family) = family {
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
+            egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label)
         });
         let color = if response.enabled() {
             Color32::WHITE

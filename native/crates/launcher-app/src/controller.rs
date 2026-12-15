@@ -190,9 +190,12 @@ impl Gamepads {
                     if let Some(index) = self.devices.iter().position(|pad| pad.id == id) {
                         if self.active == Some(id) {
                             self.active = None;
+                            if !actions.contains(&Action::Disconnected) {
+                                actions.push(Action::Disconnected);
+                            }
                         }
                         if self.devices.swap_remove(index).input.accept {
-                            if keyboard_open {
+                            if keyboard_open && !actions.contains(&Action::Disconnected) {
                                 actions.push(Action::Disconnected);
                             }
                             actions.push(Action::AcceptReleased);

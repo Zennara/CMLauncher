@@ -4,7 +4,7 @@ pub(super) const ACCENT: Color32 = Color32::from_rgb(183, 28, 28);
 const SIDEBAR: Color32 = Color32::from_rgb(26, 26, 26);
 const HEADER: Color32 = Color32::from_rgb(27, 27, 27);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ShellFocus {
     Standard,
     Controller,
@@ -408,7 +408,8 @@ impl Launcher {
             Page::Play | Page::Resurrection | Page::Port(_)
         );
         let enter_page = self.shell_focus == ShellFocus::EnterPage;
-        let card_navigation = controller_active && matches!(content_page, Page::Library | Page::ReduxLibrary);
+        let card_navigation = controller_active
+            && matches!(content_page, Page::Library | Page::ReduxLibrary | Page::Install);
         self.library_nav.begin(content_page, enter_page, card_navigation, hints);
         if enter_page {
             self.shell_focus = ShellFocus::Controller;

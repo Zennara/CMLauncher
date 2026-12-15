@@ -28,6 +28,7 @@ pub(in crate::app) struct Navigation {
     pub(super) controller: bool,
     pub(super) hints: Option<crate::controller::Family>,
     rows: Vec<Row>,
+    selected: Option<usize>,
     pub(in crate::app) bar: Row,
     choices: Vec<Id>,
     popup_button: Option<Id>,
@@ -53,6 +54,7 @@ impl Navigation {
         self.hints = hints;
         self.enter_library = enter;
         self.rows.clear();
+        self.selected = None;
         self.choices.clear();
         self.bar = Row::default();
     }
@@ -74,6 +76,9 @@ impl Navigation {
         } else {
             selected
         };
+        if selected {
+            self.selected = Some(self.rows.len());
+        }
         self.rows.push(row);
         focused
     }
@@ -151,10 +156,16 @@ impl Navigation {
 
     fn neighbor(&self, focused: Option<Id>, action: Action) -> Option<Id> {
         // Vertical movement lands on the whole card. Row actions never carry over.
-        let Some((index, column)) = self.rows.iter().enumerate().find_map(|(index, row)| {
-            let column = row.0.iter().position(|id| id.is_some() && *id == focused)?;
-            Some((index, column))
-        }) else {
+        let Some((index, column)) = self
+            .rows
+            .iter()
+            .enumerate()
+            .find_map(|(index, row)| {
+                let column = row.0.iter().position(|id| id.is_some() && *id == focused)?;
+                Some((index, column))
+            })
+            .or_else(|| self.selected.map(|index| (index, 0)))
+        else {
             return self.rows.iter().find_map(|row| row.nearest(0));
         };
         let row = &self.rows[index];

@@ -157,7 +157,10 @@ impl InstallationCard<'_> {
                                 button = button.min_size(egui::vec2(82., 28.));
                             }
                             let primary = ui.add_enabled(self.enabled, button);
-                            if primary.enabled() && self.primary == "Play" {
+                            let clip = ui.clip_rect().expand(0.5 / ui.ctx().pixels_per_point());
+                            if primary.enabled() && self.primary == "Play"
+                                && ui.is_visible() && clip.contains_rect(primary.rect)
+                            {
                                 play_rect = Some(primary.rect);
                             }
                             if row.track(1, primary).clicked() {
@@ -270,7 +273,7 @@ mod tests {
                     {
                         InstallationCard {
                             kind,
-                            play_id: egui::Id::new(name),
+                            play_id: egui::Id::unique(name),
                             name,
                             version: "v1.0.0",
                             icon: "Grass.png",

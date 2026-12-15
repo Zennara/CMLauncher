@@ -263,7 +263,7 @@ impl Launcher {
             );
             let card = InstallationCard {
                 kind: CardKind::Redux,
-                play_id: egui::Id::new(("redux-card", &slot.id)),
+                play_id: egui::Id::unique(("redux-card", &slot.id)),
                 name: &slot.name,
                 version: &version,
                 icon: &slot.icon,

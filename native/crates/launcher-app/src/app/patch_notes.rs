@@ -196,6 +196,7 @@ impl Launcher {
             ui.heading("CMZ Redux Patch Notes");
             let can_refresh = self.account_io_enabled
                 && self.smoke_output.is_none()
+                && self.available()
                 && !self.redux.loading_catalog;
             let refresh = prompts::button(
                 ui,

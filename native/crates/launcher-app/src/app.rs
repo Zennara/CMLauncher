@@ -183,6 +183,7 @@ pub struct Launcher {
     keyboard: keyboard_input::KeyboardInput,
     controller: Controller,
     shell_focus: ShellFocus,
+    pointer_moved: bool,
     library_nav: installation_cards::Navigation,
     form_nav: installation_form::Navigation,
     play_shortcut: shell::PlayShortcut,
@@ -316,6 +317,7 @@ impl Launcher {
             keyboard: Default::default(),
             controller: Controller::new(),
             shell_focus: ShellFocus::Standard,
+            pointer_moved: false,
             library_nav: installation_cards::Navigation::default(),
             form_nav: installation_form::Navigation::default(),
             play_shortcut: shell::PlayShortcut::default(),
@@ -920,7 +922,7 @@ impl Launcher {
         {
             let card = InstallationCard {
                 kind: CardKind::Steam,
-                play_id: egui::Id::new(("steam-card", self.game.app_id())),
+                play_id: egui::Id::unique(("steam-card", self.game.app_id())),
                 name: "Steam Installation",
                 version: "Steam Version",
                 icon: "Lantern.png",
@@ -950,7 +952,7 @@ impl Launcher {
         for (index, installation) in self.installations.clone().into_iter().enumerate() {
             let card = InstallationCard {
                 kind: CardKind::Original,
-                play_id: egui::Id::new(("installation-card", &installation.root)),
+                play_id: egui::Id::unique(("installation-card", &installation.root)),
                 name: &installation.name,
                 version: &installation.metadata.version,
                 icon: installation.metadata.icon.as_deref().unwrap_or("Grass.png"),
@@ -1465,7 +1467,17 @@ impl Launcher {
             return;
         }
         // Inspect real input before adding our own Tab and Enter events.
-        if actions.iter().any(|a| *a != Action::AcceptReleased) {
+        // Steam Input can synthesize a primary click with no pointer movement.
+        // A real mouse often moves a few frames before the button is pressed.
+        self.pointer_moved |= input.events.iter().any(|event| {
+            matches!(event, egui::Event::PointerMoved(_) | egui::Event::Touch { .. })
+        });
+        if actions.contains(&Action::Disconnected) && self.controller.family().is_none() {
+            self.shell_focus = ShellFocus::Standard;
+        } else if self.controller.scroll_axis() != 0.
+            || actions.iter().any(|a| !matches!(a, Action::AcceptReleased | Action::Disconnected))
+        {
+            self.pointer_moved = false;
             if self.shell_focus != ShellFocus::EnterPage {
                 self.shell_focus = ShellFocus::Controller;
             }
@@ -1473,9 +1485,7 @@ impl Launcher {
             egui::Event::PointerButton {
                 button: egui::PointerButton::Primary, pressed: true, pos, ..
             } => !self.controller_name_press(ctx, *pos)
-                && (self.shell_focus == ShellFocus::Standard || input.events.iter().any(|e| {
-                    matches!(e, egui::Event::PointerMoved(_) | egui::Event::Touch { .. })
-                })),
+                && (self.shell_focus == ShellFocus::Standard || self.pointer_moved),
             egui::Event::Key { pressed: true, .. }
             | egui::Event::PointerButton { pressed: true, .. } => true,
             _ => false,
