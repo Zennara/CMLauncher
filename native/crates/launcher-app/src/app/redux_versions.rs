@@ -56,6 +56,22 @@ fn displayed_version<'a>(
     }
 }
 
+// An offline or delisted pin must still be selectable after trying a channel.
+fn pinned_choices<'a>(
+    current: Option<&'a ReleaseTarget>,
+    releases: &'a [ReleaseChoice],
+) -> impl Iterator<Item = &'a str> {
+    let missing = match current {
+        Some(ReleaseTarget::Pinned(tag)) if !releases.iter().any(|r| r.tag == *tag) => {
+            Some(tag.as_str())
+        }
+        _ => None,
+    };
+    missing
+        .into_iter()
+        .chain(releases.iter().map(|r| r.tag.as_str()))
+}
+
 fn catalog_list(catalog: &Option<Result<Vec<ReleaseChoice>, String>>) -> &[ReleaseChoice] {
     catalog
         .as_ref()
@@ -362,6 +378,11 @@ impl Launcher {
                 form::Mode::New
             };
             let available = self.available();
+            let selected = self
+                .redux
+                .slot
+                .as_ref()
+                .filter(|s| Some(&s.id) == dialog.slot_id.as_ref());
             let open = form::window(ctx, mode, |ui| {
                 ui.add_enabled_ui(available, |ui| {
                     let choices = |ui: &mut egui::Ui| {
@@ -374,15 +395,16 @@ impl Launcher {
                                 ui.close();
                             }
                         }
-                        if !list.is_empty() {
+                        let mut pins = pinned_choices(selected.map(|s| &s.target), list).peekable();
+                        if pins.peek().is_some() {
                             ui.separator();
                         }
-                        for item in list {
+                        for tag in pins {
                             if ui
                                 .selectable_value(
                                     &mut dialog.target,
-                                    ReleaseTarget::Pinned(item.tag.clone()),
-                                    &item.tag,
+                                    ReleaseTarget::Pinned(tag.into()),
+                                    tag,
                                 )
                                 .clicked()
                             {
@@ -426,7 +448,6 @@ impl Launcher {
                     } else if missing {
                         ui.label("There is no compatible release on this channel yet.");
                     }
-                    let selected = self.redux.slot.as_ref();
                     let allowed = dialog.can_save(selected, list);
                     let submit = if editing {
                         "Save changes"
@@ -501,6 +522,16 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_current_pin_is_available_without_the_release_catalog() {
+        let current = ReleaseTarget::Pinned("v0.5.0-alpha".into());
+        assert_eq!(
+            pinned_choices(Some(&current), &[]).collect::<Vec<_>>(),
+            ["v0.5.0-alpha"]
+        );
+        assert!(pinned_choices(None, &[]).next().is_none());
+    }
 
     #[test]
     fn editing_details_works_without_a_release_catalog_or_version_job() {
