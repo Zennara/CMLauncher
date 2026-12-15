@@ -239,7 +239,8 @@ impl Launcher {
         };
 
         let ready = self.available() && !self.game_running && self.smoke_output.is_none();
-        match library_header(ui, ready, &mut self.library_nav) {
+        let refresh = self.take_refresh(ui.ctx());
+        match library_header(ui, ready, &mut self.library_nav, refresh) {
             Some(LibraryAction::New) => self.open_version_dialog(None),
             Some(LibraryAction::Refresh) => {
                 self.refresh_redux();
@@ -265,6 +266,7 @@ impl Launcher {
             );
             let card = InstallationCard {
                 kind: CardKind::Redux,
+                play_id: egui::Id::new(("redux-card", &slot.id)),
                 name: &slot.name,
                 version: &version,
                 icon: &slot.icon,
@@ -274,7 +276,7 @@ impl Launcher {
                 primary: action.label(),
                 enabled: ready,
             };
-            if let Some(control) = card.show(ui, &self.artwork, &mut self.library_nav) {
+            if let Some(control) = card.show(ui, &self.artwork, &mut self.library_nav, &mut self.play_shortcut) {
                 clicked = Some((slot.id.clone(), active, control));
             }
         }

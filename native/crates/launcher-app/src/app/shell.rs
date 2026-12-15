@@ -11,7 +11,7 @@ pub(super) enum ShellFocus {
     EnterPage,
 }
 
-// Start belongs to the visible Play button, independently of keyboard focus.
+// Start activates Play, the focused installation's Play, or Wishlist.
 // Require the same enabled button on both sides of the input poll. A press
 // cannot carry over to a new page, a newly finished install or a restored window.
 #[derive(Default)]
@@ -24,6 +24,11 @@ pub(super) struct PlayShortcut {
 impl PlayShortcut {
     pub(super) fn begin_input(&mut self, start: bool) {
         self.requested = self.visible.take().filter(|_| start);
+    }
+
+    pub(super) fn card(&mut self, id: egui::Id) -> bool {
+        self.visible = Some(id);
+        self.requested.take() == Some(id)
     }
 
     pub(super) fn clicked(&mut self, ui: &egui::Ui, button: egui::Response, play: bool) -> bool {
@@ -181,18 +186,14 @@ impl Launcher {
         let dialog_open = self.installation_dialog_open();
         let controller_active =
             self.shell_focus != ShellFocus::Standard || self.controller.scroll_axis() != 0.;
-        let show_prompts = controller_active
-            && self.launcher_input_available()
-            && !self.system_keyboard_active()
-            && !self.operation_progress_open()
-            && !egui::Popup::is_any_open(root.ctx());
         let family = if self.smoke_output.is_some() {
             Some(crate::controller::Family::Xbox)
         } else {
             self.controller.family()
         };
-        self.play_shortcut.icon = family.filter(|_| show_prompts);
-        let hints = self.play_shortcut.icon.filter(|_| !dialog_open);
+        // Background hints stay in place while a popup owns input.
+        let hints = family.filter(|_| controller_active);
+        self.play_shortcut.icon = hints;
         // Controller directions use egui's Tab traversal. Keep the shell clickable
         // but leave it out of that traversal until keyboard or pointer input resumes.
         let nav_sense = if self.shell_focus == ShellFocus::Standard {
@@ -407,7 +408,8 @@ impl Launcher {
             Page::Play | Page::Resurrection | Page::Port(_)
         );
         let enter_page = self.shell_focus == ShellFocus::EnterPage;
-        self.library_nav.begin(content_page, enter_page);
+        let card_navigation = controller_active && matches!(content_page, Page::Library | Page::ReduxLibrary);
+        self.library_nav.begin(content_page, enter_page, card_navigation, hints);
         if enter_page {
             self.shell_focus = ShellFocus::Controller;
             root.memory_mut(|m| m.stop_text_input());
@@ -416,7 +418,7 @@ impl Launcher {
         if enter_page && hero {
             root.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
         }
-        if game_page {
+        if game_page && !card_navigation {
             self.play_bar(root);
         }
         // Signed-in accounts only have a destructive sign-out button.
@@ -579,7 +581,7 @@ impl Launcher {
                         .corner_radius(4.);
                         let play = ui.add_enabled(can_play, button.min_size(egui::vec2(202., 46.)));
                         let play = self.library_nav.bar.track(4, play);
-                        if self.play_shortcut.clicked(ui, play, !port && !resurrection) {
+                        if self.play_shortcut.clicked(ui, play, !port) {
                             if resurrection {
                                 if let Err(error) = open::that("steam://store/3631230") {
                                     self.error = Some(format!("Open wishlist: {error}"));

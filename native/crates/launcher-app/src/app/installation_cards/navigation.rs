@@ -25,6 +25,8 @@ impl Row {
 #[derive(Default)]
 pub(in crate::app) struct Navigation {
     page: Option<Page>,
+    pub(super) controller: bool,
+    pub(super) hints: Option<crate::controller::Family>,
     rows: Vec<Row>,
     pub(in crate::app) bar: Row,
     choices: Vec<Id>,
@@ -35,19 +37,27 @@ pub(in crate::app) struct Navigation {
 }
 
 impl Navigation {
-    pub(in crate::app) fn begin(&mut self, page: Page, enter: bool) {
+    pub(in crate::app) fn begin(
+        &mut self,
+        page: Page,
+        enter: bool,
+        controller: bool,
+        hints: Option<crate::controller::Family>,
+    ) {
         if self.page != Some(page) || self.bar.0.contains(&self.scroll_to) {
             self.scroll_to = None;
         }
         self.opening_popup = self.popup_button.take().is_none() || self.page != Some(page);
         self.page = Some(page);
+        self.controller = controller;
+        self.hints = hints;
         self.enter_library = enter;
         self.rows.clear();
         self.choices.clear();
         self.bar = Row::default();
     }
 
-    pub(in crate::app) fn row(&mut self, row: Row, bounds: &Response, selected: bool) {
+    pub(in crate::app) fn row(&mut self, row: Row, bounds: &Response, selected: bool) -> bool {
         if self.enter_library && selected {
             if let Some(id) = row.0[0] {
                 bounds.ctx.memory_mut(|m| m.request_focus(id));
@@ -58,7 +68,14 @@ impl Navigation {
             bounds.scroll_to_me(None);
             self.scroll_to = None;
         }
+        let focus = bounds.ctx.memory(|m| m.focused());
+        let focused = if self.controller {
+            focus.map_or(selected, |id| row.0.contains(&Some(id)))
+        } else {
+            selected
+        };
         self.rows.push(row);
+        focused
     }
 
     pub(in crate::app) fn choice(&mut self, item: Response, selected: bool) -> bool {
@@ -133,23 +150,26 @@ impl Navigation {
     }
 
     fn neighbor(&self, focused: Option<Id>, action: Action) -> Option<Id> {
-        // The play bar is drawn first but belongs below the last card.
-        let rows = || self.rows.iter().chain(std::iter::once(&self.bar));
-        let Some((index, column)) = rows().enumerate().find_map(|(index, row)| {
+        // Vertical movement lands on the whole card. Row actions never carry over.
+        let Some((index, column)) = self.rows.iter().enumerate().find_map(|(index, row)| {
             let column = row.0.iter().position(|id| id.is_some() && *id == focused)?;
             Some((index, column))
         }) else {
-            return rows().find_map(|row| row.nearest(0));
+            return self.rows.iter().find_map(|row| row.nearest(0));
         };
-        let row = rows().nth(index)?;
+        let row = &self.rows[index];
         match action {
             Action::Left => row.0[..column].iter().rev().flatten().next().copied(),
             Action::Right => row.0[column + 1..].iter().flatten().next().copied(),
             Action::Up => self.rows[..index]
                 .iter()
                 .rev()
-                .find_map(|row| row.nearest(column)),
-            Action::Down => rows().skip(index + 1).find_map(|row| row.nearest(column)),
+                .find_map(|row| row.nearest(0)),
+            Action::Down => self
+                .rows
+                .iter()
+                .skip(index + 1)
+                .find_map(|row| row.nearest(0)),
             _ => None,
         }
     }

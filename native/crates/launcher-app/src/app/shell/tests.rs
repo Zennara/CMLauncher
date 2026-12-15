@@ -365,7 +365,12 @@ fn start_only_uses_a_visible_enabled_play_button_across_tabs() {
     use crate::redux_install::Action as ReduxAction;
     let mut app = with_installations(2);
     let ctx = egui::Context::default();
-    for page in [Page::Play, Page::Library, Page::PatchNotes] {
+    for page in [
+        Page::Play,
+        Page::Library,
+        Page::PatchNotes,
+        Page::Resurrection,
+    ] {
         app.page = page;
         frame(&mut app, &ctx, vec![], vec![]);
         assert!(app.play_shortcut.visible.is_some(), "{page:?}");
@@ -374,7 +379,6 @@ fn start_only_uses_a_visible_enabled_play_button_across_tabs() {
         Page::Steam,
         Page::Settings,
         Page::Changelog,
-        Page::Resurrection,
         Page::Port(Port::CmRedux),
     ] {
         app.page = page;
@@ -404,6 +408,108 @@ fn start_only_uses_a_visible_enabled_play_button_across_tabs() {
     app.game_running = true;
     frame(&mut app, &ctx, vec![], vec![]);
     assert!(app.play_shortcut.visible.is_none());
+}
+
+#[test]
+fn start_tracks_the_focused_card_even_on_its_folder_and_never_the_footer() {
+    let mut app = with_installations(3);
+    let ctx = egui::Context::default();
+    app.smoke_output = None;
+    let key = egui::Id::new(("installation-card", &app.installations[1].root));
+    for action in [Action::Next, Action::Down, Action::Right, Action::Right] {
+        frame(&mut app, &ctx, vec![action], vec![]);
+    }
+    assert_eq!(app.selected_install, 0);
+    assert_eq!(app.play_shortcut.visible, Some(key));
+    let mut input = egui::RawInput::default();
+    app.controller_input(&ctx, &mut input, vec![Action::Start]);
+    assert_eq!(app.play_shortcut.requested, Some(key));
+    // Reordering the list before draw must never launch a different game.
+    app.installations.swap(1, 2);
+    test_frame(&ctx, input, |root| app.shell(root));
+    assert!(!app.busy && app.error.is_none() && !app.game_running);
+    let last = frame(&mut app, &ctx, vec![Action::Down], vec![]);
+    assert_eq!(frame(&mut app, &ctx, vec![Action::Down], vec![]), last);
+    app.controller_input(
+        &ctx,
+        &mut Default::default(),
+        vec![Action::Start, Action::Up],
+    );
+    assert!(app.play_shortcut.requested.is_none());
+}
+
+#[test]
+fn refresh_stays_on_the_current_page_and_never_fires_through_overlays() {
+    let mut app = with_installations(1);
+    let ctx = egui::Context::default();
+    for page in [
+        Page::Library,
+        Page::ReduxLibrary,
+        Page::PatchNotes,
+        Page::ReduxPatchNotes,
+    ] {
+        app.page = page;
+        let request = |app: &mut Launcher| {
+            app.controller_input(&ctx, &mut Default::default(), vec![Action::North])
+        };
+        request(&mut app);
+        assert!(app.take_refresh(&ctx));
+        assert!(!app.take_refresh(&ctx));
+        request(&mut app);
+        app.page = Page::Steam;
+        assert!(!app.take_refresh(&ctx));
+        app.page = page;
+        request(&mut app);
+        app.updates.show_offer = true;
+        assert!(!app.take_refresh(&ctx));
+        app.updates.show_offer = false;
+        egui::Popup::open_id(&ctx, egui::Id::new("test popup"));
+        request(&mut app);
+        egui::Popup::close_all(&ctx);
+        assert!(!app.take_refresh(&ctx));
+    }
+}
+
+#[test]
+fn controller_click_and_card_popup_keep_the_tab_and_sidebar_hints() {
+    let mut app = with_installations(1);
+    app.page = Page::Library;
+    app.shell_focus = ShellFocus::Controller;
+    let ctx = egui::Context::default();
+    let press = egui::Event::PointerButton {
+        pos: egui::pos2(400., 40.),
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Default::default(),
+    };
+    app.controller_input(
+        &ctx,
+        &mut egui::RawInput {
+            events: vec![press],
+            ..Default::default()
+        },
+        vec![],
+    );
+    assert!(app.shell_focus == ShellFocus::Controller);
+    for popup in [false, true] {
+        if popup {
+            egui::Popup::open_id(&ctx, egui::Id::new("menu"));
+        }
+        let output = sidebar_frame(&mut app, &ctx, vec![]);
+        for label in ["LB", "RB", "LT", "RT", "Y"] {
+            assert!(
+                output
+                    .shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label)),
+                "missing {label}"
+            );
+        }
+        assert!(!output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="PLAY")));
+    }
 }
 
 #[test]
@@ -616,7 +722,7 @@ fn card_directions_follow_the_visible_rows_and_columns() {
     assert_eq!(draw(Action::Right), more);
     assert_eq!(draw(Action::Left), folder);
     let below = draw(Action::Down);
-    assert!(below.y > folder.y && below.x == folder.x);
+    assert!(below.y > folder.y && below.x == current.x);
     draw(Action::Left);
     draw(Action::Left);
     draw(Action::Accept);
@@ -662,7 +768,7 @@ fn long_libraries_scroll_the_focused_card_into_view() {
 }
 
 #[test]
-fn redux_skips_unavailable_folder_buttons_but_keeps_the_same_column_between_cards() {
+fn redux_skips_unavailable_folders_and_vertical_motion_returns_to_the_card() {
     let mut app = offline();
     app.open_entry(Entry::Port(Port::CmzRedux));
     app.smoke_output = None;
@@ -680,8 +786,8 @@ fn redux_skips_unavailable_folder_buttons_but_keeps_the_same_column_between_card
     assert!(name.x < primary.x && primary.x < more.x);
     assert_eq!(draw(Action::Right), more);
     let next = draw(Action::Down);
-    assert!(next.x == more.x && next.y > more.y);
-    assert_eq!(draw(Action::Left).x, primary.x);
+    assert!(next.x < primary.x && next.y > more.y);
+    assert_eq!(draw(Action::Right).x, primary.x);
 }
 
 #[test]

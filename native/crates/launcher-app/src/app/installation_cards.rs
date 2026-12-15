@@ -1,4 +1,8 @@
-use super::{assets::Artwork, shell::ACCENT};
+use super::{
+    assets::Artwork,
+    prompts::{self, Glyph},
+    shell::{PlayShortcut, ACCENT},
+};
 use eframe::egui::{self, Color32, RichText};
 
 mod last_played;
@@ -14,6 +18,7 @@ pub(super) fn library_header(
     ui: &mut egui::Ui,
     enabled: bool,
     nav: &mut Navigation,
+    refresh: bool,
 ) -> Option<LibraryAction> {
     let mut action = None;
     let mut row = Row::default();
@@ -27,8 +32,13 @@ pub(super) fn library_header(
                 {
                     action = Some(LibraryAction::New);
                 }
-                if row.track(0, ui.button("Refresh")).clicked() {
+                let button =
+                    prompts::button(ui, nav.hints, Glyph::North, "Refresh", enabled, false);
+                if button.clicked() || (refresh && button.enabled()) {
                     action = Some(LibraryAction::Refresh);
+                }
+                if !nav.controller {
+                    row.track(0, button);
                 }
             });
         });
@@ -68,6 +78,7 @@ pub(super) enum CardAction {
 
 pub(super) struct InstallationCard<'a> {
     pub kind: CardKind,
+    pub play_id: egui::Id,
     pub name: &'a str,
     pub version: &'a str,
     pub icon: &'a str,
@@ -84,9 +95,11 @@ impl InstallationCard<'_> {
         ui: &mut egui::Ui,
         artwork: &Artwork,
         nav: &mut Navigation,
+        shortcut: &mut PlayShortcut,
     ) -> Option<CardAction> {
         let mut action = None;
         let mut row = Row::default();
+        let mut play_rect = None;
         let card = egui::Frame::new()
             .fill(Color32::from_gray(if self.selected { 60 } else { 45 }))
             .corner_radius(3)
@@ -139,8 +152,14 @@ impl InstallationCard<'_> {
                             if row.track(2, folder).on_hover_text(tooltip).clicked() {
                                 action = Some(CardAction::Folder);
                             }
-                            let primary =
-                                ui.add_enabled(self.enabled, primary_button(self.primary));
+                            let mut button = primary_button(self.primary);
+                            if nav.hints.is_some() && self.primary == "Play" {
+                                button = button.min_size(egui::vec2(82., 28.));
+                            }
+                            let primary = ui.add_enabled(self.enabled, button);
+                            if primary.enabled() && self.primary == "Play" {
+                                play_rect = Some(primary.rect);
+                            }
                             if row.track(1, primary).clicked() {
                                 action = Some(CardAction::Primary);
                             }
@@ -198,7 +217,29 @@ impl InstallationCard<'_> {
                     },
                 );
             });
-        nav.row(row, &card.response, self.selected);
+        if nav.row(row, &card.response, self.selected) {
+            if nav.controller {
+                ui.painter().rect_stroke(
+                    card.response.rect,
+                    3.,
+                    egui::Stroke::new(2., Color32::from_gray(215)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if let Some(rect) = play_rect {
+                if let Some(family) = nav.hints {
+                    Glyph::Start.paint(
+                        ui.painter(),
+                        rect.left_center() + egui::vec2(13., 0.),
+                        family,
+                    );
+                }
+                // A refresh can reorder slots. Match the saved identity, not the row index.
+                if shortcut.card(self.play_id) {
+                    action = Some(CardAction::Primary);
+                }
+            }
+        }
         ui.add_space(2.);
         action
     }
@@ -223,12 +264,13 @@ mod tests {
             egui::CentralPanel::default().show(root, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let mut nav = Navigation::default();
-                    library_header(ui, true, &mut nav);
+                    library_header(ui, true, &mut nav, false);
                     for (kind, name) in
                         [(CardKind::Original, "Original"), (CardKind::Redux, "Redux")]
                     {
                         InstallationCard {
                             kind,
+                            play_id: egui::Id::new(name),
                             name,
                             version: "v1.0.0",
                             icon: "Grass.png",
@@ -238,7 +280,12 @@ mod tests {
                             primary: "Play",
                             enabled: true,
                         }
-                        .show(ui, &art, &mut nav);
+                        .show(
+                            ui,
+                            &art,
+                            &mut nav,
+                            &mut PlayShortcut::default(),
+                        );
                     }
                 });
             });

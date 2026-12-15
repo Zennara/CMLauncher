@@ -202,12 +202,14 @@ Steam Input can map navigation to Tab, Shift+Tab, Enter and Escape.
 
 - Use the D-pad or left stick to navigate the main area. A selects. B or Escape closes
   the open menu, dialog or keyboard and leaves the current tab selected.
-- In Installations, Up and Down move between cards. Left and Right move between
-  the controls on a card. The picker opens on the selected installation.
+- In Installations, Up and Down select a whole row. Left and Right move among
+  its actions. The controller layout replaces the bottom picker and Play bar
+  with a Start prompt on the highlighted row. Y refreshes installations or
+  the current game's patch notes.
 - Scroll long lists and patch notes with the right stick without moving focus.
-- Start (Menu, Options or +) activates the selected installation's visible Play
-  button, including in Edit. Use A on a card's Play button to launch that card.
-  Start never selects Download, Install or Wishlist.
+- Start (Menu, Options or +) activates Play for the highlighted installation.
+  On Resurrection it opens the Steam store page for Wishlist. Start never
+  selects Download or Install.
 - Button icons use the controller type reported by SDL3. A keyboard press or
   mouse click hides the prompts. Steam Input may report a virtual Xbox controller.
 - LB and RB cycle through Play, Installations and Patch Notes on games with tabs.

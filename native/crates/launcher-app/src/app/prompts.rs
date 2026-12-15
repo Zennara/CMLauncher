@@ -256,6 +256,42 @@ impl Glyph {
     }
 }
 
+pub(super) fn button(
+    ui: &mut egui::Ui,
+    family: Option<Family>,
+    glyph: Glyph,
+    label: &str,
+    enabled: bool,
+    primary: bool,
+) -> egui::Response {
+    let text = if family.is_some() { "" } else { label };
+    let mut button = egui::Button::new(egui::RichText::new(text).color(Color32::WHITE));
+    if primary {
+        button = button.fill(super::shell::ACCENT);
+    }
+    if family.is_some() {
+        let width = ui
+            .painter()
+            .layout_no_wrap(label.into(), FontId::proportional(13.), Color32::WHITE)
+            .size()
+            .x;
+        button = button.min_size(vec2(width + glyph.width() + 20., 28.));
+    }
+    let response = ui.add_enabled(enabled, button);
+    if let Some(family) = family {
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
+        });
+        let color = if response.enabled() {
+            Color32::WHITE
+        } else {
+            Color32::GRAY
+        };
+        glyph.label(ui, response.rect, family, label, color);
+    }
+    response
+}
+
 fn triggers(family: Family) -> [&'static str; 2] {
     match family {
         Family::PlayStation | Family::Steam => ["L2", "R2"],

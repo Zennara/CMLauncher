@@ -185,6 +185,7 @@ pub struct Launcher {
     shell_focus: ShellFocus,
     library_nav: installation_cards::Navigation,
     play_shortcut: shell::PlayShortcut,
+    refresh_page: Option<Page>,
     helper: Option<Helper>,
     helper_ready: bool,
     artwork_session: Option<std::sync::Arc<()>>,
@@ -316,6 +317,7 @@ impl Launcher {
             shell_focus: ShellFocus::Standard,
             library_nav: installation_cards::Navigation::default(),
             play_shortcut: shell::PlayShortcut::default(),
+            refresh_page: None,
             helper: None,
             helper_ready: false,
             artwork_session: None,
@@ -874,12 +876,30 @@ impl Launcher {
             .unwrap_or_default();
     }
 
+    fn refresh_version_catalog(&mut self) {
+        self.busy = true;
+        self.file_progress = None;
+        self.progress_log.clear();
+        self.message = "Refreshing version catalog...".into();
+        let store = self.progress_store();
+        let game = self.game;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let (entries, warning) = match fetch_catalog(&store, game) {
+                Ok(c) => (Ok(c.entries), c.warning),
+                Err(e) => (Err(format!("{e:#}")), None),
+            };
+            let _ = tx.send(Job::Catalog(game, entries, warning));
+        });
+    }
+
     fn library(&mut self, ui: &mut egui::Ui) {
         use installation_cards::{
             library_header, CardAction, CardKind, InstallationCard, LibraryAction,
         };
 
-        match library_header(ui, true, &mut self.library_nav) {
+        let refresh = self.take_refresh(ui.ctx());
+        match library_header(ui, self.available(), &mut self.library_nav, refresh) {
             Some(LibraryAction::New) => {
                 self.name = "Unnamed installation".into();
                 self.page = Page::Install;
@@ -898,6 +918,7 @@ impl Launcher {
         {
             let card = InstallationCard {
                 kind: CardKind::Steam,
+                play_id: egui::Id::new(("steam-card", self.game.app_id())),
                 name: "Steam Installation",
                 version: "Steam Version",
                 icon: "Lantern.png",
@@ -907,7 +928,7 @@ impl Launcher {
                 primary: "Play",
                 enabled: self.available(),
             };
-            match card.show(ui, &self.artwork, &mut self.library_nav) {
+            match card.show(ui, &self.artwork, &mut self.library_nav, &mut self.play_shortcut) {
                 Some(CardAction::Select) => self.steam_selected = true,
                 Some(CardAction::Copy) => {
                     self.source = steam.game_path.display().to_string();
@@ -927,6 +948,7 @@ impl Launcher {
         for (index, installation) in self.installations.clone().into_iter().enumerate() {
             let card = InstallationCard {
                 kind: CardKind::Original,
+                play_id: egui::Id::new(("installation-card", &installation.root)),
                 name: &installation.name,
                 version: &installation.metadata.version,
                 icon: installation.metadata.icon.as_deref().unwrap_or("Grass.png"),
@@ -936,7 +958,7 @@ impl Launcher {
                 primary: "Play",
                 enabled: self.available(),
             };
-            match card.show(ui, &self.artwork, &mut self.library_nav) {
+            match card.show(ui, &self.artwork, &mut self.library_nav, &mut self.play_shortcut) {
                 Some(CardAction::Select) => {
                     self.selected_install = index;
                     self.steam_selected = false;
@@ -1090,22 +1112,7 @@ impl Launcher {
                 );
             }
             match installation_form::footer(ui, "Install", self.can_install_selected(), true) {
-                Some(installation_form::Command::Refresh) => {
-                    self.busy = true;
-                    self.file_progress = None;
-                    self.progress_log.clear();
-                    self.message = "Refreshing version catalog...".into();
-                    let store = self.progress_store();
-                    let game = self.game;
-                    let tx = self.tx.clone();
-                    std::thread::spawn(move || {
-                        let (entries, warning) = match fetch_catalog(&store, game) {
-                            Ok(c) => (Ok(c.entries), c.warning),
-                            Err(e) => (Err(format!("{e:#}")), None),
-                        };
-                        let _ = tx.send(Job::Catalog(game, entries, warning));
-                    });
-                }
+                Some(installation_form::Command::Refresh) => self.refresh_version_catalog(),
                 Some(installation_form::Command::Submit) => {
                     self.install_selected();
                     if self.page == Page::Install && (self.busy || !self.operation.is_empty()) {
@@ -1168,9 +1175,6 @@ impl Launcher {
             if ui.add(egui::Slider::new(&mut self.settings.ui_scale, 0.85..=1.5).text("Interface scale")).changed() { ui.ctx().set_zoom_factor(self.settings.ui_scale); }
             if ui.button("Save settings").clicked() { self.save_settings(); }
         });
-        ui.separator();
-        ui.label("LB/RB switch tabs. LT/RT move up and down the sidebar. Use the D-pad or left stick in the main area. Press A to select or edit a field and B to go back.");
-        ui.small("In Steam Gaming Mode, enable a Gamepad layout or map Steam Input to Tab, Shift+Tab, Enter and Escape. Steam+X also opens Steam's keyboard.");
         if let Some(error) = &self.controller.error {
             ui.colored_label(Color32::YELLOW, error);
         }
@@ -1425,14 +1429,22 @@ impl Launcher {
             && !egui::Popup::is_any_open(ctx)
     }
 
+    fn take_refresh(&mut self, ctx: &egui::Context) -> bool {
+        self.refresh_page.take() == Some(self.page)
+            && self.shell_input_available()
+            && !self.system_keyboard_active()
+            && !egui::Popup::is_any_open(ctx)
+            && self.available()
+    }
+
     fn controller_input(&mut self, ctx: &egui::Context, input: &mut egui::RawInput, actions: Vec<Action>) {
+        self.refresh_page = None;
         let start = actions.contains(&Action::Start)
             && input.focused
             && self.shell_focus != ShellFocus::EnterPage
             && self.can_press_play(ctx)
             && actions.iter().all(|a| {
-                matches!(a, Action::Start | Action::AcceptReleased
-                    | Action::Up | Action::Down | Action::Left | Action::Right)
+                matches!(a, Action::Start | Action::AcceptReleased)
             })
             && !input.events.iter().any(|event| {
                 matches!(event, egui::Event::Key { pressed: true, .. } | egui::Event::PointerButton { .. })
@@ -1453,7 +1465,10 @@ impl Launcher {
         } else if input.events.iter().any(|event| match event {
             egui::Event::PointerButton {
                 button: egui::PointerButton::Primary, pressed: true, pos, ..
-            } => !self.controller_name_press(ctx, *pos),
+            } => !self.controller_name_press(ctx, *pos)
+                && (self.shell_focus == ShellFocus::Standard || input.events.iter().any(|e| {
+                    matches!(e, egui::Event::PointerMoved(_) | egui::Event::Touch { .. })
+                })),
             egui::Event::Key { pressed: true, .. }
             | egui::Event::PointerButton { pressed: true, .. } => true,
             _ => false,
@@ -1471,6 +1486,13 @@ impl Launcher {
         let moving_focus = actions.iter().any(|action| {
             matches!(action, Action::Up | Action::Down | Action::Left | Action::Right)
         });
+        if actions.contains(&Action::North)
+            && actions.iter().all(|a| matches!(a, Action::North | Action::AcceptReleased))
+            && self.shell_input_available() && !self.system_keyboard_active()
+            && !egui::Popup::is_any_open(ctx) && self.available()
+        {
+            self.refresh_page = Some(self.page);
+        }
         for action in actions {
             if action == Action::Start && self.keyboard.builtin.is_none() {
                 continue;

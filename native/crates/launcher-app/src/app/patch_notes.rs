@@ -197,10 +197,15 @@ impl Launcher {
             let can_refresh = self.account_io_enabled
                 && self.smoke_output.is_none()
                 && !self.redux.loading_catalog;
-            if ui
-                .add_enabled(can_refresh, egui::Button::new("Refresh"))
-                .clicked()
-            {
+            let refresh = prompts::button(
+                ui,
+                self.play_shortcut.icon,
+                prompts::Glyph::North,
+                "Refresh",
+                can_refresh,
+                false,
+            );
+            if refresh.clicked() || (refresh.enabled() && self.take_refresh(ui.ctx())) {
                 self.redux_catalog();
             }
         });
@@ -231,8 +236,23 @@ impl Launcher {
         )
     }
 
-    pub(super) fn patch_notes(&self, ui: &mut egui::Ui) {
-        ui.heading(format!("{} Patch Notes", self.game.title()));
+    pub(super) fn patch_notes(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading(format!("{} Patch Notes", self.game.title()));
+            let enabled =
+                self.available() && self.smoke_output.is_none() && self.account_io_enabled;
+            let refresh = prompts::button(
+                ui,
+                self.play_shortcut.icon,
+                prompts::Glyph::North,
+                "Refresh",
+                enabled,
+                false,
+            );
+            if refresh.clicked() || (refresh.enabled() && self.take_refresh(ui.ctx())) {
+                self.refresh_version_catalog();
+            }
+        });
         ui.add_space(8.);
         ui.label("Newest versions first, including beta builds.");
         ui.label("Original release notes retain their original version names. Reconstructed notes identify the build used for comparison.");
