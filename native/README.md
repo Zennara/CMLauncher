@@ -72,8 +72,10 @@ including sidebar icons. CMLauncher game installations and cached versions are
 also searched. On Linux this includes Steam Deck and Flatpak Steam locations.
 
 The installation picker renders block thumbnails using local CastleMiner Z
-terrain or prepared Redux terrain. It caches the results in the library's
-`artwork/` folder and preserves the saved icon names. **Refresh** on the
+terrain or prepared Redux terrain. A local CastleMiner Warfare installation
+adds 25 more block icons for any game. They stay available from the local
+cache if Warfare is later removed. Each game's thumbnails are cached
+separately under `artwork/`. **Refresh** on the
 Installations tab checks artwork again after an external Steam installation.
 CMLauncher also refreshes it after its own installation work.
 

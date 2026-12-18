@@ -69,17 +69,23 @@ impl Artwork {
             .and_then(|i| i.prepared_art_directory())
             .into_iter()
             .collect();
+        let artwork = store.root().join("artwork");
         let icons = block_art::load(
             sources.content(Game::Cmz),
             &prepared,
-            &store.root().join("artwork"),
+            &artwork,
         );
+        let has_local_blocks = icons.is_some();
+        let mut blocks = icons.unwrap_or_else(block_art::fallbacks);
+        if let Some(warfare) = block_art::load_warfare(sources.content(Game::Cmw), &artwork) {
+            blocks.extend(warfare);
+        }
         (
             Self {
                 redux,
                 originals,
-                has_local_blocks: icons.is_some(),
-                blocks: block_textures(ctx, icons.unwrap_or_else(block_art::fallbacks)),
+                has_local_blocks,
+                blocks: block_textures(ctx, blocks),
             },
             missing,
         )

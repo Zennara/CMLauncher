@@ -74,6 +74,70 @@ fn prepared_tiles_source_changes_and_offline_cache() {
 }
 
 #[test]
+fn warfare_requires_owned_pixels_and_cannot_reuse_cmz_badges() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert!(load_warfare(&[], root).is_none());
+    let source = root.join("owned");
+    synthetic_terrain(&source, 127);
+    load(&[], &[source.clone()], root).unwrap();
+    assert!(load_warfare(&[], root).is_none());
+    fs::create_dir_all(source.join("Terrain")).unwrap();
+    fs::write(source.join("Terrain/Textures.xnb"), b"bad input").unwrap();
+    assert!(load_warfare(&[source], root).is_none());
+    assert!(!root.join("cmw").exists());
+    assert_eq!(icon_label("Grass.png"), "Grass.png");
+    assert_eq!(icon_label("CmwColumn.png"), "Column");
+}
+
+#[test]
+#[ignore = "requires CM_TEST_WARFARE_CONTENT and CM_TEST_BLOCK_CONTENT"]
+fn owned_warfare_icons_are_distinct_and_remain_cached_independently() {
+    let cmw = PathBuf::from(std::env::var_os("CM_TEST_WARFARE_CONTENT").unwrap());
+    let cmz = PathBuf::from(std::env::var_os("CM_TEST_BLOCK_CONTENT").unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let originals = load(&[cmz], &[], root).unwrap();
+    let extra = load_warfare(&[cmw], root).unwrap();
+    assert_eq!(extra.len(), 25);
+    let mut hashes = std::collections::HashSet::new();
+    let mut keys = std::collections::HashSet::new();
+    for (key, image) in originals.iter().chain(&extra) {
+        assert!(
+            keys.insert(key.to_ascii_lowercase()),
+            "{key} overlaps an existing key"
+        );
+        assert!(
+            hashes.insert(Sha256::digest(image.as_raw())),
+            "duplicate {key}"
+        );
+        assert!(image.pixels().any(|pixel| pixel[3] != 0), "blank {key}");
+    }
+    if let Some(dest) = std::env::var_os("CM_TEST_ICON_PREVIEW") {
+        let mut sheet = RgbaImage::new(SIZE * 7, SIZE * 10);
+        for (i, (_, icon)) in originals.iter().chain(&extra).enumerate() {
+            let (x, y) = (i % 7, i / 7);
+            image::imageops::replace(
+                &mut sheet,
+                icon,
+                (x as u32 * SIZE).into(),
+                (y as u32 * SIZE).into(),
+            );
+        }
+        let mut file = fs::File::create_new(dest).unwrap();
+        sheet.write_to(&mut file, ImageFormat::Png).unwrap();
+    }
+    assert_eq!(load_warfare(&[], root).unwrap(), extra);
+    assert_eq!(load(&[], &[], root).unwrap(), originals);
+    let file = root.join("cmw").join(CACHE_FILE);
+    let mut data = fs::read(&file).unwrap();
+    data[CACHE_HEADER] ^= 1;
+    fs::write(&file, data).unwrap();
+    assert!(load_warfare(&[], root).is_none());
+    assert_eq!(load(&[], &[], root).unwrap(), originals);
+}
+
+#[test]
 #[ignore = "requires CM_TEST_BLOCK_CONTENT and CM_TEST_BLOCK_ASSETS from the same local installation"]
 fn owned_content_matches_prepared_terrain() {
     let content =

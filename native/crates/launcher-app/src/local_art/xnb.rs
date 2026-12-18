@@ -266,6 +266,10 @@ pub(super) fn sprite(bytes: &[u8], key: &str) -> Result<RgbaImage> {
 }
 
 pub(crate) fn terrain_diffuse(bytes: &[u8]) -> Result<RgbaImage> {
+    Ok(terrain_atlas(bytes, false)?.0)
+}
+
+pub(crate) fn terrain_atlas(bytes: &[u8], lighting: bool) -> Result<(RgbaImage, Option<RgbaImage>)> {
     let body = payload(bytes)?;
     let (readers, mut input) = object(&body)?;
     ensure!(
@@ -276,7 +280,15 @@ pub(crate) fn terrain_diffuse(bytes: &[u8]) -> Result<RgbaImage> {
     ensure!((1..=64).contains(&count), "Invalid terrain texture count");
     // Terrain element zero is the color/alpha atlas; the following maps
     // contain material channels and lower-resolution atlases.
-    Texture::read(&mut input, &readers)?.decode()
+    let diffuse = Texture::read(&mut input, &readers)?.decode()?;
+    let lights = if lighting {
+        ensure!(count >= 3, "Missing Warfare material maps");
+        Texture::read(&mut input, &readers)?;
+        Some(Texture::read(&mut input, &readers)?.decode()?)
+    } else {
+        None
+    };
+    Ok((diffuse, lights))
 }
 
 #[cfg(test)]

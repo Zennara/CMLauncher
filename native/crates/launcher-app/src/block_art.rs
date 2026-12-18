@@ -2,6 +2,8 @@
 //! All game pixels come from a local Content folder, prepared Redux terrain, or this user's cache.
 
 mod draw;
+mod warfare;
+pub use warfare::{icon_label, load_warfare};
 #[cfg(test)]
 mod tests;
 
@@ -114,9 +116,9 @@ fn read_limited(path: &Path, limit: u64) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= limit).then_some(bytes)
 }
 
-fn read_cache(path: &Path) -> Option<Cache> {
+fn read_cache(path: &Path, keys: impl ExactSizeIterator<Item = &'static str>) -> Option<Cache> {
     ensure_no_links(path).ok()?;
-    let length = CACHE_HEADER + ICON_BYTES * BLOCKS.len();
+    let length = CACHE_HEADER + ICON_BYTES * keys.len();
     let bytes = read_limited(path, length as u64)?;
     if bytes.len() != length || &bytes[..8] != CACHE_VERSION || bytes[8] != RECIPE {
         return None;
@@ -126,10 +128,9 @@ fn read_cache(path: &Path) -> Option<Cache> {
     if Sha256::digest(pixels)[..] != bytes[41..CACHE_HEADER] {
         return None;
     }
-    let icons = BLOCKS
-        .iter()
+    let icons = keys
         .zip(pixels.chunks_exact(ICON_BYTES))
-        .map(|(b, rgba)| Some((b.key, RgbaImage::from_raw(SIZE, SIZE, rgba.to_vec())?)))
+        .map(|(key, rgba)| Some((key, RgbaImage::from_raw(SIZE, SIZE, rgba.to_vec())?)))
         .collect::<Option<_>>()?;
     Some(Cache { source, icons })
 }
@@ -172,23 +173,50 @@ pub fn load(
     prepared_asset_roots: &[PathBuf],
     cache_root: &Path,
 ) -> Option<Icons> {
-    let cache = read_cache(&cache_root.join(CACHE_FILE));
     let originals = content_roots.iter().flat_map(|root| {
         ["ReachContent", "HiDefContent"]
-            .map(|profile| (root.join(profile).join("Terrain/Textures.xnb"), true))
+            .map(|profile| root.join(profile).join("Terrain/Textures.xnb"))
     });
     let prepared = prepared_asset_roots.iter().flat_map(|root| {
         ["reach", "hidef"].map(|profile| {
-            (
-                root.join("terrain")
-                    .join(profile)
-                    .join("diffuse-alpha/mip-00.png"),
-                false,
-            )
+            root.join("terrain")
+                .join(profile)
+                .join("diffuse-alpha/mip-00.png")
         })
     });
+    load_set(
+        originals.chain(prepared),
+        cache_root,
+        BLOCKS.iter().map(|b| b.key),
+        |path, bytes| {
+            let atlas = if path.extension()? == "xnb" {
+                crate::local_art::xnb::terrain_diffuse(bytes).ok()?
+            } else {
+                prepared_terrain(bytes)?
+            };
+            valid_atlas(&atlas).then(|| {
+                BLOCKS
+                    .iter()
+                    .map(|b| (b.key, draw::cube(&atlas, b.tiles)))
+                    .collect()
+            })
+        },
+    )
+}
+
+fn valid_atlas(atlas: &RgbaImage) -> bool {
+    atlas.width() >= 8 && atlas.width() == atlas.height() && atlas.width() % 8 == 0
+}
+
+fn load_set(
+    sources: impl Iterator<Item = PathBuf>,
+    cache_root: &Path,
+    keys: impl ExactSizeIterator<Item = &'static str>,
+    render: impl Fn(&Path, &[u8]) -> Option<Icons>,
+) -> Option<Icons> {
+    let cache = read_cache(&cache_root.join(CACHE_FILE), keys);
     let mut found_source = false;
-    for (path, xnb) in originals.chain(prepared) {
+    for path in sources {
         match fs::metadata(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             _ => found_source = true,
@@ -200,19 +228,9 @@ pub fn load(
         if cache.as_ref().is_some_and(|c| c.source == source) {
             return cache.map(|c| c.icons);
         }
-        let atlas = if xnb {
-            crate::local_art::xnb::terrain_diffuse(&bytes).ok()
-        } else {
-            prepared_terrain(&bytes)
-        };
-        let Some(atlas) = atlas else { continue };
-        if atlas.width() < 8 || atlas.width() != atlas.height() || atlas.width() % 8 != 0 {
+        let Some(icons) = render(&path, &bytes) else {
             continue;
-        }
-        let icons = BLOCKS
-            .iter()
-            .map(|b| (b.key, draw::cube(&atlas, b.tiles)))
-            .collect();
+        };
         let _ = write_cache(cache_root, &source, &icons);
         return Some(icons);
     }

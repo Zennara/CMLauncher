@@ -242,7 +242,7 @@ fn icon_picker(
                                         )
                                         .selected(name == selected_icon),
                                     )
-                                    .on_hover_text(name);
+                                    .on_hover_text(crate::block_art::icon_label(name));
                                 if nav.icon(&item, name == selected_icon) {
                                     selected_icon.clone_from(name);
                                     ui.close();

@@ -37,6 +37,14 @@ const FACES: [Face; 6] = [
 ];
 
 pub(super) fn cube(atlas: &RgbaImage, tiles: [u8; 3]) -> RgbaImage {
+    lit_cube(atlas, tiles, None)
+}
+
+pub(super) fn lit_cube(
+    atlas: &RgbaImage,
+    tiles: [u8; 3],
+    lamp: Option<(&RgbaImage, [u8; 3])>,
+) -> RgbaImage {
     let mut sample = RgbaImage::new(2 * SIZE, 2 * SIZE);
     let tile_size = atlas.width() / 8;
     for f in &FACES {
@@ -61,14 +69,18 @@ pub(super) fn cube(atlas: &RgbaImage, tiles: [u8; 3]) -> RgbaImage {
                 } else {
                     (1.0 - v, u)
                 };
-                let sx = (s * tile_size as f32) as u32;
-                let sy = (t * tile_size as f32) as u32;
-                let mut color = *atlas.get_pixel(
-                    tile_x + sx.min(tile_size - 1),
-                    tile_y + sy.min(tile_size - 1),
-                );
+                let sx = tile_x + ((s * tile_size as f32) as u32).min(tile_size - 1);
+                let sy = tile_y + ((t * tile_size as f32) as u32).min(tile_size - 1);
+                let mut color = *atlas.get_pixel(sx, sy);
                 for channel in &mut color.0[..3] {
                     *channel = (u16::from(*channel) * f.light / 255) as u8;
+                }
+                if let Some((mask, tint)) = lamp {
+                    let glow = u16::from(mask.get_pixel(sx, sy)[1]);
+                    for (channel, lit) in color.0[..3].iter_mut().zip(tint) {
+                        *channel = ((u16::from(*channel) * (255 - glow) + u16::from(lit) * glow)
+                            / 255) as u8;
+                    }
                 }
                 sample.get_pixel_mut(x as u32, y as u32).blend(&color);
             }
