@@ -1034,17 +1034,18 @@ pub fn validate_game_tree(path: &Path, game: Game) -> Result<()> {
         "{} is missing",
         game.executable()
     );
-    check_tree(path)
+    ensure_plain_tree(path)
 }
 
-fn check_tree(path: &Path) -> Result<()> {
+/// Check a candidate folder before reusing files, even if the game is incomplete.
+pub fn ensure_plain_tree(path: &Path) -> Result<()> {
     ensure_no_links(path)?;
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         ensure_no_links(&entry.path())?;
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            check_tree(&entry.path())?;
+            ensure_plain_tree(&entry.path())?;
         } else {
             ensure!(
                 kind.is_file(),

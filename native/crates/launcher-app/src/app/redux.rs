@@ -11,6 +11,36 @@ use launcher_core::Game;
 use serde_json::json;
 use std::time::{Duration, Instant};
 
+// SteamHelper reads one bounded JSON line. Optional local sources must
+// never crowd out the download request, even with long escaped paths.
+fn add_reuse_sources(request: &mut serde_json::Value, sources: &[std::path::PathBuf]) {
+    request["reuse_sources"] = json!([]);
+    let mut budget = (64 * 1024usize).saturating_sub(request.to_string().len() + 2);
+    let mut paths = Vec::new();
+    for source in sources.iter().take(128).filter_map(|path| path.to_str()) {
+        let len = json!(source).to_string().len() + 1;
+        if len <= budget {
+            paths.push(source);
+            budget -= len;
+        }
+    }
+    request["reuse_sources"] = json!(paths);
+}
+
+#[test]
+fn optional_depot_paths_fit_the_helper_line_limit() {
+    let mut request = json!({"id":"test", "destination":"c:\\installations", "manifest_id":"123"});
+    let paths = (0..128).map(|n| {
+        std::path::PathBuf::from(format!("C:\\{}\\{n}", "相\\abc".repeat(200)))
+    }).collect::<Vec<_>>();
+    add_reuse_sources(&mut request, &paths);
+    let count = request["reuse_sources"].as_array().unwrap().len();
+    assert!((1..128).contains(&count));
+    assert!(request.to_string().len() + 2 <= 64 * 1024);
+    add_reuse_sources(&mut request, &paths[..1]);
+    assert_eq!(request["reuse_sources"], json!(&paths[..1]));
+}
+
 #[derive(Default)]
 pub(super) struct State {
     pub status: Status,
@@ -206,9 +236,9 @@ impl Launcher {
                 }
                 let id = self.request_id("redux-depot");
                 self.active_request = id.clone();
-                let request = json!({"id":id, "command":"download", "app_id":Game::Cmz.app_id(), "depot_id":Game::Cmz.depot_id(),
-                    "manifest_id":depot.manifest(), "branch":"public", "destination":depot.destination(),
-                    "reuse_sources": &depot.reuse_sources});
+                let mut request = json!({"id":id, "command":"download", "app_id":Game::Cmz.app_id(), "depot_id":Game::Cmz.depot_id(),
+                    "manifest_id":depot.manifest(), "branch":"public", "destination":depot.destination()});
+                add_reuse_sources(&mut request, &depot.reuse_sources);
                 self.operation = "Downloading CastleMiner Z from Steam".into();
                 self.redux.progress = Some(Progress::waiting(&self.operation));
                 self.progress = (0, 0);

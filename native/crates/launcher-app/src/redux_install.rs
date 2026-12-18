@@ -179,8 +179,8 @@ fn remember_depot_source(roots: &mut Vec<PathBuf>, content: &Path) {
         || root.parent().is_none()
         || !content.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Content"))
         || !root.to_str().is_some_and(|s| s.encode_utf16().count() <= 4096)
-        || ensure_no_links(content).is_err()
         || roots.iter().any(|seen| seen == root)
+        || launcher_core::ensure_plain_tree(root).is_err()
     {
         return;
     }
@@ -203,6 +203,33 @@ fn depot_reuse_only_offers_unique_game_roots() {
     assert_eq!(roots.len(), 128);
     assert_eq!(roots[0], temp.path().join("game-0"));
     assert_eq!(roots.last().unwrap(), &temp.path().join("game-127"));
+}
+
+#[test]
+fn depot_reuse_ignores_a_link_inside_a_partial_installation() {
+    let temp = tempfile::tempdir().unwrap();
+    let content = temp.path().join("Game/Content");
+    let target = temp.path().join("other");
+    fs::create_dir_all(&content).unwrap();
+    fs::create_dir(&target).unwrap();
+    let link = content.join("Textures");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let result = std::process::Command::new("cmd.exe")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(link.to_string_lossy().replace('/', "\\"))
+            .arg(target.to_string_lossy().replace('/', "\\"))
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    }
+    let mut roots = Vec::new();
+    remember_depot_source(&mut roots, &content);
+    assert!(roots.is_empty());
 }
 
 impl DepotRequest {
