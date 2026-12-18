@@ -167,7 +167,44 @@ pub struct DepotRequest {
     slot_id: String,
     target: ReleaseTarget,
     pub reason: String,
+    pub reuse_sources: Vec<PathBuf>,
 }
+
+// Steam manifest paths start at the game root, not at Content. Limit the
+// candidates to the same absolute, link-free roots that SteamHelper accepts.
+fn remember_depot_source(roots: &mut Vec<PathBuf>, content: &Path) {
+    let Some(root) = content.parent() else { return };
+    if roots.len() >= 128
+        || !root.is_absolute()
+        || root.parent().is_none()
+        || !content.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Content"))
+        || !root.to_str().is_some_and(|s| s.encode_utf16().count() <= 4096)
+        || ensure_no_links(content).is_err()
+        || roots.iter().any(|seen| seen == root)
+    {
+        return;
+    }
+    roots.push(root.to_owned());
+}
+
+#[test]
+fn depot_reuse_only_offers_unique_game_roots() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut roots = Vec::new();
+    remember_depot_source(&mut roots, Path::new("relative/Game/Content"));
+    remember_depot_source(&mut roots, &temp.path().join("Data"));
+    assert!(roots.is_empty());
+    for n in 0..129 {
+        let content = temp.path().join(format!("game-{n}")).join("Content");
+        fs::create_dir_all(&content).unwrap();
+        remember_depot_source(&mut roots, &content);
+        remember_depot_source(&mut roots, &content);
+    }
+    assert_eq!(roots.len(), 128);
+    assert_eq!(roots[0], temp.path().join("game-0"));
+    assert_eq!(roots.last().unwrap(), &temp.path().join("game-127"));
+}
+
 impl DepotRequest {
     pub fn manifest(&self) -> &str {
         &self.package.metadata.source_manifest_id
@@ -566,6 +603,7 @@ impl Installer {
             _ => {}
         }
         let mut visited = std::collections::HashSet::new();
+        let mut reuse_sources = Vec::new();
         for path in candidates {
             if !path.is_dir() {
                 continue;
@@ -586,6 +624,9 @@ impl Installer {
                     return Ok(InstallOutcome::Ready);
                 }
                 Ok(Some(mismatch)) => {
+                    // A partially installed game can still supply most of a
+                    // depot. SteamHelper verifies each file before reuse.
+                    remember_depot_source(&mut reuse_sources, &content);
                     reason = format!(
                         "{} does not match the supported Steam build: {mismatch}.",
                         path.display()
@@ -605,6 +646,7 @@ impl Installer {
             slot_id: self.slot.id.clone(),
             target,
             reason,
+            reuse_sources,
         }))
     }
 

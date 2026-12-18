@@ -207,7 +207,8 @@ impl Launcher {
                 let id = self.request_id("redux-depot");
                 self.active_request = id.clone();
                 let request = json!({"id":id, "command":"download", "app_id":Game::Cmz.app_id(), "depot_id":Game::Cmz.depot_id(),
-                    "manifest_id":depot.manifest(), "branch":"public", "destination":depot.destination()});
+                    "manifest_id":depot.manifest(), "branch":"public", "destination":depot.destination(),
+                    "reuse_sources": &depot.reuse_sources});
                 self.operation = "Downloading CastleMiner Z from Steam".into();
                 self.redux.progress = Some(Progress::waiting(&self.operation));
                 self.progress = (0, 0);
