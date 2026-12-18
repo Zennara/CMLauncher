@@ -62,13 +62,55 @@ fn relay_to(viewer: &mut Command) -> anyhow::Result<()> {
     let mut window = viewer.spawn().ok();
     let mut input = io::stdin().lock();
     if let Some(mut output) = window.as_mut().and_then(|v| v.stdin.take()) {
-        let _ = io::copy(&mut input, &mut output);
+        use std::io::Write;
+        // Text selection can suspend the Windows console indefinitely. Keep
+        // draining the game independently, with at most 1 MiB of queued text.
+        let (tx, rx) = std::sync::mpsc::sync_channel::<(bool, Vec<u8>)>(128);
+        let writer = std::thread::spawn(move || -> io::Result<()> {
+            for (skipped, bytes) in rx {
+                if skipped {
+                    output.write_all(
+                        b"\r\n[CMLauncher] Output skipped while the console was paused.\r\n",
+                    )?;
+                }
+                output.write_all(&bytes)?;
+            }
+            Ok(())
+        });
+        drain_output(&mut input, tx)?;
+        let _ = writer.join();
+    } else {
+        io::copy(&mut input, &mut io::sink())?;
     }
-    io::copy(&mut input, &mut io::sink())?;
     if let Some(mut viewer) = window {
         let _ = viewer.wait();
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn drain_output(
+    input: &mut impl io::Read,
+    queue: std::sync::mpsc::SyncSender<(bool, Vec<u8>)>,
+) -> io::Result<()> {
+    use std::sync::mpsc::TrySendError;
+    let mut buffer = [0u8; 8192];
+    let mut skipped = false;
+    loop {
+        let n = match input.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            n => n?,
+        };
+        match queue.try_send((skipped, buffer[..n].to_vec())) {
+            Ok(()) => skipped = false,
+            Err(TrySendError::Full(_)) => skipped = true,
+            Err(TrySendError::Disconnected(_)) => {
+                io::copy(input, &mut io::sink())?;
+                return Ok(());
+            }
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -131,6 +173,15 @@ mod tests {
             .env("CM_TEST_CONSOLE_PIPE", role)
             .creation_flags(CREATE_NO_WINDOW);
         child
+    }
+
+    #[test]
+    fn a_paused_console_cannot_block_game_writes() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let mut bytes = io::repeat(42).take(2 * 1024 * 1024);
+        drain_output(&mut bytes, tx).unwrap();
+        assert_eq!(bytes.limit(), 0);
+        assert_eq!(rx.into_iter().count(), 1);
     }
 
     #[test]
