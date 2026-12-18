@@ -262,20 +262,23 @@ pub(super) fn selected(target: &ReleaseTarget) -> Result<(Release, ReleaseMetada
     compatible(&client, release_feed(&client, Some(target))?, target)
 }
 
-pub fn resolve(target: &ReleaseTarget, installed: Option<&str>) -> Result<String> {
+pub(crate) fn resolve(target: &ReleaseTarget, installed: Option<&str>) -> Result<Selection> {
     let client = client(Duration::from_secs(15))?;
     let releases = release_feed(&client, Some(target))?;
     let installed_preview = releases.iter().any(|release| {
         Some(release.tag_name.as_str()) == installed && !release.draft && release.prerelease
     });
-    let (release, _) = compatible(&client, releases, target)?;
+    let (release, metadata) = compatible(&client, releases, target)?;
     let candidate = ReleaseChoice {
-        tag: release.tag_name,
+        tag: release.tag_name.clone(),
         prerelease: release.prerelease,
     };
     Ok(match installed {
-        Some(tag) if !candidate.supersedes(tag, installed_preview) => tag.to_owned(),
-        _ => candidate.tag,
+        Some(tag) if !candidate.supersedes(tag, installed_preview) => Selection::pinned(tag.to_owned()),
+        _ => Selection {
+            tag: candidate.tag,
+            resolved: Some(Box::new((release, metadata))),
+        },
     })
 }
 

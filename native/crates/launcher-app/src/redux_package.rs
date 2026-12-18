@@ -13,8 +13,10 @@ use std::{
 #[cfg(test)]
 const SOURCE_MANIFEST: &str = "4451772915347819054";
 mod feed;
+mod reuse;
+pub(crate) use feed::resolve;
 pub use feed::{
-    list_releases, lookup_unavailable, resolve, smoke_patch_notes, PatchNote, ReleaseChoice,
+    list_releases, lookup_unavailable, smoke_patch_notes, PatchNote, ReleaseChoice,
     ReleaseTarget,
 };
 const DOWNLOAD_PREFIX: &str = "https://github.com/Zennara/CMZ-Redux-Releases/releases/download/";
@@ -217,14 +219,15 @@ fn package(directory: PathBuf, metadata: ReleaseMetadata) -> Result<VerifiedPack
         metadata,
     })
 }
-pub fn installed(cache_root: &Path) -> Result<Option<VerifiedPackage>> {
+fn read_receipt(cache_root: &Path) -> Result<Option<Receipt>> {
     let receipt = cache_root.join("current.json");
     no_links(&receipt)?;
     if !receipt.exists() {
         return Ok(None);
     }
+    let meta = fs::metadata(&receipt)?;
     ensure!(
-        fs::metadata(&receipt)?.len() <= 65536,
+        meta.is_file() && meta.len() <= 65536,
         "Oversized Redux receipt"
     );
     let r: Receipt = serde_json::from_slice(&fs::read(&receipt)?)?;
@@ -232,6 +235,11 @@ pub fn installed(cache_root: &Path) -> Result<Option<VerifiedPackage>> {
         simple_name(&r.directory) && r.directory.starts_with("release-"),
         "Unsafe package receipt directory"
     );
+    Ok(Some(r))
+}
+
+pub fn installed(cache_root: &Path) -> Result<Option<VerifiedPackage>> {
+    let Some(r) = read_receipt(cache_root)? else { return Ok(None) };
     Ok(Some(package(cache_root.join(r.directory), r.metadata)?))
 }
 pub fn verify(p: &VerifiedPackage) -> Result<()> {
@@ -316,9 +324,23 @@ fn download(
     );
     Ok(actual)
 }
-pub fn acquire_target(
+/// A channel lookup already obtained and validated the manifest. Keep it
+/// for this update, while pinned installations can check the cache offline.
+pub(crate) struct Selection {
+    pub tag: String,
+    resolved: Option<Box<(Release, ReleaseMetadata)>>,
+}
+
+impl Selection {
+    pub fn pinned(tag: String) -> Self {
+        Self { tag, resolved: None }
+    }
+}
+
+pub(crate) fn acquire_target(
+    library: &Path,
     cache_root: &Path,
-    target: &ReleaseTarget,
+    selected: Selection,
     mut progress: impl FnMut(PackageProgress),
 ) -> Result<VerifiedPackage> {
     progress(PackageProgress {
@@ -326,15 +348,20 @@ pub fn acquire_target(
         completed: 0,
         total: 0,
     });
-    let (release, metadata) = feed::selected(target)?;
+    let (release, metadata) = match selected.resolved {
+        Some(pair) => *pair,
+        None => feed::selected(&ReleaseTarget::Pinned(selected.tag.clone()))?,
+    };
+    ensure!(metadata.release_tag == selected.tag, "Redux release tag changed");
     let client = feed::client(Duration::from_secs(1800))?;
     let mut read = |url: &str| -> Result<Box<dyn Read>> {
         Ok(Box::new(client.get(url).send()?.error_for_status()?))
     };
-    acquire_from(cache_root, release, metadata, &mut read, &mut progress)
+    acquire_from(library, cache_root, release, metadata, &mut read, &mut progress)
 }
 // Private transport seam permits deterministic acquisition tests, never runtime URL overrides.
 fn acquire_from(
+    library: &Path,
     cache_root: &Path,
     release: Release,
     metadata: ReleaseMetadata,
@@ -358,6 +385,9 @@ fn acquire_from(
         .open(lock_path)?;
     fs2::FileExt::try_lock_exclusive(&lock)
         .context("Another Redux package download is in progress")?;
+    validate(&metadata)?;
+    ensure!(metadata.platform == platform()?, "Redux package is for a different platform");
+    let sources = reuse::Sources::discover(library, cache_root);
     let total = metadata.files.iter().map(|f| f.size).sum::<u64>();
     let mut completed = 0;
     let stage = tempfile::Builder::new()
@@ -370,17 +400,25 @@ fn acquire_from(
             .write(true)
             .create_new(true)
             .open(stage.path().join(&f.path))?;
-        ensure!(
-            download(read, a, &mut out, MAX_FILE, &mut |p| progress(
-                PackageProgress {
-                    phase: "Downloading Redux".into(),
-                    completed: completed + p.completed,
-                    total
-                }
-            ))? == f.sha256,
-            "Manifest hash mismatch: {}",
-            f.path
-        );
+        if sources.copy(f, &mut out)? {
+            progress(PackageProgress {
+                phase: "Reusing verified Redux files".into(),
+                completed: completed + f.size,
+                total,
+            });
+        } else {
+            ensure!(
+                download(read, a, &mut out, MAX_FILE, &mut |p| progress(
+                    PackageProgress {
+                        phase: "Downloading Redux".into(),
+                        completed: completed + p.completed,
+                        total
+                    }
+                ))? == f.sha256,
+                "Manifest hash mismatch: {}",
+                f.path
+            );
+        }
         out.sync_all()?;
         completed += f.size;
         #[cfg(unix)]
@@ -428,6 +466,21 @@ pub(crate) fn acquire_fixture(
     no_links(&manifest_path)?;
     let bytes = fs::read(manifest_path)?;
     let metadata: ReleaseMetadata = serde_json::from_slice(&bytes)?;
+    let release = fixture_release(&metadata, &bytes);
+    let mut read = |url: &str| -> Result<Box<dyn Read>> {
+        let name = url.rsplit('/').next().context("Missing asset name")?;
+        ensure!(simple_name(name), "Unsafe fixture asset");
+        let path = release_files.join(name);
+        no_links(&path)?;
+        Ok(Box::new(File::open(path)?))
+    };
+    let metadata = feed::manifest(&release, &mut read)?.context("Incompatible fixture")?;
+    acquire_from(cache_root, cache_root, release, metadata, &mut read, &mut progress)
+}
+
+#[cfg(test)]
+fn fixture_release(metadata: &ReleaseMetadata, bytes: &[u8]) -> Release {
+    let name = format!("redux-{}.json", metadata.platform);
     let url = |name: &str| format!("{}{}/{}", DOWNLOAD_PREFIX, metadata.release_tag, name);
     let mut assets: Vec<Asset> = metadata
         .files
@@ -445,22 +498,13 @@ pub(crate) fn acquire_fixture(
         size: bytes.len() as u64,
         digest: Some(format!("sha256:{:x}", Sha256::digest(&bytes))),
     });
-    let release = Release {
+    Release {
         tag_name: metadata.release_tag.clone(),
         body: None,
         draft: false,
         prerelease: metadata.release_tag.contains('-'),
         assets,
-    };
-    let mut read = |url: &str| -> Result<Box<dyn Read>> {
-        let name = url.rsplit('/').next().context("Missing asset name")?;
-        ensure!(simple_name(name), "Unsafe fixture asset");
-        let path = release_files.join(name);
-        no_links(&path)?;
-        Ok(Box::new(File::open(path)?))
-    };
-    let metadata = feed::manifest(&release, &mut read)?.context("Incompatible fixture")?;
-    acquire_from(cache_root, release, metadata, &mut read, &mut progress)
+    }
 }
 
 #[cfg(test)]
@@ -600,6 +644,89 @@ pub(crate) mod tests {
         fs::remove_file(sub.join(&receipt.metadata.files[0].path)).unwrap();
         assert!(installed(dir.path()).is_err());
     }
+    // Same test transport for synthetic and locally installed releases.
+    // Only the release being staged goes under the temporary directory.
+    fn update_from(
+        library: &Path,
+        cache: &Path,
+        source: &VerifiedPackage,
+    ) -> (VerifiedPackage, Vec<String>) {
+        let metadata = &source.metadata;
+        let release = fixture_release(metadata, &serde_json::to_vec(metadata).unwrap());
+        let mut fetched = Vec::new();
+        let mut progress = Vec::new();
+        let package = acquire_from(
+            library,
+            cache,
+            release,
+            metadata.clone(),
+            &mut |url| {
+                let name = url.rsplit('/').next().unwrap();
+                let file = metadata.files.iter().find(|f| f.asset_name == name).unwrap();
+                fetched.push(file.path.clone());
+                Ok(Box::new(File::open(source.directory.join(&file.path))?))
+            },
+            &mut |p| progress.push(p.completed),
+        ).unwrap();
+        verify(&package).unwrap();
+        assert!(progress.windows(2).all(|v| v[0] <= v[1]));
+        (package, fetched)
+    }
+
+    #[test]
+    fn new_tag_only_fetches_changed_missing_and_damaged_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let source = tempfile::tempdir().unwrap();
+        let mut next = fixture(source.path());
+        let versions = root.join("packages");
+        let cache = versions.join("a".repeat(64));
+        let (previous, first) = update_from(root, &cache, &next);
+        assert_eq!(first.len(), next.metadata.files.len());
+        let first_file = &mut next.metadata.files[0];
+        let bytes = vec![42; first_file.size as usize];
+        first_file.sha256 = format!("{:x}", Sha256::digest(&bytes));
+        fs::write(source.path().join(&first_file.path), bytes).unwrap();
+        next.metadata.release_tag = "v0.8.0-alpha".into();
+        let damaged = &next.metadata.files[1];
+        fs::write(previous.directory.join(&damaged.path), vec![1; damaged.size as usize]).unwrap();
+        fs::remove_file(previous.directory.join(&next.metadata.files[2].path)).unwrap();
+        let (updated, fetched) = update_from(root, &versions.join("b".repeat(64)), &next);
+        assert_eq!(fetched, next.metadata.files[..3].iter().map(|f| &f.path).cloned().collect::<Vec<_>>());
+        let kept = &next.metadata.files[3].path;
+        fs::write(updated.directory.join(kept), b"later corruption").unwrap();
+        assert_eq!(fs::read(previous.directory.join(kept)).unwrap(), fs::read(source.path().join(kept)).unwrap());
+        let (_, repaired) = update_from(root, &versions.join("b".repeat(64)), &next);
+        assert!(repaired.is_empty(), "the other release can supply the damaged file");
+    }
+
+    #[test]
+    #[ignore = "requires CM_TEST_REDUX_PACKAGES with two local Redux releases"]
+    fn reuse_installed_releases_without_network_access() {
+        let library = PathBuf::from(std::env::var_os("CM_TEST_REDUX_PACKAGES").unwrap());
+        let read = |tag: &str| {
+            let id = format!("{:x}", Sha256::digest(tag.as_bytes()));
+            let pkg = installed(&library.join("packages").join(id)).unwrap().unwrap();
+            verify(&pkg).unwrap();
+            assert_eq!(pkg.metadata.release_tag, tag);
+            pkg
+        };
+        let from = read("v0.4.0-alpha");
+        let to = read("v0.5.0-alpha");
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let (copy, _) = update_from(root, &root.join("packages").join("a".repeat(64)), &from);
+        let (_, fetched) = update_from(root, &root.join("packages").join("b".repeat(64)), &to);
+        let changed: Vec<_> = to.metadata.files.iter().filter(|file| {
+            !from.metadata.files.iter().any(|old| old.path == file.path && old.sha256 == file.sha256)
+        }).collect();
+        assert_eq!(fetched, changed.iter().map(|file| file.path.clone()).collect::<Vec<_>>());
+        verify(&copy).unwrap();
+        println!("Requested {} / {} files, {} / {} bytes", fetched.len(), to.metadata.files.len(),
+            changed.iter().map(|f| f.size).sum::<u64>(),
+            to.metadata.files.iter().map(|f| f.size).sum::<u64>());
+    }
+
     #[test]
     fn acquisition_failure_preserves_receipt_and_retry_succeeds() {
         let temp = tempfile::tempdir().unwrap();
@@ -621,11 +748,20 @@ pub(crate) mod tests {
         let receipt = fs::read(cache.join("current.json")).unwrap();
         let file = source.join(&fixture.metadata.files[1].asset_name);
         let original = fs::read(&file).unwrap();
+        // Force one file to require a download. An unchanged manifest
+        // would let the verified local copy satisfy the whole request.
+        let mut changed = fixture.metadata.clone();
+        let replacement = vec![b'y'; original.len()];
+        changed.files[1].sha256 = format!("{:x}", Sha256::digest(&replacement));
+        fs::write(
+            source.join(format!("redux-{}.json", platform().unwrap())),
+            serde_json::to_vec(&changed).unwrap(),
+        ).unwrap();
         fs::write(&file, vec![b'x'; original.len()]).unwrap();
         assert!(acquire_fixture(&cache, &source, |_| {}).is_err());
         assert_eq!(receipt, fs::read(cache.join("current.json")).unwrap());
         verify(&installed(&cache).unwrap().unwrap()).unwrap();
-        fs::write(file, original).unwrap();
+        fs::write(file, replacement).unwrap();
         acquire_fixture(&cache, &source, |_| {}).unwrap();
         verify(&installed(&cache).unwrap().unwrap()).unwrap();
     }

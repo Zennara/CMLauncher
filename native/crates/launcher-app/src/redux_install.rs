@@ -356,11 +356,11 @@ impl Installer {
         let _guard = self.lock()?;
         let target = Self::for_slot(&self.store, &self.slot.id)?.slot.target;
         let receipt = read_record::<Receipt>(&self.record())?;
-        let tag = match &receipt {
-            Some(record) => record.release.clone(),
+        let selected = match &receipt {
+            Some(record) => redux_package::Selection::pinned(record.release.clone()),
             None => self.resolve(&target, None, progress)?,
         };
-        let pkg = self.acquire_tag(&tag, progress)?;
+        let pkg = self.acquire_tag(selected, progress)?;
         if let Some(mut receipt) = receipt {
             // Repair may have replaced a corrupt package directory, including a legacy
             // default package. Registration must refresh the shortcut's executable path.
@@ -382,9 +382,9 @@ impl Installer {
         target: &ReleaseTarget,
         installed: Option<&str>,
         progress: &mut dyn FnMut(Progress),
-    ) -> Result<String> {
+    ) -> Result<redux_package::Selection> {
         if let ReleaseTarget::Pinned(tag) = target {
-            return Ok(tag.clone());
+            return Ok(redux_package::Selection::pinned(tag.clone()));
         }
         progress(Progress::waiting("Checking available CMZ Redux releases"));
         #[cfg(test)]
@@ -397,19 +397,20 @@ impl Installer {
                 prerelease: metadata.release_tag.contains('-'),
                 tag: metadata.release_tag,
             };
-            return Ok(match installed {
+            return Ok(redux_package::Selection::pinned(match installed {
                 Some(tag) if !candidate.supersedes(tag, tag.contains('-')) => tag.to_owned(),
                 _ => candidate.tag,
-            });
+            }));
         }
         redux_package::resolve(target, installed)
     }
 
     fn acquire_tag(
         &self,
-        tag: &str,
+        selected: redux_package::Selection,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<VerifiedPackage> {
+        let tag = selected.tag.as_str();
         let cache = self.cache_for(tag);
         if let Ok(Some(pkg)) = redux_package::installed(&cache) {
             progress(Progress::waiting("Checking cached CMZ Redux files"));
@@ -429,7 +430,7 @@ impl Installer {
             );
             return Ok(package);
         }
-        redux_package::acquire_target(&cache, &ReleaseTarget::Pinned(tag.to_owned()), report)
+        redux_package::acquire_target(&self.root, &cache, selected, report)
     }
 
     fn steam_sources(&self, custom_steam_root: Option<&Path>) -> Vec<PathBuf> {
@@ -459,14 +460,14 @@ impl Installer {
         progress: &mut dyn FnMut(Progress),
     ) -> Result<InstallOutcome> {
         let guard = self.lock()?;
-        let tag = self.resolve(&target, None, progress)?;
+        let selected = self.resolve(&target, None, progress)?;
         let pkg = match self.installed_package() {
             Ok(Some(pkg))
-                if pkg.metadata.release_tag == tag && redux_package::verify(&pkg).is_ok() =>
+                if pkg.metadata.release_tag == selected.tag && redux_package::verify(&pkg).is_ok() =>
             {
                 pkg
             }
-            _ => self.acquire_tag(&tag, progress)?,
+            _ => self.acquire_tag(selected, progress)?,
         };
         self.prepare_package(guard, pkg, target, self.steam_sources(steam), progress)
     }
@@ -484,15 +485,15 @@ impl Installer {
         let current = self
             .installed_package()?
             .context("Install CMZ Redux before launching it.")?;
-        let tag = match self.resolve(&target, Some(&current.metadata.release_tag), progress) {
+        let selected = match self.resolve(&target, Some(&current.metadata.release_tag), progress) {
             Ok(tag) => tag,
             Err(e) if redux_package::lookup_unavailable(&e) => return Ok(InstallOutcome::Ready),
             Err(e) => return Err(e),
         };
-        if tag == current.metadata.release_tag {
+        if selected.tag == current.metadata.release_tag {
             return Ok(InstallOutcome::Ready);
         }
-        let pkg = match self.acquire_tag(&tag, progress) {
+        let pkg = match self.acquire_tag(selected, progress) {
             Ok(pkg) => pkg,
             Err(e) if redux_package::lookup_unavailable(&e) => return Ok(InstallOutcome::Ready),
             Err(e) => return Err(e),
