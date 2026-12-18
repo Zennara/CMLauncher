@@ -274,7 +274,9 @@ pub(crate) fn resolve(target: &ReleaseTarget, installed: Option<&str>) -> Result
         prerelease: release.prerelease,
     };
     Ok(match installed {
-        Some(tag) if !candidate.supersedes(tag, installed_preview) => Selection::pinned(tag.to_owned()),
+        Some(tag) if tag != candidate.tag && !candidate.supersedes(tag, installed_preview) => {
+            Selection::pinned(tag.to_owned())
+        }
         _ => Selection {
             tag: candidate.tag,
             resolved: Some(Box::new((release, metadata))),

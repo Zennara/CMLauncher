@@ -317,17 +317,27 @@ impl Installer {
 
     fn installed_package(&self) -> Result<Option<VerifiedPackage>> {
         let record = read_record::<Receipt>(&self.record())?;
-        let tag = match record {
-            Some(r) if r.version_cache => Some(r.release),
-            Some(_) => None,
-            None => read_record::<String>(&self.installation().join("download.json"))?,
-        };
-        self.package_for_tag(tag.as_deref())
+        if let Some(receipt) = record {
+            return self.package_for_receipt(&receipt);
+        }
+        let tag = read_record::<String>(&self.installation().join("download.json"))?;
+        self.package_for_tag(tag.as_deref(), None)
     }
 
-    fn package_for_tag(&self, tag: Option<&str>) -> Result<Option<VerifiedPackage>> {
+    fn package_for_receipt(&self, receipt: &Receipt) -> Result<Option<VerifiedPackage>> {
+        self.package_for_tag(
+            receipt.version_cache.then_some(&receipt.release),
+            receipt.registered_runtime.as_deref(),
+        )
+    }
+
+    fn package_for_tag(
+        &self,
+        tag: Option<&str>,
+        runtime: Option<&str>,
+    ) -> Result<Option<VerifiedPackage>> {
         if let Some(tag) = tag {
-            let package = redux_package::installed(&self.cache_for(tag))?;
+            let package = redux_package::installed_runtime(&self.cache_for(tag), runtime)?;
             ensure!(
                 package
                     .as_ref()
@@ -336,7 +346,7 @@ impl Installer {
             );
             Ok(package)
         } else if self.slot.id == "default" {
-            redux_package::installed(&self.root.join("package"))
+            redux_package::installed_runtime(&self.root.join("package"), runtime)
         } else {
             Ok(None)
         }
@@ -430,6 +440,7 @@ impl Installer {
             // default package. Registration must refresh the shortcut's executable path.
             receipt.version_cache = true;
             receipt.registered = false;
+            receipt.registered_runtime = None;
             receipt
                 .source_manifest_id
                 .get_or_insert_with(|| pkg.metadata.source_manifest_id.clone());
@@ -478,7 +489,7 @@ impl Installer {
         let cache = self.cache_for(tag);
         if let Ok(Some(pkg)) = redux_package::installed(&cache) {
             progress(Progress::waiting("Checking cached CMZ Redux files"));
-            if pkg.metadata.release_tag == tag && redux_package::verify(&pkg).is_ok() {
+            if selected.matches(&pkg) && redux_package::verify(&pkg).is_ok() {
                 return Ok(pkg);
             }
         }
@@ -526,11 +537,7 @@ impl Installer {
         let guard = self.lock()?;
         let selected = self.resolve(&target, None, progress)?;
         let pkg = match self.installed_package() {
-            Ok(Some(pkg))
-                if pkg.metadata.release_tag == selected.tag && redux_package::verify(&pkg).is_ok() =>
-            {
-                pkg
-            }
+            Ok(Some(pkg)) if selected.matches(&pkg) && redux_package::verify(&pkg).is_ok() => pkg,
             _ => self.acquire_tag(selected, progress)?,
         };
         self.prepare_package(guard, pkg, target, self.steam_sources(steam), progress)
@@ -554,7 +561,7 @@ impl Installer {
             Err(e) if redux_package::lookup_unavailable(&e) => return Ok(InstallOutcome::Ready),
             Err(e) => return Err(e),
         };
-        if selected.tag == current.metadata.release_tag {
+        if selected.matches(&current) {
             return Ok(InstallOutcome::Ready);
         }
         let pkg = match self.acquire_tag(selected, progress) {
@@ -753,8 +760,10 @@ impl Installer {
     }
 
     fn same_source_manifest(&self, receipt: &Receipt, pkg: &VerifiedPackage) -> bool {
+        if let Some(source) = receipt.source_manifest_id.as_ref() {
+            return source == &pkg.metadata.source_manifest_id;
+        }
         receipt.release == pkg.metadata.release_tag
-            || receipt.source_manifest_id.as_deref() == Some(pkg.metadata.source_manifest_id.as_str())
             || self.installed_package().ok().flatten().is_some_and(|p| {
                 p.metadata.release_tag == receipt.release
                     && p.metadata.source_manifest_id == pkg.metadata.source_manifest_id
@@ -921,7 +930,7 @@ impl Installer {
             "Invalid Redux asset directory in activation"
         );
         let pkg = self
-            .package_for_tag(receipt.version_cache.then_some(receipt.release.as_str()))?
+            .package_for_receipt(receipt)?
             .context("The pending Redux activation is missing its program files")?;
         ensure!(
             pkg.metadata.release_tag == receipt.release,

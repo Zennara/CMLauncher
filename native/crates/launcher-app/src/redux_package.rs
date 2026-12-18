@@ -31,7 +31,7 @@ const LINUX_NGX_RUNTIME: &[&str] = &[
     "libnvidia-ngx-dlss.so.310.9.1", "libnvidia-ngx-dlssd.so.310.9.1",
     "NVIDIA-DLSS-LICENSE.txt", "NVIDIA-DLSS-Programming-Guide.pdf", "NVIDIA-DLSS-RR-Integration-Guide.pdf",
 ];
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackageFile {
     pub path: String,
@@ -220,8 +220,11 @@ fn package(directory: PathBuf, metadata: ReleaseMetadata) -> Result<VerifiedPack
     })
 }
 fn read_receipt(cache_root: &Path) -> Result<Option<Receipt>> {
-    let receipt = cache_root.join("current.json");
-    no_links(&receipt)?;
+    read_receipt_file(&cache_root.join("current.json"))
+}
+
+fn read_receipt_file(receipt: &Path) -> Result<Option<Receipt>> {
+    no_links(receipt)?;
     if !receipt.exists() {
         return Ok(None);
     }
@@ -239,7 +242,26 @@ fn read_receipt(cache_root: &Path) -> Result<Option<Receipt>> {
 }
 
 pub fn installed(cache_root: &Path) -> Result<Option<VerifiedPackage>> {
-    let Some(r) = read_receipt(cache_root)? else { return Ok(None) };
+    installed_runtime(cache_root, None)
+}
+
+// The shared download pointer may advance while another installation still
+// uses the previous program files. Bind each activated slot to its own bytes.
+pub(crate) fn installed_runtime(
+    cache_root: &Path,
+    runtime: Option<&str>,
+) -> Result<Option<VerifiedPackage>> {
+    let receipt = if let Some(name) = runtime {
+        ensure!(simple_name(name) && name.starts_with("release-"), "Invalid Redux runtime");
+        match read_receipt(cache_root) {
+            Ok(Some(current)) if current.directory == name => Some(current),
+            _ => read_receipt_file(&cache_root.join(format!("{name}.json")))?
+                .filter(|archived| archived.directory == name),
+        }
+    } else {
+        read_receipt(cache_root)?
+    };
+    let Some(r) = receipt else { return Ok(None) };
     Ok(Some(package(cache_root.join(r.directory), r.metadata)?))
 }
 pub fn verify(p: &VerifiedPackage) -> Result<()> {
@@ -334,6 +356,22 @@ pub(crate) struct Selection {
 impl Selection {
     pub fn pinned(tag: String) -> Self {
         Self { tag, resolved: None }
+    }
+
+    // Tags alone are sufficient only for offline pins. When we have a
+    // fresh manifest, compare the actual payload even on the same tag.
+    pub fn matches(&self, pkg: &VerifiedPackage) -> bool {
+        let cached = &pkg.metadata;
+        self.tag == cached.release_tag && self.resolved.as_ref().is_none_or(|resolved| {
+            let offered = &resolved.1;
+            offered.schema == cached.schema
+                && offered.platform == cached.platform
+                && offered.source_manifest_id == cached.source_manifest_id
+                && offered.converter_abi == cached.converter_abi
+                && offered.asset_format == cached.asset_format
+                && offered.files.len() == cached.files.len()
+                && offered.files.iter().all(|file| cached.files.contains(file))
+        })
     }
 }
 
@@ -445,6 +483,13 @@ fn acquire_from(
     };
     let receipt_path = cache_root.join("current.json");
     no_links(&receipt_path)?;
+    if let Ok(Some(previous)) = read_receipt(cache_root) {
+        // Preserve the old manifest before publishing a replacement under
+        // the same tag. A canceled update leaves registered slots usable.
+        let archive = cache_root.join(format!("{}.json", previous.directory));
+        no_links(&archive)?;
+        atomic_json(&archive, &previous)?;
+    }
     atomic_json(&receipt_path, &receipt)?;
     progress(PackageProgress {
         phase: "Redux binaries verified".into(),
@@ -592,6 +637,21 @@ pub(crate) mod tests {
         assert!(validate(&metadata("windows-x86_64", LINUX_NGX_RUNTIME)).is_err());
     }
     #[test]
+    fn a_fresh_manifest_takes_precedence_over_a_cached_tag() {
+        let temp = tempfile::tempdir().unwrap();
+        let package = fixture(temp.path());
+        let tag = package.metadata.release_tag.clone();
+        assert!(Selection::pinned(tag.clone()).matches(&package));
+        let mut metadata = package.metadata.clone();
+        metadata.files.reverse();
+        let release = fixture_release(&metadata, &serde_json::to_vec(&metadata).unwrap());
+        let mut resolved = Selection { tag, resolved: Some(Box::new((release, metadata))) };
+        assert!(resolved.matches(&package));
+        resolved.resolved.as_mut().unwrap().1.files[0].sha256 = "f".repeat(64);
+        assert!(!resolved.matches(&package));
+    }
+
+    #[test]
     fn altered_binary_fails_even_with_same_size() {
         let dir = tempfile::tempdir().unwrap();
         let p = fixture(dir.path());
@@ -671,6 +731,30 @@ pub(crate) mod tests {
         verify(&package).unwrap();
         assert!(progress.windows(2).all(|v| v[0] <= v[1]));
         (package, fetched)
+    }
+
+    #[test]
+    fn same_tag_download_keeps_a_registered_runtime_available_until_activation() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let source = tempfile::tempdir().unwrap();
+        let mut next = fixture(source.path());
+        let cache = root.join("packages").join("a".repeat(64));
+        let (previous, _) = update_from(root, &cache, &next);
+        let name = previous.directory.file_name().unwrap().to_str().unwrap();
+        let changed = &mut next.metadata.files[0];
+        let bytes = vec![17; changed.size as usize];
+        changed.sha256 = format!("{:x}", Sha256::digest(&bytes));
+        fs::write(source.path().join(&changed.path), bytes).unwrap();
+
+        let (updated, fetched) = update_from(root, &cache, &next);
+        assert_eq!(fetched, [next.metadata.files[0].path.clone()]);
+        assert_eq!(installed(&cache).unwrap().unwrap().directory, updated.directory);
+        let still_active = installed_runtime(&cache, Some(name)).unwrap().unwrap();
+        assert_eq!(still_active.directory, previous.directory);
+        verify(&still_active).unwrap();
+        assert!(installed_runtime(&cache, Some("release-../elsewhere")).is_err());
+        assert!(installed_runtime(&cache, Some("release-unknown")).unwrap().is_none());
     }
 
     #[test]

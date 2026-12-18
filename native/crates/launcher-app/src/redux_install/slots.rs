@@ -796,6 +796,9 @@ mod tests {
             format: old.metadata.asset_format,
             version_cache: true,
         };
+        let mut retagged = old_receipt.clone();
+        retagged.source_manifest_id = Some("different-source".into());
+        assert!(!slot.same_source_manifest(&retagged, &old));
         let mismatched_receipt = Receipt {
             release: "v0.9.0".into(),
             source_manifest_id: Some("other-manifest".into()),
