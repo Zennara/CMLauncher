@@ -132,8 +132,8 @@ impl NativeApp {
     }
 }
 
-/// Launches the game directly. No helper or CMLauncher command is involved.
-pub fn launch(app: &NativeApp) -> Result<Child> {
+/// The launched child is always the game, even with a separate output console.
+pub fn launch(app: &NativeApp, show_console: bool) -> Result<Child> {
     app.validate()?;
     fs::create_dir_all(&app.data)?;
     launcher_core::ensure_no_links(&app.data)?;
@@ -154,7 +154,7 @@ pub fn launch(app: &NativeApp) -> Result<Child> {
             .env("CMZ_SMOKE_SILENT", "1")
             .env_remove("CMZ_SMOKE_VISIBLE");
     }
-    Ok(command.spawn().context("Could not launch CMZ Redux")?)
+    Ok(crate::game_console::spawn(command, show_console).context("Could not launch CMZ Redux")?)
 }
 
 #[cfg(not(test))]
@@ -801,7 +801,7 @@ mod tests {
         .unwrap();
         assert!(register_in(&app, &profile).unwrap().changed);
         assert!(executable_permissions_valid(&app, &profile).unwrap());
-        assert!(launch(&app).unwrap().wait().unwrap().success());
+        assert!(launch(&app, false).unwrap().wait().unwrap().success());
         let direct = fs::read_to_string(output).unwrap();
         let lines: Vec<_> = direct.lines().collect();
         assert_eq!(lines[0], path_text(&app.working_directory).unwrap());

@@ -3,6 +3,7 @@ mod account;
 mod app;
 mod block_art;
 mod controller;
+mod game_console;
 mod helper;
 mod installer;
 mod keyboard;
@@ -28,6 +29,12 @@ fn main() {
 }
 
 fn run() -> anyhow::Result<()> {
+    #[cfg(windows)]
+    match std::env::args_os().nth(1).as_deref().and_then(std::ffi::OsStr::to_str) {
+        Some("--game-console") => return game_console::relay(),
+        Some("--game-console-window") => return game_console::show(),
+        _ => {}
+    }
     if installer::run_requested()? {
         return Ok(());
     }

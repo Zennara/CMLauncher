@@ -46,6 +46,7 @@ pub struct LaunchSettings {
     pub steam_root: Option<PathBuf>,
     pub helper_path: Option<PathBuf>,
     pub close_on_launch: bool,
+    pub show_game_console: bool,
     pub show_launcher_update_prompts: bool,
     /// Opt in to pre-release launcher builds. `None` follows the installed build:
     /// pre-release installs default to previews, stable installs to stable.
@@ -63,6 +64,7 @@ impl Default for LaunchSettings {
             steam_root: None,
             helper_path: None,
             close_on_launch: false,
+            show_game_console: false,
             show_launcher_update_prompts: true,
             preview_launcher_updates: None,
             fullscreen: false,
@@ -70,6 +72,17 @@ impl Default for LaunchSettings {
             on_screen_keyboard: OnScreenKeyboard::System,
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn game_console_is_opt_in_for_existing_and_new_settings() {
+    let mut settings: LaunchSettings = serde_json::from_str(r#"{"close_on_launch":true}"#).unwrap();
+    assert!(!settings.show_game_console && !LaunchSettings::default().show_game_console);
+    settings.show_game_console = true;
+    let saved: LaunchSettings =
+        serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+    assert!(saved.close_on_launch && saved.show_game_console);
 }
 
 #[cfg(test)]
@@ -119,6 +132,12 @@ impl LaunchPlan {
     }
     /// Explicit user launch only. Building a plan never writes or starts processes.
     pub fn spawn(&self) -> Result<Child> {
+        self.command()?
+            .spawn()
+            .with_context(|| format!("Could not start {}", self.program.display()))
+    }
+
+    pub fn command(&self) -> Result<Command> {
         validate_game_tree(&self.working_directory, self.game)?;
         ensure!(
             self.program.is_file(),
@@ -132,9 +151,7 @@ impl LaunchPlan {
             .args(&self.args)
             .current_dir(&self.working_directory)
             .envs(&self.environment);
-        Ok(command
-            .spawn()
-            .with_context(|| format!("Could not start {}", self.program.display()))?)
+        Ok(command)
     }
 }
 

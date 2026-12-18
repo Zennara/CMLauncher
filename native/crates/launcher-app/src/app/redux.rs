@@ -169,6 +169,7 @@ impl Launcher {
     pub(super) fn redux_intent(&mut self, intent: Intent) {
         let steam = self.settings.steam_root.clone();
         let tx = self.tx.clone();
+        let show_console = self.settings.show_game_console;
         self.redux.retry = Some(intent.clone());
         self.redux.offer_installed = false;
         let label = match &intent {
@@ -181,7 +182,7 @@ impl Launcher {
                 Intent::Install => installer.install(steam.as_deref(), p)?,
                 Intent::Change(target) => installer.change_version(target, steam.as_deref(), p)?,
                 Intent::Play => match installer.prepare_play(steam.as_deref(), p)? {
-                    InstallOutcome::Ready => return launch(&installer, &tx),
+                    InstallOutcome::Ready => return launch(&installer, &tx, show_console),
                     depot => depot,
                 },
             };
@@ -238,13 +239,14 @@ impl Launcher {
 
     pub(super) fn finish_redux_depot(&mut self, depot: DepotRequest) {
         let play = matches!(self.redux.retry, Some(Intent::Play));
+        let show_console = self.settings.show_game_console;
         let tx = self.tx.clone();
         self.redux_job(
             "Verifying the CastleMiner Z download",
             move |installer, p| {
                 installer.finish_depot(depot, p)?;
                 if play {
-                    return launch(&installer, &tx);
+                    return launch(&installer, &tx, show_console);
                 }
                 Ok(Outcome::Install(InstallOutcome::Ready))
             },
@@ -286,7 +288,8 @@ impl Launcher {
             self.redux.offer_installed = false;
             self.redux.retry = None;
             let tx = self.tx.clone();
-            self.redux_job("Starting installed CMZ Redux", move |i, _| launch(&i, &tx));
+            let show_console = self.settings.show_game_console;
+            self.redux_job("Starting installed CMZ Redux", move |i, _| launch(&i, &tx, show_console));
         }
         if self.redux.offer_login
             && !self.signed_in
@@ -345,8 +348,12 @@ impl Launcher {
     }
 }
 
-fn launch(installer: &Installer, tx: &std::sync::mpsc::Sender<Job>) -> Result<Outcome> {
-    let (mut child, started) = installer.launch()?;
+fn launch(
+    installer: &Installer,
+    tx: &std::sync::mpsc::Sender<Job>,
+    show_console: bool,
+) -> Result<Outcome> {
+    let (mut child, started) = installer.launch(show_console)?;
     let _ = tx.send(Job::GameStarted(
         super::Played::Redux(installer.slot().id.clone()),
         humantime::format_rfc3339_seconds(started).to_string(),

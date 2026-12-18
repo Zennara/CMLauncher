@@ -1147,6 +1147,13 @@ impl Launcher {
         {
             self.save_settings();
         }
+        #[cfg(windows)]
+        if ui.checkbox(&mut self.settings.show_game_console, "Show game console on launch")
+            .on_hover_text("Open a separate window for game output. Some versions may print very little.")
+            .changed()
+        {
+            self.save_settings();
+        }
         let previous = self.settings.on_screen_keyboard;
         ui.horizontal(|ui| {
             ui.label("On-Screen Keyboard");
@@ -1202,7 +1209,8 @@ impl Launcher {
         self.job("Game is running. Close it before changing this installation.", move || {
             store.verify_installation(&installation)?;
             let plan = LaunchPlan::for_installation(&installation, &settings)?;
-            let mut child = plan.spawn()?;
+            let mut child = crate::game_console::spawn(plan.command()?, settings.show_game_console)
+                .with_context(|| format!("Could not start {}", plan.program.display()))?;
             let now = humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string();
             if let Err(error) = store.record_last_played(&installation, &now) {
                 eprintln!("Could not record the game launch time: {error:#}");
