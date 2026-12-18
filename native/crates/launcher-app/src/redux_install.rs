@@ -594,6 +594,7 @@ impl Installer {
     ) -> Result<InstallOutcome> {
         let converter = Converter::open(&pkg).context("Open the CMZ Redux converter")?;
         let receipts = self.existing_receipts(&pkg.metadata.release_tag)?;
+        let mut checked = std::collections::HashSet::new();
         for mut receipt in receipts.iter().cloned() {
             // A new converter with identical inputs and recipe can reuse the prepared content.
             if self.same_source_manifest(&receipt, &pkg)
@@ -605,6 +606,8 @@ impl Installer {
                     receipt.format,
                     &receipt.recipe,
                 )?
+                && checked.insert(receipt.assets.clone())
+                && converter.current(&self.installation().join(&receipt.assets), progress)
             {
                 receipt.target = Some(target);
                 receipt.release = pkg.metadata.release_tag.clone();
@@ -614,7 +617,7 @@ impl Installer {
                 return Ok(InstallOutcome::Ready);
             }
         }
-        let seed = self.seed_candidate(&receipts, &pkg);
+        let seeds = self.seed_candidates(&receipts, &pkg, &converter);
         let mut reason = String::from("No local CastleMiner Z installation found.");
         match self.store.list_installations(Game::Cmz) {
             Ok(items) => {
@@ -652,12 +655,9 @@ impl Installer {
             if !visited.insert(content.clone()) {
                 continue;
             }
-            match converter.verify(&content, progress) {
-                Ok(None) => {
-                    self.convert(&pkg, &converter, &content, target, seed.as_deref(), progress)?;
-                    return Ok(InstallOutcome::Ready);
-                }
-                Ok(Some(mismatch)) => {
+            match self.convert(&pkg, &converter, &content, target.clone(), &seeds, progress)? {
+                None => return Ok(InstallOutcome::Ready),
+                Some(mismatch) => {
                     // A partially installed game can still supply most of a
                     // depot. SteamHelper verifies each file before reuse.
                     remember_depot_source(&mut reuse_sources, &content);
@@ -666,7 +666,6 @@ impl Installer {
                         path.display()
                     )
                 }
-                Err(e) => reason = format!("Could not verify {}: {e:#}.", path.display()),
             }
         }
         create_safe_dir(&cache)?;
@@ -725,8 +724,11 @@ impl Installer {
             &SourceReceipt { slot },
         )?;
         let receipts = self.existing_receipts(&pkg.metadata.release_tag)?;
-        let seed = self.seed_candidate(&receipts, pkg);
-        self.convert(pkg, &converter, &path, request.target, seed.as_deref(), progress)
+        let seeds = self.seed_candidates(&receipts, pkg, &converter);
+        if let Some(reason) = self.convert(pkg, &converter, &path, request.target, &seeds, progress)? {
+            bail!("CastleMiner Z changed during installation. {reason}");
+        }
+        Ok(())
     }
 
     fn existing_receipts(&self, release_tag: &str) -> Result<Vec<Receipt>> {
@@ -777,6 +779,49 @@ impl Installer {
                 })
     }
 
+    fn seed_candidates(
+        &self,
+        receipts: &[Receipt],
+        pkg: &VerifiedPackage,
+        converter: &Converter,
+    ) -> Vec<PathBuf> {
+        if !converter.cache_checks {
+            return self.seed_candidate(receipts, pkg).into_iter().collect();
+        }
+        self.cache_candidates(receipts, pkg, &converter.recipe)
+    }
+
+    fn cache_candidates(
+        &self,
+        receipts: &[Receipt],
+        pkg: &VerifiedPackage,
+        recipe: &str,
+    ) -> Vec<PathBuf> {
+        // A complete matching cache from a sibling installation is a better
+        // starting point than an obsolete bundle in the selected slot. Only
+        // pass converter output folders, never a slot root or its Data.
+        let mut candidates = Vec::new();
+        let mut add = |slot: &Self, records: &[Receipt]| {
+            for r in records {
+                if let Some(path) = slot.seed_candidate(std::slice::from_ref(r), pkg) {
+                    candidates.push((r.recipe != recipe, path));
+                }
+            }
+        };
+        add(self, receipts);
+        if let Ok(slots) = self.slot_installers() {
+            for other in slots.filter(|s| s.slot.id != self.slot.id) {
+                if let Ok(others) = other.existing_receipts(&pkg.metadata.release_tag) {
+                    add(&other, &others);
+                }
+            }
+        }
+        candidates.sort_by_key(|(needs_work, _)| *needs_work);
+        let mut seen = std::collections::HashSet::new();
+        candidates.into_iter().map(|(_, path)| path)
+            .filter(|path| seen.insert(path.clone())).take(17).collect()
+    }
+
     fn seed_candidate(&self, receipts: &[Receipt], pkg: &VerifiedPackage) -> Option<PathBuf> {
         receipts.iter().find_map(|r| {
             if !self.same_source_manifest(r, pkg)
@@ -802,15 +847,17 @@ impl Installer {
         converter: &Converter,
         content: &Path,
         target: ReleaseTarget,
-        seed: Option<&Path>,
+        seeds: &[PathBuf],
         progress: &mut dyn FnMut(Progress),
-    ) -> Result<()> {
+    ) -> Result<Option<String>> {
         let install = self.installation();
         create_safe_dir(&install)?;
         let stage = tempfile::Builder::new()
             .prefix("assets-")
             .tempdir_in(&install)?;
-        converter.prepare(content, stage.path(), seed, progress)?;
+        if let Some(mismatch) = converter.prepare(content, stage.path(), seeds, progress)? {
+            return Ok(Some(mismatch));
+        }
         ensure!(
             stamp_matches(stage.path(), pkg.metadata.asset_format, &converter.recipe)?,
             "Redux conversion did not produce a complete compatible bundle"
@@ -834,7 +881,8 @@ impl Installer {
         atomic_json(&self.prepared_record(&receipt.release), &receipt)?;
         let _assets = stage.keep();
         progress(Progress::waiting("Adding CMZ Redux to your apps"));
-        self.register(pkg, receipt)
+        self.register(pkg, receipt)?;
+        Ok(None)
     }
 
     fn is_version_cache(&self, pkg: &VerifiedPackage) -> bool {
@@ -905,12 +953,18 @@ impl Installer {
         if let Err(resume_error) = self.resume_activation(&receipt) {
             // If the staged files were damaged after interruption, restore the last
             // committed app entry from its own verified files before exposing Play.
-            if let Some(previous) =
-                read_record::<Receipt>(&self.record())?.filter(|r| r.registered && r != &receipt)
-            {
-                self.restore_activation(&previous).with_context(|| {
-                    format!("Recover interrupted CMZ Redux activation ({resume_error:#})")
-                })?;
+            if let Some(mut previous) = read_record::<Receipt>(&self.record())?.filter(|r| r.registered) {
+                if let Ok(app) = self.previous_app(&previous) {
+                    // Keep the intent for retry if writing the shortcut fails.
+                    self.commit_activation(&app, &previous).with_context(|| {
+                        format!("Recover interrupted CMZ Redux activation ({resume_error:#})")
+                    })?;
+                } else {
+                    // Both releases can share a damaged bundle. Keep Install
+                    // reachable even when there is no working rollback.
+                    previous.registered = false;
+                    atomic_json(&self.record(), &previous)?;
+                }
             }
         }
         fs::remove_file(path)?;
@@ -943,17 +997,20 @@ impl Installer {
         let pkg = self.activation_package(receipt)?;
         let app = self.descriptor(&pkg, receipt)?;
         if redux_app::registration_started(&app, &self.applications_directory()?)? {
-            self.restore_verified(&pkg, &app, receipt)?;
+            self.verify_activation(&pkg, &app, receipt)?;
+            self.commit_activation(&app, receipt)?;
         }
         Ok(())
     }
 
-    fn restore_activation(&self, receipt: &Receipt) -> Result<()> {
+    fn previous_app(&self, receipt: &Receipt) -> Result<NativeApp> {
         let pkg = self.activation_package(receipt)?;
-        self.restore_verified(&pkg, &self.descriptor(&pkg, receipt)?, receipt)
+        let app = self.descriptor(&pkg, receipt)?;
+        self.verify_activation(&pkg, &app, receipt)?;
+        Ok(app)
     }
 
-    fn restore_verified(
+    fn verify_activation(
         &self,
         pkg: &VerifiedPackage,
         app: &NativeApp,
@@ -965,7 +1022,17 @@ impl Installer {
                 && stamp_matches(&app.assets, receipt.format, &receipt.recipe)?,
             "The pending Redux activation is missing its prepared assets"
         );
-        self.commit_activation(app, receipt)
+        // Runtime-bound registrations can reuse a legacy bundle. Let the
+        // registering converter validate it even if the stamp predates hashes.
+        if receipt.registered_runtime.is_some() {
+            let converter = Converter::open(pkg)?;
+            ensure!(
+                converter.recipe == receipt.recipe
+                    && converter.current(&app.assets, &mut |_| {}),
+                "The pending Redux activation contains damaged assets"
+            );
+        }
+        Ok(())
     }
     fn descriptor(&self, pkg: &VerifiedPackage, r: &Receipt) -> Result<NativeApp> {
         Ok(NativeApp {
@@ -978,6 +1045,42 @@ impl Installer {
             icon: None,
         })
     }
+    #[cfg(test)]
+    pub(crate) fn check_interrupted_asset_repair(&self, original: &Path) {
+        let receipt = read_record::<Receipt>(&self.record()).unwrap().unwrap();
+        let assets = self.installation().join(&receipt.assets);
+        let stamp = read_record::<serde_json::Value>(&assets.join("asset-format.json")).unwrap().unwrap();
+        let Some(hashes) = stamp.get("outputs_sha256") else { return }; // older converter
+        // The round-trip fixture owns this slot. Replace the directory entry
+        // atomically so this test never writes through a shared hard link.
+        atomic_json(&assets.join("audio/cues.json"), &serde_json::json!({})).unwrap();
+        atomic_json(&self.activation(), &receipt).unwrap();
+        assert_eq!(self.status().unwrap().action, Action::Install);
+        assert!(!self.activation().exists());
+        let mut steps = Vec::new();
+        let result = self.install_from(vec![original.to_owned()], &mut |p| steps.push(p.label)).unwrap();
+        assert!(matches!(result, InstallOutcome::Ready));
+        assert!(steps.iter().any(|s| s.contains("Read sound cues")), "{steps:?}");
+        for group in ["textures", "models", "item icons"] {
+            assert!(steps.iter().any(|s| s.contains(&format!("Reusing cached {group}"))), "{steps:?}");
+        }
+        let repaired = read_record::<Receipt>(&self.record()).unwrap().unwrap();
+        assert_ne!(repaired.assets, receipt.assets);
+        let new_stamp = self.installation().join(&repaired.assets).join("asset-format.json");
+        assert_eq!(read_record::<serde_json::Value>(&new_stamp).unwrap().unwrap()["outputs_sha256"], *hashes);
+        assert_eq!(self.status().unwrap().action, Action::Launch);
+
+        // An interrupted switch back to the bad bundle must restore the
+        // last complete shortcut and receipt instead.
+        let app = self.descriptor(&self.current_package().unwrap(), &receipt).unwrap();
+        atomic_json(&self.activation(), &receipt).unwrap();
+        redux_app::register_in(&app, &self.applications_directory().unwrap()).unwrap();
+        assert_eq!(self.status().unwrap().action, Action::Launch);
+        let active = read_record::<Receipt>(&self.record()).unwrap().unwrap();
+        assert_eq!(active.assets, repaired.assets);
+        assert!(!self.activation().exists());
+    }
+
     pub fn launch(&self, show_console: bool) -> Result<(Child, std::time::SystemTime)> {
         check_audio_runtime()?;
         let _guard = self.lock()?;

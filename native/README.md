@@ -119,10 +119,20 @@ On Windows, Install checks for the two legacy DirectX audio libraries used by th
 If they are missing, follow CMLauncher's **Get the DirectX runtime** link and run Microsoft's
 setup. Select **Install** again to finish registering the already-prepared files.
 
+Updates reuse program files when their size and SHA-256 match the new
+release. A new package is verified before activation. If the converter
+and sources still match, the installation keeps its prepared assets.
+Converters with cache validation can also reuse intact groups of textures,
+audio, models and icons from previous installs. Saves stay in each install's
+own Data folder. If Steam has to repair a partial download, its helper
+checks local files against the depot manifest first.
+
 ### Original CastleMiner games
 
 1. Choose CastleMiner Z or Warfare from the original game sidebar.
 2. Open **Installations > New Installation**, choose an icon, name the installation, and select a historical build.
+   The CastleMiner Z version list starts with Modern, Legacy and Classic shortcuts.
+   The same three versions also appear in their original catalog positions.
 3. Sign in through the account header if that build is not already cached. Steam
    Guard prompts stay in the launcher. Steam checks access to the requested depot.
 4. After download verification, the version is cached and copied into its own

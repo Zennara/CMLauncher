@@ -1901,6 +1901,14 @@ mod tests {
         atomic_json(&fixture.path().join(manifest), &metadata).unwrap();
         redux_package::acquire_fixture(&installer.cache_for(previous), fixture.path(), |_| {})
             .unwrap();
+        let receipt_path = installer.data().parent().unwrap().join("installation.json");
+        let active_assets = || {
+            let receipt: serde_json::Value =
+                serde_json::from_slice(&fs::read(&receipt_path).unwrap()).unwrap();
+            receipt["assets"].clone()
+        };
+        let original_assets = active_assets();
+        assert!(original_assets.is_string());
         let previous_target = ReleaseTarget::Pinned(previous.into());
         assert!(matches!(
             installer
@@ -1917,8 +1925,8 @@ mod tests {
             Some(previous)
         );
 
+        assert_eq!(active_assets(), original_assets);
         // Model an existing Latest Preview installation on the prior tag at publication time.
-        let receipt_path = installer.data().parent().unwrap().join("installation.json");
         let mut receipt: serde_json::Value =
             serde_json::from_slice(&fs::read(&receipt_path).unwrap()).unwrap();
         receipt["target"] = serde_json::to_value(ReleaseTarget::Preview).unwrap();
@@ -1928,6 +1936,10 @@ mod tests {
             InstallOutcome::Ready
         ));
         assert_eq!(installer.status().unwrap().version, Some(latest));
+        assert_eq!(active_assets(), original_assets);
+        if let Some(owned) = std::env::var_os("CM_REDUX_TEST_DEPOT_CONTENT") {
+            installer.check_interrupted_asset_repair(std::path::Path::new(&owned));
+        }
         assert_eq!(
             fs::read(installer.data().join("keep-test-save")).unwrap(),
             b"saved game"

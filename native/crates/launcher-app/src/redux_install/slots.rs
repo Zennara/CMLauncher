@@ -817,6 +817,18 @@ mod tests {
         assert_eq!(slot.seed_candidate(&receipts, &new), Some(old_dir.clone()));
         assert_eq!(slot.seed_candidate(&receipts, &stale), None);
 
+        // A second slot may borrow only the matching converted assets,
+        // never the neighboring Data directory or a different manifest.
+        slot.create_with_icon("Second", ReleaseTarget::Preview, "CmwColumn.png").unwrap();
+        let second = Installer::new(&store).unwrap();
+        assert_ne!(second.slot.id, slot.slot.id);
+        assert_eq!(second.slot.icon, "CmwColumn.png");
+        assert_eq!(second.cache_candidates(&[], &new, "v1-recipe"), [old_dir.clone()]);
+        assert!(second.cache_candidates(&[], &stale, "v1-recipe").is_empty());
+        let mut unsafe_path = old_receipt.clone();
+        unsafe_path.assets = "../Data".into();
+        assert!(slot.seed_candidate(&[unsafe_path], &new).is_none());
+
         // Wrong format disables seed reuse cleanly.
         let mut bad_format_receipt = old_receipt.clone();
         bad_format_receipt.format += 1;

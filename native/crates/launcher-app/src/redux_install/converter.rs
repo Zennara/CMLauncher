@@ -18,6 +18,7 @@ type Run =
 pub(super) struct Converter {
     run: Run,
     pub recipe: String,
+    pub cache_checks: bool,
 }
 
 impl Converter {
@@ -72,6 +73,8 @@ impl Converter {
             );
             Ok(Self {
                 run: *lib.get::<Run>(b"cmz_prepare_run_v1")?,
+                cache_checks: lib.get::<unsafe extern "C" fn() -> u32>(b"cmz_prepare_cache_version")
+                    .is_ok_and(|version| version() == 1),
                 recipe: std::str::from_utf8(&recipe[..64])?.into(),
             })
         }
@@ -88,21 +91,48 @@ impl Converter {
         )
     }
 
+    pub fn current(&self, out: &Path, progress: &mut dyn FnMut(Progress)) -> bool {
+        if !self.cache_checks {
+            return true;
+        }
+        let Ok(path) = utf8(out) else { return false };
+        progress(Progress::waiting("Checking cached Redux assets"));
+        self.call(json!({"operation":"check_bundle","output":path}), progress)
+            .is_ok_and(|mismatch| mismatch.is_none())
+    }
+
     pub fn prepare(
         &self,
         content: &Path,
         out: &Path,
-        seed: Option<&Path>,
+        seeds: &[PathBuf],
         progress: &mut dyn FnMut(Progress),
-    ) -> Result<()> {
+    ) -> Result<Option<String>> {
         let mut req = json!({"operation":"prepare","content":utf8(content)?,"output":utf8(out)?});
-        if let Some(seed) = seed {
+        if let Some((seed, others)) = seeds.split_first() {
             req["seed"] = Value::String(utf8(seed)?.to_owned());
+            if self.cache_checks {
+                let mut extra = Vec::new();
+                let mut bytes = serde_json::to_vec(&req)?.len() + 32;
+                for path in others.iter().take(16).filter_map(|p| p.to_str()) {
+                    bytes += serde_json::to_vec(path)?.len() + 1;
+                    if bytes > 64 * 1024 { break; }
+                    extra.push(path);
+                }
+                req["seeds"] = json!(extra);
+            }
         }
-        if let Some(mismatch) = self.call(req, progress)? {
-            bail!("CastleMiner Z changed during installation. {mismatch}");
+        // Preparation verifies the original files before conversion. Only
+        // recheck a failed call to distinguish an unreadable candidate
+        // from a conversion error, which must never trigger a download.
+        match self.call(req, progress) {
+            Err(error) => match self.verify(content, progress) {
+                Ok(None) => Err(error),
+                Ok(mismatch) => Ok(mismatch),
+                Err(source) => Ok(Some(format!("{source:#}"))),
+            },
+            result => result,
         }
-        Ok(())
     }
 
     fn call(&self, request: Value, progress: &mut dyn FnMut(Progress)) -> Result<Option<String>> {
