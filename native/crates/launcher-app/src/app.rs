@@ -1083,9 +1083,9 @@ impl Launcher {
                 &mut self.name,
                 selected,
                 |ui, nav| {
-                    for (index, version) in self.catalog.iter().enumerate() {
-                        nav.version(ui, &mut self.selected_version, index, &version.version);
-                    }
+                    installation_form::new_versions(
+                        ui, nav, self.game, &self.catalog, &mut self.selected_version,
+                    );
                 },
             );
             self.remember_keyboard_editor(Field::Name, &editor, ui.is_rect_visible(editor.rect));

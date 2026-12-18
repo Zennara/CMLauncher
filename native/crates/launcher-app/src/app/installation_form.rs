@@ -4,6 +4,7 @@ use super::{
 };
 use crate::controller::Family;
 use eframe::egui::{self, RichText};
+use launcher_core::{CatalogEntry, Game};
 
 mod navigation;
 pub(super) use navigation::Navigation;
@@ -56,6 +57,64 @@ pub(super) fn fields(
     let version = version_picker(ui, version, |ui| versions(ui, nav));
     nav.popup(&version, false);
     response
+}
+
+// Shortcuts for New Installation only. The catalog and saved version stay
+// unchanged, even when the same manifest appears twice in this list.
+fn pins(game: Game, catalog: &[CatalogEntry]) -> Vec<(usize, &'static str)> {
+    if game != Game::Cmz {
+        return Vec::new();
+    }
+    [
+        ("4451772915347819054", "1.9.9.8b8 (Modern)"),
+        ("4705789583458261140", "1.9.8.0 (Legacy)"),
+        ("8554863209670347105", "1.6.3.8b3 (Classic)"),
+    ]
+    .into_iter()
+    .filter_map(|(manifest, label)| {
+        catalog.iter().position(|v| v.manifest_id == manifest).map(|i| (i, label))
+    })
+    .collect()
+}
+
+pub(super) fn new_versions(
+    ui: &mut egui::Ui,
+    nav: &mut Navigation,
+    game: Game,
+    catalog: &[CatalogEntry],
+    current: &mut usize,
+) {
+    let pinned = pins(game, catalog);
+    // Give only one copy initial controller focus.
+    let mut selected = (*current, pinned.iter().any(|(i, _)| *i == *current));
+    if !pinned.is_empty() {
+        for (i, label) in pinned {
+            nav.version(ui, &mut selected, (i, true), label);
+        }
+        ui.separator();
+    }
+    for (i, version) in catalog.iter().enumerate() {
+        nav.version(ui, &mut selected, (i, false), &version.version);
+    }
+    *current = selected.0;
+}
+
+#[test]
+fn shortcuts_preserve_catalog_indices_and_skip_missing_versions() {
+    let mut catalog = launcher_core::bundled_catalog(Game::Cmz).unwrap();
+    assert!(pins(Game::Cmw, &catalog).is_empty());
+    for _ in 0..2 {
+        let rows = pins(Game::Cmz, &catalog);
+        assert_eq!(rows.len(), 3);
+        for ((i, label), expected) in rows.iter().zip(["1.9.9.8b8", "1.9.8.0", "1.6.3.8b3"]) {
+            assert_eq!(catalog[*i].version, expected);
+            assert!(label.starts_with(expected));
+        }
+        catalog.reverse();
+    }
+    catalog.retain(|v| v.version == "1.9.8.0");
+    assert_eq!(pins(Game::Cmz, &catalog), [(0, "1.9.8.0 (Legacy)")]);
+    assert!(pins(Game::Cmz, &[]).is_empty());
 }
 
 pub(super) fn version_picker(
