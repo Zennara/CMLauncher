@@ -221,6 +221,9 @@ impl Gamepads {
                             if keyboard_open && action == Action::Accept && !button.down {
                                 keyboard_release = Some((pad.id, actions.len()));
                             }
+                            if action == Action::West {
+                                pad.input.hold_erase(keyboard_open && button.down, now);
+                            }
                             pad.input.button(action, button.down, now, &mut actions);
                         }
                     }
@@ -248,6 +251,7 @@ impl Gamepads {
         }
         for pad in &mut self.devices {
             pad.input.repeat(now, &mut actions);
+            pad.input.repeat_erase(keyboard_open && self.active == Some(pad.id), now, &mut actions);
         }
         actions
     }
@@ -261,6 +265,7 @@ struct Input {
     dpad: Option<Action>,
     accept: bool,
     held: Option<(Action, Instant)>,
+    next_erase: Option<Instant>,
 }
 
 impl Input {
@@ -343,6 +348,20 @@ impl Input {
         }
     }
 
+    fn hold_erase(&mut self, held: bool, now: Instant) {
+        self.next_erase = held.then(|| now + Duration::from_millis(350));
+    }
+
+    fn repeat_erase(&mut self, keyboard_active: bool, now: Instant, actions: &mut Vec<Action>) {
+        // Never repeat X on the surrounding page, even if the keyboard closed mid-hold.
+        if !keyboard_active {
+            self.next_erase = None;
+        } else if self.next_erase.is_some_and(|next| now >= next) {
+            actions.push(Action::West);
+            self.next_erase = Some(now + Duration::from_millis(65));
+        }
+    }
+
     fn repeat(&mut self, now: Instant, actions: &mut Vec<Action>) {
         if let Some((action, next)) = &mut self.held {
             if now >= *next {
@@ -394,6 +413,28 @@ pub fn navigation_event(action: Action) -> Option<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn backspace_repeats_only_until_release_or_keyboard_close() {
+        let mut input = Input::default();
+        let mut actions = Vec::new();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        input.hold_erase(true, start);
+        input.button(Action::West, true, start, &mut actions);
+        input.repeat_erase(true, at(349), &mut actions);
+        assert_eq!(actions, [Action::West]);
+        input.repeat_erase(true, at(350), &mut actions);
+        input.repeat_erase(true, at(414), &mut actions);
+        assert_eq!(actions, [Action::West; 2]);
+        input.repeat_erase(true, at(415), &mut actions);
+        input.hold_erase(false, at(416));
+        input.repeat_erase(true, at(800), &mut actions);
+        input.hold_erase(true, at(1000));
+        input.repeat_erase(false, at(1400), &mut actions);
+        input.repeat_erase(true, at(1800), &mut actions);
+        assert_eq!(actions, [Action::West; 3]);
+    }
+
     #[test]
     fn held_directions_repeat_but_accept_and_back_do_not() {
         let mut input = Input::default();
