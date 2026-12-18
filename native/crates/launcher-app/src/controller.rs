@@ -86,6 +86,13 @@ impl Controller {
             .map(|pad| pad.family)
     }
 
+    pub fn next_erase_delay(&self) -> Option<Duration> {
+        self.pads.as_ref()?.devices.iter()
+            .filter_map(|pad| pad.input.next_erase)
+            .min()
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
+    }
+
     pub fn scroll_axis(&self) -> f32 {
         self.pads
             .as_ref()

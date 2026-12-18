@@ -2127,6 +2127,9 @@ impl eframe::App for Launcher {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_confirmation = true;
         }
+        if let Some(delay) = self.controller.next_erase_delay() {
+            ctx.request_repaint_after(delay);
+        }
         ctx.request_repaint_after(Duration::from_millis(if self.available() {
             100
         } else {
