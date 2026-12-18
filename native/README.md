@@ -54,6 +54,13 @@ email codes for accounts that use them. A saved Steam session is restored
 automatically. Offline mode allows local games, folder imports, and cached
 versions. Open the account header to sign in later.
 
+Games start without a console by default on Windows. Turn on **Settings >
+Show game console on launch** to view game output in a separate window.
+Closing that window leaves the game running. Some games produce no output.
+
+On the built-in on-screen keyboard, press **X** to delete a character
+or hold **X** to keep deleting.
+
 ### Launcher artwork
 
 The original CMLauncher app icon is approved for distribution. The launcher
